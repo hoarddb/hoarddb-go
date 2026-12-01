@@ -17,7 +17,10 @@ package hoarddb_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,5 +74,80 @@ func TestManyClientsStayUsable(t *testing.T) {
 	server.Restart(t)
 	if _, err := clients[0].ShowDatabases(ctx, ring.PageRequest{}); err != nil {
 		t.Fatalf("the Client did not redial the restarted server: %v", err)
+	}
+}
+
+// TestADefaultClientServes32GoroutinesOnFourConnections is check 4 of the client-side routing build: one ring
+// node admits four connections from a source, and one Client whose pool wants eight (ring.Options.PoolSize 0 is
+// 8) serves 32 goroutines of Get without an error. The pool opens a connection only while every open one has a
+// request waiting, and a growth dial the server refuses for the cap is dropped in favour of a connection that is
+// up (ring/pool.go:memberPool.acquire), so the cap costs the Client nothing but the pool staying at four.
+//
+// The driver exposes no count of open connections — ring/pool.go:memberPool.openLinks is unexported and no
+// public verb returns it — so the connection count is not asserted here: it is the server's cap that holds it at
+// four, and the errors this test counts are what a Client that let the cap break its calls would return.
+func TestADefaultClientServes32GoroutinesOnFourConnections(t *testing.T) {
+	if os.Getenv("HOARDDB_SERVER_BIN") == "" {
+		t.Skip("HOARDDB_SERVER_BIN is not set: run scripts/fetch-server.sh and export HOARDDB_SERVER_BIN=$(scripts/fetch-server.sh)")
+	}
+	const (
+		cap        = 4
+		goroutines = 32
+		calls      = 200
+		documents  = 8
+		mine       = goroutines * calls
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	server := servertest.Start(t, servertest.Options{Env: map[string]string{
+		"HOARDDB_CLUSTER_ENABLED":      "1",
+		"HOARDDB_NODE_ID":              "ring-cap-default",
+		"HOARDDB_TCP_MAX_CONNS_PER_IP": fmt.Sprint(cap),
+	}})
+	client, err := ring.Dial(ctx, ring.Options{Addr: server.Address, User: server.User, Password: server.Password, Fingerprint: server.Fingerprint})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	if _, err := client.CreateDatabase(ctx, "capdefault", 0); err != nil {
+		t.Fatalf("creating the database: %v", err)
+	}
+	if _, err := client.CreateBucket(ctx, "capdefault", "User", []ring.FieldDecl{{Name: "Name", Type: "string"}}); err != nil {
+		t.Fatalf("creating the bucket: %v", err)
+	}
+	users := client.Bucket("capdefault", "User")
+	for n := range documents {
+		if _, err := users.Insert(ctx, fmt.Sprintf("u%d", n), ring.Doc{"Name": fmt.Sprintf("user %d", n)}); err != nil {
+			t.Fatalf("inserting document %d: %v", n, err)
+		}
+	}
+
+	var answered, failed atomic.Int64
+	firstFailure := make(chan error, 1)
+	var running sync.WaitGroup
+	for worker := range goroutines {
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			for call := range calls {
+				if _, err := users.Get(ctx, fmt.Sprintf("u%d", (worker+call)%documents)); err != nil {
+					failed.Add(1)
+					select {
+					case firstFailure <- fmt.Errorf("worker %d, call %d: %w", worker, call, err):
+					default:
+					}
+					continue
+				}
+				answered.Add(1)
+			}
+		}()
+	}
+	running.Wait()
+
+	if failed.Load() != 0 {
+		t.Fatalf("%d of %d calls failed on a Client at the default pool over a server capping the source at %d connections; the first was: %v", failed.Load(), mine, cap, <-firstFailure)
+	}
+	if got := answered.Load(); got != mine {
+		t.Fatalf("%d of %d calls were answered", got, mine)
 	}
 }

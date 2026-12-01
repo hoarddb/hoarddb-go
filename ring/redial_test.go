@@ -22,8 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hoarddb/hoarddb-bson/bson"
-
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 )
 
@@ -69,19 +67,69 @@ func TestEndedConnectionIsRedialled(t *testing.T) {
 	}
 }
 
+// TestARedialThatSucceedsAndThenEndsBacksOff: a login the server accepts is not proof that it
+// serves. A server that accepts every login and then ends the connection without answering a
+// single request would otherwise be dialled once per call, hundreds of times in half a second;
+// such a connection waits out the redial ladder until one is answered.
+func TestARedialThatSucceedsAndThenEndsBacksOff(t *testing.T) {
+	var logins atomic.Int64
+	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+		_ = conn.raw.Close() // accepted the login, then ended the connection without answering
+	})
+	server.onAuth = func(hoarddbwire.Frame) { logins.Add(1) }
+	client := dialFake(t, server)
+	stop := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(stop) {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_, _ = client.call(ctx, hoarddbwire.OpRingAdmin, client.NextRequestID(), []byte("unanswered"))
+		cancel()
+	}
+	if got := logins.Load(); got > 12 {
+		t.Fatalf("%d logins in 500 ms, want at most 12: a connection that ended before it was answered must wait out the redial ladder (about 9 dials in 500 ms) instead of one per call", got)
+	}
+}
+
+// TestAnAnsweredConnectionRedialsAtOnce: a connection the server has answered a request on is
+// a node that serves, so when it ends the next call dials at once rather than waiting out a
+// backoff it does not owe.
+func TestAnAnsweredConnectionRedialsAtOnce(t *testing.T) {
+	server := pingServer(t)
+	client := dialFake(t, server)
+	if _, err := ping(t, client, "answered"); err != nil {
+		t.Fatalf("the first ping failed: %v", err)
+	}
+	if _, err := ping(t, client, "die"); err == nil {
+		t.Fatal("the call whose connection the server closed reported success")
+	}
+	started := time.Now()
+	if _, err := ping(t, client, "after"); err != nil {
+		t.Fatalf("the call after an answered connection ended did not recover: %v", err)
+	}
+	if waited := time.Since(started); waited > 100*time.Millisecond {
+		t.Fatalf("the call after an answered connection ended waited %v, want an immediate redial", waited)
+	}
+	chosen := client.home.links[0]
+	chosen.state.Lock()
+	backoff := chosen.backoff
+	chosen.state.Unlock()
+	if backoff != 0 {
+		t.Fatalf("the backoff is %v after an answered connection ended, want 0", backoff)
+	}
+}
+
 // TestAWriteThatNeverSentAByteDoesNotKillTheConnection: a writer whose deadline passes while
 // it waits for the write lock sends nothing, so the connection stays usable.
 func TestAWriteThatNeverSentAByteDoesNotKillTheConnection(t *testing.T) {
 	server := pingServer(t)
 	client := dialFake(t, server)
-	client.writeLock.Lock()
+	client.home.links[0].writeLock.Lock()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	frame := hoarddbwire.Frame{Op: hoarddbwire.OpRingAdmin, ID: client.NextRequestID(), Payload: []byte("late")}
 	done := make(chan error, 1)
-	go func() { done <- client.write(ctx, frame) }()
+	go func() { done <- client.home.links[0].write(ctx, frame) }()
 	time.Sleep(150 * time.Millisecond)
-	client.writeLock.Unlock()
+	client.home.links[0].writeLock.Unlock()
 	if err := <-done; err == nil {
 		t.Fatal("a write past its deadline reported success")
 	}
@@ -91,17 +139,11 @@ func TestAWriteThatNeverSentAByteDoesNotKillTheConnection(t *testing.T) {
 }
 
 // TestRefusedDialNamesTheCapAndTheFix: past the per-source cap the server sends an
-// OVERLOADED refusal; the driver's error names the env var and the two ways out.
+// OVERLOADED refusal; the driver's error names the env var and the ways out.
 func TestRefusedDialNamesTheCapAndTheFix(t *testing.T) {
 	server := pingServer(t)
 	server.refuseAuth = func(conn *fakeConn, frame hoarddbwire.Frame) bool {
-		payload, err := bson.Marshal(bson.D{{Key: "code", Value: int32(0x0D)},
-			{Key: "message", Value: "connection limit for 127.0.0.1 reached (64, HOARDDB_TCP_MAX_CONNS_PER_IP); retry shortly"}})
-		if err != nil {
-			t.Error(err)
-			return true
-		}
-		conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpError, Payload: payload})
+		conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpError, Payload: capRefusalPayload(t)})
 		return true
 	}
 	_, err := Dial(testContext(t), server.options())
@@ -111,10 +153,46 @@ func TestRefusedDialNamesTheCapAndTheFix(t *testing.T) {
 	if !errors.Is(err, ErrTooManyConnections) {
 		t.Fatalf("the refusal is not ErrTooManyConnections: %v", err)
 	}
-	for _, want := range []string{"HOARDDB_TCP_MAX_CONNS_PER_IP", "share one Client", "raise", "connection limit for"} {
+	for _, want := range []string{"HOARDDB_TCP_MAX_CONNS_PER_IP", "Options.PoolSize", "share one Client", "raise", "connection limit for"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal does not mention %q: %v", want, err)
 		}
+	}
+}
+
+// TestACallAgainstAFullServerFailsAtOnce: a server that refuses every connection this host
+// dials for its per-address limit makes a call fail at once with ErrTooManyConnections: the
+// refused slot is held, so neither the first attempt (the dial is refused) nor the second one
+// (its wait is longer than the caller's deadline) sits out the hold.
+func TestACallAgainstAFullServerFailsAtOnce(t *testing.T) {
+	var logins atomic.Int64
+	server := pingServer(t)
+	server.refuseAuth = func(conn *fakeConn, frame hoarddbwire.Frame) bool {
+		if logins.Add(1) == 1 {
+			return false
+		}
+		refuseWithCap(t, conn, frame)
+		return true
+	}
+	client := dialFake(t, server) // PoolSize 1: the one slot Dial opened is the whole pool
+	if _, err := ping(t, client, "die"); err == nil {
+		t.Fatal("the call whose connection the server closed reported success")
+	}
+	for attempt := 1; attempt <= 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		started := time.Now()
+		_, err := client.call(ctx, hoarddbwire.OpRingAdmin, client.NextRequestID(), []byte("full"))
+		waited := time.Since(started)
+		cancel()
+		if !errors.Is(err, ErrTooManyConnections) {
+			t.Fatalf("attempt %d against a full server: %v, want ErrTooManyConnections", attempt, err)
+		}
+		if waited > time.Second {
+			t.Fatalf("attempt %d against a full server waited %v, want it to fail at once rather than wait out capHold (%v)", attempt, waited, capHold)
+		}
+	}
+	if got := logins.Load(); got != 2 {
+		t.Fatalf("%d logins, want 2: a slot the server refused for its cap is held, not dialled again", got)
 	}
 }
 
@@ -196,14 +274,14 @@ func TestCloseStopsRedialing(t *testing.T) {
 // TestRedialBackoffDoublesToTheCapWithJitter: the wait after a failed redial starts at 10 ms,
 // doubles, stops at 1 s and never falls below half of the step.
 func TestRedialBackoffDoublesToTheCapWithJitter(t *testing.T) {
-	client := &Client{}
+	l := &link{}
 	step := redialBackoffMin
 	for range 12 {
 		before := time.Now()
-		client.noteRedialFailure()
-		wait := client.nextRedialAt.Sub(before)
-		if client.backoff != step {
-			t.Fatalf("backoff %v, want %v", client.backoff, step)
+		l.noteRedialFailure()
+		wait := l.nextRedialAt.Sub(before)
+		if l.backoff != step {
+			t.Fatalf("backoff %v, want %v", l.backoff, step)
 		}
 		if wait < step/2 || wait > step+50*time.Millisecond {
 			t.Fatalf("wait %v outside [%v, %v]", wait, step/2, step)
@@ -248,6 +326,11 @@ func TestRedialCutOffByTheCallersDeadlineStartsNoBackoff(t *testing.T) {
 		return false
 	}
 	client := dialFake(t, server)
+	// An answered connection ends at once, so the backoff below can only come from the redial
+	// the short deadline cut off.
+	if _, err := ping(t, client, "answered"); err != nil {
+		t.Fatalf("the first ping failed: %v", err)
+	}
 	if _, err := ping(t, client, "die"); err == nil {
 		t.Fatal("the call whose connection the server closed reported success")
 	}
@@ -256,10 +339,71 @@ func TestRedialCutOffByTheCallersDeadlineStartsNoBackoff(t *testing.T) {
 	if _, err := client.call(ctx, hoarddbwire.OpRingAdmin, client.NextRequestID(), []byte("short")); err == nil {
 		t.Fatal("a call whose deadline came during its redial reported success")
 	}
-	client.redialLock.Lock()
-	backoff, next := client.backoff, client.nextRedialAt
-	client.redialLock.Unlock()
+	// The backoff lives under the link's state: it is what the pool reads to decide whether a
+	// link may be dialled, so it is no longer guarded by redialLock alone.
+	chosen := client.home.links[0]
+	chosen.state.Lock()
+	backoff, next := chosen.backoff, chosen.nextRedialAt
+	chosen.state.Unlock()
 	if backoff != 0 || !next.IsZero() {
 		t.Fatalf("the caller's own deadline started a backoff of %v (next redial %v)", backoff, next)
+	}
+}
+
+// deadlineOnly is a context whose deadline passes without its timer having fired yet: Deadline
+// reports the instant and Err stays nil. A context.WithTimeout is in that state for the moment
+// between its deadline and the run of its timer, which is when a socket armed with the same
+// deadline reports its timeout.
+type deadlineOnly struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c deadlineOnly) Deadline() (time.Time, bool) { return c.deadline, true }
+
+// TestALoginCutOffAtTheCallersDeadlineIsTheCallersEvenBeforeItsTimerFires: the login's socket
+// carries the caller's deadline, and its timeout can arrive before the context's own timer marks
+// the context done. That timeout is still the caller giving up, not the server failing: no backoff
+// starts and the member is not marked dead. (It made
+// TestRedialCutOffByTheCallersDeadlineStartsNoBackoff fail about 1 run in 50.)
+func TestALoginCutOffAtTheCallersDeadlineIsTheCallersEvenBeforeItsTimerFires(t *testing.T) {
+	var logins atomic.Int64
+	server := pingServer(t)
+	server.refuseAuth = func(conn *fakeConn, frame hoarddbwire.Frame) bool {
+		if logins.Add(1) == 2 {
+			time.Sleep(500 * time.Millisecond) // a login that answers after the caller's deadline
+		}
+		return false
+	}
+	client := dialFake(t, server)
+	if _, err := ping(t, client, "answered"); err != nil {
+		t.Fatalf("the first ping failed: %v", err)
+	}
+	if _, err := ping(t, client, "die"); err == nil {
+		t.Fatal("the call whose connection the server closed reported success")
+	}
+	ctx := deadlineOnly{Context: context.Background(), deadline: time.Now().Add(100 * time.Millisecond)}
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.call(ctx, hoarddbwire.OpRingAdmin, client.NextRequestID(), []byte("short"))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a call whose login outlived its deadline reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call did not return after its login's socket deadline passed")
+	}
+	chosen := client.home.links[0]
+	chosen.state.Lock()
+	backoff, next := chosen.backoff, chosen.nextRedialAt
+	chosen.state.Unlock()
+	if backoff != 0 || !next.IsZero() {
+		t.Fatalf("a login cut off at the caller's deadline started a backoff of %v (next redial %v)", backoff, next)
+	}
+	if status := client.home.status(); status != memberReachable {
+		t.Fatalf("a login cut off at the caller's deadline marked the member %v, want reachable", status)
 	}
 }

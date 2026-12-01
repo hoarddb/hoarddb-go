@@ -18,8 +18,10 @@ import (
 	"bufio"
 	"crypto/tls"
 	"net"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	ringwire "github.com/hoarddb/hoarddb-wire"
 
@@ -31,6 +33,7 @@ import (
 type fakeServer struct {
 	t           *testing.T
 	listener    net.Listener
+	tlsConfig   *tls.Config
 	fingerprint string
 	authFails   bool
 	// onAuth, when set, sees each AUTH frame before the server answers it.
@@ -39,7 +42,13 @@ type fakeServer struct {
 	// the server then sends nothing more for that frame.
 	refuseAuth func(conn *fakeConn, frame hoarddbwire.Frame) bool
 	handle     func(conn *fakeConn, frame hoarddbwire.Frame)
-	wait       sync.WaitGroup
+	// servesTopology says handle answers the topology request itself; otherwise the server
+	// refuses it. Set it before the first Dial.
+	servesTopology bool
+	wait           sync.WaitGroup
+	// conns is every connection the server accepted, closed again when the test ends.
+	connsLock sync.Mutex
+	conns     []net.Conn
 }
 
 type fakeConn struct {
@@ -68,15 +77,38 @@ func (c *fakeConn) refuse(request hoarddbwire.Frame, code ringwire.Code, message
 func startFakeServer(t *testing.T, handle func(conn *fakeConn, frame hoarddbwire.Frame)) *fakeServer {
 	t.Helper()
 	tlsConfig, fingerprint := fakeServerTLS(t)
-	listener, err := tls.Listen("tcp", "127.0.0.1:0", tlsConfig)
+	return startFakeServerAt(t, "127.0.0.1:0", tlsConfig, fingerprint, handle)
+}
+
+// startTopologyFake is startFakeServer for a handler that answers the topology request itself.
+func startTopologyFake(t *testing.T, handle func(conn *fakeConn, frame hoarddbwire.Frame)) *fakeServer {
+	t.Helper()
+	server := startFakeServer(t, handle)
+	server.servesTopology = true
+	return server
+}
+
+// startFakeServerAt is startFakeServer on a given address with a given key, for a test that
+// brings a node back where it was: the client redials the address it knows and checks the pin
+// it holds.
+func startFakeServerAt(t *testing.T, addr string, tlsConfig *tls.Config, fingerprint string, handle func(conn *fakeConn, frame hoarddbwire.Frame)) *fakeServer {
+	t.Helper()
+	listener, err := tls.Listen("tcp", addr, tlsConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &fakeServer{t: t, listener: listener, fingerprint: fingerprint, handle: handle}
+	server := &fakeServer{t: t, listener: listener, tlsConfig: tlsConfig, fingerprint: fingerprint, handle: handle}
 	server.wait.Add(1)
 	go server.accept()
 	t.Cleanup(func() {
 		_ = listener.Close()
+		// The server ends its own connections: a Client that failed to close one of its own (the
+		// defect a test is there to find) must fail that test, not hang the run in this wait.
+		server.connsLock.Lock()
+		for _, raw := range server.conns {
+			_ = raw.Close()
+		}
+		server.connsLock.Unlock()
 		server.wait.Wait()
 	})
 	return server
@@ -91,6 +123,9 @@ func (s *fakeServer) accept() {
 		if err != nil {
 			return
 		}
+		s.connsLock.Lock()
+		s.conns = append(s.conns, raw)
+		s.connsLock.Unlock()
 		s.wait.Add(1)
 		go func() {
 			defer s.wait.Done()
@@ -121,12 +156,20 @@ func (s *fakeServer) serve(conn *fakeConn) {
 			}
 			continue
 		}
+		if frame.Op == hoarddbwire.OpRingTopology && !s.servesTopology {
+			// A node always answers the topology request, and a Client asks for it before its
+			// first lone keyed call. A fake with no view to give refuses, and the Client then
+			// sends un-routed, which is what the one-connection tests are about.
+			conn.refuse(frame, ringwire.CodeUnavailable, "the fake serves no topology")
+			continue
+		}
 		s.handle(conn, frame)
 	}
 }
 
 func (s *fakeServer) options() Options {
-	return Options{Addr: s.addr(), User: "root", Password: "pw", Fingerprint: s.fingerprint}
+	// The tests of this package are one-connection tests: a pool of one keeps them so.
+	return Options{Addr: s.addr(), User: "root", Password: "pw", Fingerprint: s.fingerprint, PoolSize: 1}
 }
 
 func adminReplyFrame(t *testing.T, conn *fakeConn, request hoarddbwire.Frame, reply ringwire.RingAdminReply) {
@@ -140,4 +183,23 @@ func adminReplyFrame(t *testing.T, conn *fakeConn, request hoarddbwire.Frame, re
 
 func userFields() []ringwire.RingAdminReplyField {
 	return []ringwire.RingAdminReplyField{{ID: 1, Name: "_id_", Type: "string"}, {ID: 2, Name: "Name", Type: "string"}, {ID: 3, Name: "Purchases", Type: "fifoStore"}}
+}
+
+// closeAtCleanup closes client when the test ends, and fails the test when Close has not returned
+// within five seconds: a Close that waits for a goroutine nothing will end is a defect to report,
+// not a reason for the whole run to time out.
+func closeAtCleanup(t *testing.T, client *Client) {
+	t.Helper()
+	t.Cleanup(func() {
+		closed := make(chan struct{})
+		go func() {
+			_ = client.Close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+		case <-time.After(5 * time.Second):
+			t.Errorf("Client.Close had not returned 5 s after the test ended; the driver's goroutines still running:\n%s", strings.Join(clientGoroutines(), "\n\n"))
+		}
+	})
 }

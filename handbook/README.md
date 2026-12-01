@@ -23,9 +23,9 @@ Boeger IT Sh.p.k.
 A vector marked `"status": "provisional: <reason>"` is informative, never a failure; the reason names
 what it waits for.
 
-This holds for the vectors that are the driver contract. `driver-vectors/v1.json` also still holds rows
-captured from the server's earlier single-store engine; `testing.md` section 1 says which, and they do
-not decide anything here.
+This holds for the vectors that are the driver contract: all of `driver-vectors/v1.json`. The rows captured
+from the server's earlier single-store engine were retired on 2026-11-28 (`testing.md` section 1 says which);
+the few `decode` rows that still carry that engine's codes decide nothing here.
 
 **Where the client libraries are.** They are pre-release, and their APIs can still change.
 

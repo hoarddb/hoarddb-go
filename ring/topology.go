@@ -47,6 +47,8 @@ type TopologyDatabase struct {
 // Topology is the cluster view a smart driver routes with: the members, the full ranking
 // of all 8192 slots and the databases the session may see. It is immutable; ask the
 // server again with [Client.Topology] when a request is refused STALE_EPOCH or NOT_OWNER.
+// The Client keeps a view of its own for the routing it does itself and refreshes that one
+// in the background; a Topology you fetched is yours and is never changed under you.
 type Topology struct {
 	// Epoch and StateSeq identify the view; send them back to learn whether it changed.
 	Epoch, StateSeq int64
@@ -70,6 +72,12 @@ type Topology struct {
 // alone and the same *Topology comes back. Any authenticated session may call it; the
 // databases listed are the ones the session holds a role on.
 func (c *Client) Topology(ctx context.Context, have *Topology) (*Topology, error) {
+	return c.topologyAt(ctx, c.home, have)
+}
+
+// topologyAt is Topology asked of the node pool connects to: the poll asks another member when
+// the dialled node cannot be reached.
+func (c *Client) topologyAt(ctx context.Context, pool *memberPool, have *Topology) (*Topology, error) {
 	var request hoarddbwire.RingTopologyRequest
 	if have != nil {
 		request = hoarddbwire.RingTopologyRequest{Epoch: have.Epoch, StateSeq: have.StateSeq}
@@ -78,7 +86,7 @@ func (c *Client) Topology(ctx context.Context, have *Topology) (*Topology, error
 	if err != nil {
 		return nil, fmt.Errorf("ring: encoding the topology request: %w", err)
 	}
-	payload, err := c.call(ctx, hoarddbwire.OpRingTopology, c.NextRequestID(), body)
+	payload, err := c.callAt(ctx, pool, hoarddbwire.OpRingTopology, c.NextRequestID(), body)
 	if err != nil {
 		return nil, fmt.Errorf("topology: %w", err)
 	}
@@ -92,6 +100,11 @@ func (c *Client) Topology(ctx context.Context, have *Topology) (*Topology, error
 		}
 		return have, nil
 	}
+	return topologyOf(reply), nil
+}
+
+// topologyOf builds the driver's view from a decoded reply that carries one.
+func topologyOf(reply hoarddbwire.RingTopology) *Topology {
 	topology := &Topology{Epoch: reply.Epoch, StateSeq: reply.StateSeq, Voters: int32(reply.Voters), table: reply.Table} //nolint:gosec // the decoder holds the voter count to 0..MaxInt32
 	for _, member := range reply.Members {
 		topology.Members = append(topology.Members, memberOf(member))
@@ -102,7 +115,7 @@ func (c *Client) Topology(ctx context.Context, have *Topology) (*Topology, error
 	for _, database := range reply.Databases {
 		topology.Databases = append(topology.Databases, TopologyDatabase{Name: database.Name, ID: database.ID, RF: int32(database.RF)}) //nolint:gosec // the decoder holds a factor to 1..MaxInt32
 	}
-	return topology, nil
+	return topology
 }
 
 // memberOf is the driver's view of a committed member: it connects to the client address the
@@ -113,8 +126,30 @@ func memberOf(member hoarddbwire.RingMember) Member {
 		Voter: member.Votes, State: member.State.String()}
 }
 
-// Owner is the member that serves slot of database: the first of the first RF names of the
-// slot's ranking whose state is not down. It reports false when the
+// Copies is the copy set of slot of database: the first RF names of the slot's ranking, best
+// first, with down members included so the caller can read Member.State. It returns nil when
+// the database is not in the view or the slot is out of range. [Owner] is the first of these
+// whose state is not down.
+func (t *Topology) Copies(database string, slot uint16) []Member {
+	for _, listed := range t.Databases {
+		if listed.Name != database {
+			continue
+		}
+		ranked := t.table.Copies(slot, int(listed.RF))
+		if ranked == nil {
+			return nil
+		}
+		copies := make([]Member, len(ranked))
+		for place, member := range ranked {
+			copies[place] = memberOf(member)
+		}
+		return copies
+	}
+	return nil
+}
+
+// Owner is the member that serves slot of database: the first of the copy set [Topology.Copies]
+// gives for it whose state is not down. It reports false when the
 // database is not in the view, the slot is out of range or every copy is down.
 func (t *Topology) Owner(database string, slot uint16) (Member, bool) {
 	for _, listed := range t.Databases {

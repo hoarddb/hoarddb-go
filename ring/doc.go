@@ -34,16 +34,43 @@
 //	_, err = users.Push(ctx, "ada", "Purchases", bson.D{{Key: "item", Value: "coffee"}})
 //	doc, err := users.Get(ctx, "ada")
 //
-// A Client is safe for concurrent use. It keeps one connection and pipelines requests on
-// it, so share one Client across goroutines: a server admits 64 connections per source
-// address by default (HOARDDB_TCP_MAX_CONNS_PER_IP) and Dial past that returns an error
-// wrapping [ErrTooManyConnections]. When the connection ends, the calls in flight fail and
-// the next call dials again with the same Options (a failed call is never sent again; a
-// login the server rejects on a redial is final; Close stops redialling). Requests are matched
+// A Client is safe for concurrent use, so share one Client across goroutines. It keeps a small
+// pool of connections to each member it talks to ([Options.PoolSize], 8 by default), opened as
+// they are needed: one at Dial, another only while every open one has a request waiting. A
+// server admits 64 connections per source address by default (HOARDDB_TCP_MAX_CONNS_PER_IP), so
+// eight Clients at the default on one host can fill it; at that limit a Client keeps working on
+// the connections it has, and a call fails with an error wrapping [ErrTooManyConnections] only
+// when it has none. When a connection ends, the calls in flight on it fail and the next call
+// dials again with the same Options (a connection the server never answered on waits 10 ms
+// doubling to 1 s first; a login the server rejects on a redial is final; Close stops
+// redialling). A caller's deadline never ends a connection, and a call can return up to one
+// second after its deadline when the server has stopped reading. Requests are matched
 // to replies by id: every request carries a 16-byte request id and its reply is matched by that id, so
 // replies may arrive in any order. A retry of a write passes the same id with
 // [WithRequestID], which makes the owner answer from its dedupe window instead of applying
 // the write twice.
+//
+// A keyed request goes to the node that owns its document. The Client learns the cluster's
+// layout from the node it was dialled at, the first time it routes, and keeps it current with
+// one background goroutine (a topology request every two minutes, a dial every five seconds per
+// node it could not reach; Close stops it). A [Client.GetMany] of 2 keys or more is sent as one
+// frame per owner; a lone call ([Bucket.Get], [Bucket.Insert] and the rest) goes to the owner, to
+// the next node of the copy set when the owner cannot be reached, and to the dialled node
+// otherwise. The server stays the authority: a node that is not the owner forwards or refuses.
+// Each member has its own certificate, so routing to the others needs their fingerprints in
+// [Options.Fingerprints]. Admin calls, describes, lists, counts and batches go to the dialled
+// node.
+//
+// The driver sends a lone keyed call again by itself in four cases, always under the call's
+// one request id: the request was never sent (read or write); the connection ended after a read
+// was sent, once; the connection ended after a write was sent, once and at once, to the same
+// node (the owner remembers the last 8,192 request ids per slot and database, so the write is
+// applied at most once), while the call's deadline has not passed; and the server refused it NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE, which
+// pass in moments and are decided before anything is written (a read and a write that repeats to
+// the same effect until the deadline; a push, pop, take, claim or increment once). A write
+// whose resend is lost too, and a batch whose connection ended, is never sent again: retry it
+// with [WithRequestID].
+// [Options.NoResend] turns every second send off.
 //
 // The header of a keyed request (bucket id, declaration version, schema version seen) is
 // learned from the RING_ADMIN reply and cached per bucket. A SCHEMA_NOT_CURRENT refusal

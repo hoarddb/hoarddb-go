@@ -1,0 +1,222 @@
+// Copyright 2026 Boeger IT Sh.p.k
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ring
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	ringwire "github.com/hoarddb/hoarddb-wire"
+
+	"github.com/hoarddb/hoarddb-go/hoarddbwire"
+)
+
+// lonePool is the pool a lone keyed call for the document encID of database.bucket goes out on.
+// It is the plan of a get-many of that one key with no small-batch threshold: the first of the
+// first RF names of the key's slot that the cluster does not mark down and that this client can
+// use (the owner, when it is usable); else the dialled node; else, when that is unusable too, the
+// usable member with the smallest id. It returns nil when nothing is usable.
+//
+// A Client with no view, a database the view does not list and a request with no document id
+// all go to the dialled node, as every lone call did before the driver routed.
+//
+// avoid, when not nil, is a pool this call has just failed on: no member reached through it is
+// used. The server stays the authority throughout: the driver only chooses which node hears the
+// request first, and a node that is not the owner forwards it or refuses it.
+func (c *Client) lonePool(ctx context.Context, database, bucket string, encID []byte, avoid *memberPool) *memberPool {
+	if len(encID) == 0 {
+		return c.home
+	}
+	view := c.routingView(ctx)
+	if view == nil {
+		return c.home
+	}
+	key := planKey{copies: view.copiesOf(database, hoarddbwire.RingSlot(database, bucket, encID))}
+	poolOf := func(member string) *memberPool {
+		if member == "" {
+			return c.home
+		}
+		return view.pools[member]
+	}
+	usable := func(member string) bool {
+		return c.usable(view, member) && (avoid == nil || poolOf(member) != avoid)
+	}
+	// The common case, without building a plan: the first usable copy is where planFrames puts
+	// the key. Everything else (no usable copy, the dialled node down) is left to planFrames, so
+	// the rules live in one place.
+	if member := keyPlanMember(key, usable); member != "" {
+		return view.pools[member]
+	}
+	plan := planFrames([]planKey{key}, 1, usable, view.memberIDs())
+	if len(plan.frames) == 0 {
+		return nil
+	}
+	return poolOf(plan.frames[0].member)
+}
+
+// callKeyed sends one lone keyed request, already encoded as body, under the call's one request
+// id, and returns the payload of its reply. It is sendKeyed, tried again while the server refuses
+// the request with one of the three refusals that pass by themselves (NO_QUORUM, LEASE_LAPSED,
+// DECL_UNAVAILABLE: repeat.go): a read, and a write that repeats to the same effect, until the
+// caller's deadline; a write that would apply again, once. Before each new attempt it waits a
+// random time below a limit that starts at 100 ms and doubles to 5 s. Every attempt takes the
+// route again, so it goes to the node that refused it, or to the new owner when the view changed
+// meanwhile. Every other refusal, and every failure that is not a refusal, is returned at once. An
+// attempt of a write whose connection ended after it was sent resends it once inside the attempt
+// (sendKeyed) and, when that is lost too, fails with the unknown-outcome error; the refusal retry
+// never follows that failure.
+//
+// A context with no deadline gets Options.RequestTimeout for the whole call, so the waiting is
+// bounded. When the deadline ends the waiting, the last refusal is returned, not the context's
+// error: it names what the node is doing and the fix. With Options.NoResend nothing is sent again.
+func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.RingKeyedRequest, id [16]byte, body []byte) ([]byte, error) {
+	ctx, cancel := c.boundedCall(ctx)
+	defer cancel()
+	notifier := c.newRetryNotifier(ctx)
+	kind := keyedRepeatKind(request)
+	var lastRefusal error
+	for resends := 0; ; resends++ {
+		reply, err := c.sendKeyed(ctx, b, request, id, body)
+		refusal := passingRefusal(err)
+		if refusal == nil || c.opts.NoResend || (kind == repeatOnce && resends >= 1) {
+			if lastRefusal != nil && endedByCallerContext(ctx, err, request) {
+				return nil, lastRefusal
+			}
+			return reply, err
+		}
+		lastRefusal = err
+		if refusal.Code == ringwire.CodeLeaseLapsed {
+			// The cluster is electing an owner for the slot: the view may be about to change.
+			c.wakeRefresh()
+		}
+		delay := c.retryWait(resends + 1)
+		notifier.refused(ctx, resends, refusal, delay)
+		wait := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return nil, err
+		case <-wait.C:
+			// Both cases can be ready at once, and select picks one of them at random.
+			if ctx.Err() != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
+// endedByCallerContext reports whether err is the failure of a send that the caller's own
+// deadline or cancel cut short, in a way that leaves the refusal of the send before it as the
+// honest answer: the request was not sent at all, or it is a read, which has no effect to be
+// unsure of. A write cut off after it was sent may have been applied by that send, so its
+// unknown-outcome error stands.
+func endedByCallerContext(ctx context.Context, err error, request ringwire.RingKeyedRequest) bool {
+	if ctx.Err() == nil || !errors.Is(err, ctx.Err()) || isUnknownOutcome(err) {
+		return false
+	}
+	return errors.Is(err, errNotSent) || request.Read != nil
+}
+
+// sendKeyed is one attempt of a lone keyed call: it sends the request to the node that should
+// hear it first (lonePool), at most twice, and a second time only in three cases:
+//
+//   - no byte of the first send left this process (errNotSent: the dial failed, the member could
+//     not be used). The request cannot have been applied, so a read and a write alike go to the
+//     next node. The caller's own deadline or cancel, and a frame over the size limit, are
+//     returned: sending again would end the same way.
+//   - the connection ended after the request may have left, and the request is a read. A read may
+//     be repeated (not with Options.NoResend, whose contract is one frame per request).
+//   - the connection ended after the request may have left, and the request is a write: it is
+//     sent once more at once, under the same request id, to the same node, while the call's
+//     context is alive and not with Options.NoResend. The owner remembers the last 8,192 request
+//     ids per slot and database, so the resend is applied at most once. It goes only to the node
+//     that heard the first send, never to another copy: whether a copy that becomes owner holds
+//     that window is not something the driver can know.
+//
+// When the resend cannot be made, or is lost too, the write's outcome is unknown and the error
+// says so and names the id to retry with. A write that lost a race with its connection's own
+// failure, before a byte of it was written, is reported the same way (link.write): unknown is the
+// safe reading, never the wrong one. Every refusal from a server is returned as it came.
+func (c *Client) sendKeyed(ctx context.Context, b *Bucket, request ringwire.RingKeyedRequest, id [16]byte, body []byte) ([]byte, error) {
+	encID := request.Op.EncID
+	if request.Read != nil {
+		encID = request.Read.EncID
+	}
+	var failed *memberPool
+	// lostWrite is the pool and the error of the first send of a write whose outcome is unknown.
+	var lostWrite *memberPool
+	var lostWriteErr error
+	for send := 1; ; send++ {
+		pool := c.lonePool(ctx, b.database, b.bucket, encID, failed)
+		if lostWrite != nil && pool != lostWrite {
+			return nil, unknownWriteError(lostWriteErr, id)
+		}
+		if pool == nil {
+			return nil, fmt.Errorf("ring: no node of the cluster could be reached for %s: %w. "+
+				"Check that the servers are running and that this host can reach the addresses they publish", b.where(), c.home.lastDialErr())
+		}
+		payload, err := c.callAt(ctx, pool, hoarddbwire.OpRingKeyed, id, body)
+		if err == nil {
+			return payload, nil
+		}
+		if staleView(err) {
+			c.wakeRefresh()
+		}
+		if lostWrite != nil {
+			// The first send may have been applied, so whatever the resend got (a refusal
+			// included, whose "nothing was written" is true of the resend only) is not an answer.
+			return nil, unknownWriteError(err, id)
+		}
+		neverLeft := errors.Is(err, errNotSent) && ctx.Err() == nil && !errors.Is(err, hoarddbwire.ErrFrameTooLarge)
+		unknown := endedAfterSend(err)
+		switch {
+		case send == 1 && neverLeft, send == 1 && unknown && request.Read != nil && !c.opts.NoResend:
+			failed = pool
+		case send == 1 && unknown && request.Read == nil && !c.opts.NoResend && callerGaveUp(ctx) == nil:
+			lostWrite, lostWriteErr = pool, err
+		case unknown && request.Read == nil:
+			return nil, unknownWriteError(err, id)
+		default:
+			return nil, err
+		}
+	}
+}
+
+// unknownWriteError is err, the failure of a write that may have been applied, with the way to
+// retry it safely.
+func unknownWriteError(err error, id [16]byte) error {
+	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The write was sent, so the server may or may not have applied it (request id %x). "+
+		"To retry it safely, pass WithRequestID(%x)", err, id, id)}
+}
+
+// unknownOutcome is the error of a write that may have been applied. It wraps the failure that
+// left the outcome unknown, a refusal of the resend included, so errors.As still finds it; the
+// type is what tells callKeyed and Bucket.keyed that no further send follows.
+type unknownOutcome struct {
+	cause   error
+	message string
+}
+
+func (outcome *unknownOutcome) Error() string { return outcome.message }
+
+func (outcome *unknownOutcome) Unwrap() error { return outcome.cause }
+
+// isUnknownOutcome reports whether err carries the unknown outcome of a write.
+func isUnknownOutcome(err error) bool {
+	var outcome *unknownOutcome
+	return errors.As(err, &outcome)
+}

@@ -52,7 +52,7 @@ func counterClient(t *testing.T, onKeyed func(conn *fakeConn, frame hoarddbwire.
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 	return client
 }
 

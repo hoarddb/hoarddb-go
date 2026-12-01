@@ -42,7 +42,7 @@ func TestLoginCarriesTheDriverName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dialing the fake server: %v", err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 
 	select {
 	case got := <-logins:

@@ -132,6 +132,12 @@ time, from the client's clock, for filling an expire field.
 | the connection failed before a complete response arrived | a read: once, on a fresh connection. A write: resend under the same request ID; without one, the outcome is unknown and the error says so. A `pop` without a request ID: never |
 | an `AUTH_FAIL` | see `auth.md` sections 1, 4 and 8; never in a loop. `TOKEN_INVALID` is a revocation or an unusable token and is the password fallback of `auth.md` section 3 |
 
+The Go driver applies the `NO_QUORUM`, `LEASE_LAPSED` and `DECL_UNAVAILABLE` row to every request that is safe to
+send twice, under the request's one ID, until the caller's deadline: a lone keyed call, `create_database`,
+`create_bucket`, the `describe_*` and `show_*` reads, `seeding_status`, a list and a count. An admin command that
+changes who the cluster is, an account or a declaration is sent once. `Options.OnRetry` tells the caller what a
+wait is for.
+
 A retry is invisible to the caller except in the driver's aggregate statistics. A driver never retries a
 write it cannot prove `not_applied` unless it resends under the same request ID.
 

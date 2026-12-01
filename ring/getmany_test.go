@@ -139,7 +139,7 @@ func dialFake(t *testing.T, server *fakeServer) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 	return client
 }
 

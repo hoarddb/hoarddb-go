@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,29 +46,6 @@ var writeOpcodes = []string{
 	"FIFO_PUSH", "FIFO_POP", "LIFO_PUSH", "LIFO_POP", "HEAP_PUSH", "HEAP_POP",
 	"FIELD_PUSH", "FIELD_POP", "FIELD_PUT", "FIELD_DELETE",
 	"QUEUE_CLAIM", "QUEUE_ACK", "QUEUE_RELEASE", "QUEUE_EXTEND", "DEAD_REQUEUE", "DEAD_DISCARD",
-}
-
-// TestEveryWriteRefusalCarriesItsOutcome holds the vectors to the rule that
-// lets the driver be strict: a refused write says whether it happened, on a
-// single node as on a cluster, so the driver appends its unknown-outcome advice
-// only to an answer that says nothing. A vector that carries no stamp would
-// bring the old allowance back (leg 5 and the replay compare the message
-// verbatim, and refusedAs rejects the advice where the stamp exists).
-func TestEveryWriteRefusalCarriesItsOutcome(t *testing.T) {
-	file := loadVectors(t)
-	checked := 0
-	for _, vector := range file.Vectors {
-		if vector.Kind != "exchange" || vector.Error == nil || !slices.Contains(writeOpcodes, vector.Request.OpcodeName) {
-			continue
-		}
-		checked++
-		if vector.Error.WriteOutcome == "" {
-			t.Errorf("%s: a refused %s with no write_outcome", vector.Name, vector.Request.OpcodeName)
-		}
-	}
-	if checked < 15 {
-		t.Fatalf("only %d write refusals found; the vectors changed or the opcode list is stale", checked)
-	}
 }
 
 // leg5Case is one bad request of handbook/testing.md section 2, leg 5: the

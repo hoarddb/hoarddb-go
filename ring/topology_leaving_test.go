@@ -82,7 +82,7 @@ func topologyLeavingReply(t *testing.T) []byte {
 // member as the server's SlotTable.Owner does; only a down member is skipped].
 func TestTopologyRoutesToALeavingMemberAndSkipsADownOne(t *testing.T) {
 	payload := topologyLeavingReply(t)
-	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+	server := startTopologyFake(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
 		conn.reply(frame, payload)
 	})
 	client, err := Dial(testContext(t), server.options())

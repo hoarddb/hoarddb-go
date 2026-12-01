@@ -48,7 +48,7 @@ func TestAFrameOverTheSizeLimitIsRefusedBeforeTheWrite(t *testing.T) {
 	defer func() { _ = client.Close() }()
 	oversize := hoarddbwire.Frame{Op: hoarddbwire.OpRingKeyed, ID: client.NextRequestID(),
 		Payload: make([]byte, hoarddbwire.MaxPayload+1)}
-	err = client.write(context.Background(), oversize)
+	err = client.home.links[0].write(context.Background(), oversize)
 	if err == nil || !errors.Is(err, hoarddbwire.ErrFrameTooLarge) {
 		t.Fatalf("writing a frame of %d payload bytes returned %v, want the frame-too-large refusal", len(oversize.Payload), err)
 	}
