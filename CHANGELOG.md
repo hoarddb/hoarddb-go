@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.3
 
 Package `ring` stops being one connection to one node: a `Client` keeps a small pool of connections per member
 and sends a keyed request to the node that owns the document.
