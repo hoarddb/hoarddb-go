@@ -35,7 +35,9 @@ func (c *Client) admin(ctx context.Context, request ringwire.RingAdminRequest) (
 func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequest, id [16]byte) (ringwire.RingAdminReply, error) {
 	body, err := ringwire.EncodeRingAdmin(request)
 	if err != nil {
-		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding %s: %w", request.Cmd, err)
+		// The codec's refusal already names the command, so naming it here again would read
+		// "ring: encoding create_bucket: create_bucket: ...".
+		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding: %w", err)
 	}
 	var payload []byte
 	if adminRepeats(request.Cmd) {

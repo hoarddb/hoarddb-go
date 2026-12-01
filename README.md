@@ -2,16 +2,16 @@
 
 The Go module for hoardDB. Apache License 2.0.
 
-> **Status: pre-release (v0.1.2).** The API can still change between versions.
+> **Status: pre-release.** The API can still change between versions.
 
     go get github.com/hoarddb/hoarddb-go
 
-Go 1.26 or later. The module requires the `hoarddb-bson` codec and `hoarddb-wire`; nothing
-else beyond the standard library.
+Go 1.26 or later. The module requires the `hoarddb-bson` codec, the `hoarddb-wire` codec and
+`golang.org/x/crypto` (Argon2id, for the user commands); nothing else beyond the standard library.
 
 ## Two packages, and which one to use
 
-A hoardDB v1.1 server is a ring server. A bucket declares fields, and a field can be a
+A hoardDB server (v1.1 or later) is a ring server. A bucket declares fields, and a field can be a
 store (a queue, a table, a heap) that every document carries for itself. The `hoarddb`
 command line, `hoarddb dump` and `hoarddb restore` work on that data. This module holds
 two clients, and only one of them reaches it.
@@ -148,12 +148,16 @@ is what builds.
 - Databases and buckets: `CreateDatabase`, `ShowDatabases`, `DescribeDatabase`,
   `CreateBucket`, `AlterBucket`, `DropBucket`, `DescribeBucket`, `ShowBuckets`.
 - Documents: `Insert`, `Upsert`, `Update`, `Delete`, `Get`, `GetFields`, `List`, `Count`, and
-  `GetMany` for up to 255 reads in one request.
-- A document's stores: `Push`, `Pop`, `PopN`, `Peek`, `Claim`, `Ack`, `Release`, `Extend` on a
-  `fifoStore` or `lifoStore` field; `Put`, `Take`, `Inc`, `StoreGet` on a `hashStore` or
-  `btreeStore` field; `StoreCount` on any, and `StoreList` on any but a `blobStore`, which the
-  server refuses.
+  `GetMany` for any number of keys, sent in frames of up to 255.
+- A document's stores: `Push`, `PushMany`, `Pop`, `PopN` and `Peek` on a `fifoStore` or
+  `lifoStore` field; `PushHeap`, `PopN`, `Peek`, `PeekKeyed` and `StoreGet` on a `heapStore`
+  field; `Claim`, `Ack`, `Release` and `Extend` on a `fifoStore` or `lifoStore` field; `Put`,
+  `PutMany` and `Inc` on a `hashStore` or `btreeStore` field; `Take` and `StoreGet` on a
+  `hashStore` or `btreeStore`; `StoreCount` on any, and `StoreList` on any but a `blobStore`,
+  which the server refuses.
 - `NewBatch` sends up to 255 writes in one request. It is not a transaction.
+- Users: `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers`,
+  `DescribeUser` and `PasswordMinLength`.
 - `WithRequestID` makes a retried write safe: the server answers a request ID it has already
   applied from its dedupe window instead of applying the write twice.
 
@@ -197,7 +201,7 @@ holds the documents instead of being forwarded there one by one. A smaller call 
 node, as before.
 
 - **`Key.Local`** lets any copy answer, at the staleness a lone local read has. Keys sent with it
-  are grouped by copy holder, so fewer frames cover them (on five nodes at RF 3, three).
+  are grouped by copy holder, so fewer frames cover them.
 - **A node that cannot be reached is routed around.** Its keys go to the next node of their copy
   set, and to the dialled node when there is none. The server stays the authority: a node that
   is not the owner forwards the request or refuses it, and never answers wrongly. A frame whose
@@ -248,9 +252,8 @@ being waited out, the number of refused sends, the time spent and the limit, so 
 is waiting and why. It is not called when nothing is sent again. It may run from many goroutines at once, so
 it must be safe for concurrent use and return quickly.
 
-What it does not have yet: a connection URI, tokens, user
-administration (use the `hoarddb` command line), a push to a `heapStore` field, and routing of
-batches and lists by the ring (they go to the node it dialled, which forwards). The package
+What it does not have yet: a connection URI, tokens, and routing of batches and lists by the ring
+(they go to the node it dialled, which forwards). The package
 documentation (`go doc github.com/hoarddb/hoarddb-go/ring`) and `handbook/api-go.md` have
 the whole API; `handbook/` describes the protocol.
 
@@ -696,7 +699,7 @@ to, and list this package's databases only, never the ring's.
 
 | Client | Server | Wire | What was run |
 |---|---|---|---|
-| package `ring`, v0.1.2 | hoardDB v1.1.1 and a v1.2 server (the CHANGELOG says which call needs which) | protocol 1 (ALPN `hoarddb/1`), the ring opcodes | the live table of every method (`TestRingEveryMethodAgainstAServer`) against a server built from the v1.1.1 tag, with `HOARDDB_SERVER_RELEASE=1`, and against one built from the stack that becomes v1.2 |
+| package `ring`, v0.1.3 | hoardDB v1.1.1 and v1.2.0 (the CHANGELOG says which call needs which) | protocol 1 (ALPN `hoarddb/1`), the ring opcodes | the live table of every method (`TestRingEveryMethodAgainstAServer`) against a server built from the v1.1.1 tag, with `HOARDDB_SERVER_RELEASE=1`, and against one built from the stack that became v1.2.0 |
 | root package `hoarddb`, v0.1.0 | hoardDB v1.1.0, the earlier engine's store only | protocol 1, the earlier engine's opcodes | the second quick start of this file and the thirteen programs under `examples/` other than `gin`, against a v1.1.0 server. The integration and conformance suites were last run against the server commit named in `testing/server.json`, which is older than v1.1.0, and have not been re-run against v1.1.0 |
 
 The root package uses these server capabilities: `auth_token` (tokens instead of passwords
@@ -738,10 +741,11 @@ Open, and not fixed here, all in the root package:
 
 ## Dependencies and licences
 
-The standard library, the BSON codec `github.com/hoarddb/hoarddb-bson` and the ring codec
-`github.com/hoarddb/hoarddb-wire`, both Apache-2.0. The root package uses the BSON codec only
-behind `internal/codec`, and none of its types appear in that package's API; package `ring`
-returns documents as the codec's `bson.Raw`. See `NOTICE`. The module imports nothing from the
+The standard library, the BSON codec `github.com/hoarddb/hoarddb-bson`, the ring codec
+`github.com/hoarddb/hoarddb-wire`, both Apache-2.0, and `golang.org/x/crypto`, BSD-3-Clause,
+whose Argon2id package `ring` derives account credentials with. The root package uses the BSON
+codec only behind `internal/codec`, and none of its types appear in that package's API; package
+`ring` returns documents as the codec's `bson.Raw`. See `NOTICE`. The module imports nothing from the
 server, which has a different licence; `go test` fails if it ever does, and
 `scripts/compliance-check.sh` checks the licence of every package the module builds and that
 no other database product is named in the tree. The Gin example is a separate module and

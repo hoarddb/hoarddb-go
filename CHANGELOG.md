@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The README describes v0.1.3 and no longer names a version in its status line.** The support table
+  names the driver v0.1.3 and the servers hoardDB v1.1.1 and v1.2.0; the dependency paragraph names
+  `golang.org/x/crypto` (BSD-3-Clause), which package `ring` uses for Argon2id; and the list of what
+  package `ring` has includes the heap push, the many-element store calls, user administration and a
+  `GetMany` of any number of keys.
+- **The list of what package `ring` does not have yet is down to a connection URI, tokens, and routing
+  of batches and lists by the ring.** User administration and a push to a `heapStore` field shipped
+  in v0.1.2.
+
+- **Package `ring`'s newer calls carry runnable godoc examples.** `Options.PoolSize` and `Options.OnRetry`, `Client.Topology`, `Store.PushMany`, `Store.PutMany`, `Store.IncAfter`, `Client.NewBatch`, `Client.AlterDatabase`, `WithRequestID` and `ErrTooManyConnections` now show in godoc, and every example logs in as `admin`, the ring's administrator.
+
+### Fixed
+
+- **A refused admin request names its command once.** The codec's refusal already names it, so a refusal to encode a create_bucket with a 256-byte field name reads `ring: encoding: create_bucket: field 0 has a name of 256 bytes and a field name is 1 to 255. Send a name in that range` instead of naming `create_bucket` twice.
+- **The `GetMany` documentation gives the split point as 2 keys.** It said 16 in two comments while the
+  driver splits from 2 (`getManySplitMin`, v0.1.3).
+
 ## v0.1.3
 
 Package `ring` stops being one connection to one node: a `Client` keeps a small pool of connections per member
