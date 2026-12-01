@@ -132,6 +132,14 @@
     {
       "name": "VerbInc",
       "value": 5
+    },
+    {
+      "name": "VerbPushMany",
+      "value": 6
+    },
+    {
+      "name": "VerbPutMany",
+      "value": 7
     }
   ],
   "update_operators": [
@@ -439,12 +447,38 @@
       "name": "SEED_HELD",
       "exit": 8,
       "ring": true
+    },
+    {
+      "value": 43,
+      "name": "USER_EXISTS",
+      "exit": 2,
+      "ring": true
     }
   ],
   "limits": [
     {
       "name": "AggregateMaxLimit",
       "value": 10000
+    },
+    {
+      "name": "Argon2HashLen",
+      "value": 32
+    },
+    {
+      "name": "CredentialIterations",
+      "value": 3
+    },
+    {
+      "name": "CredentialMemoryKiB",
+      "value": 65536
+    },
+    {
+      "name": "CredentialParallelism",
+      "value": 4
+    },
+    {
+      "name": "CredentialSaltLen",
+      "value": 16
     },
     {
       "name": "DefaultPageLimit",
@@ -487,6 +521,10 @@
       "value": 16
     },
     {
+      "name": "MaxManyElements",
+      "value": 1000
+    },
+    {
       "name": "MaxMemberResult",
       "value": 512
     },
@@ -523,6 +561,10 @@
       "value": 100
     },
     {
+      "name": "MaxSaltLen",
+      "value": 64
+    },
+    {
       "name": "MaxRingErrorPayload",
       "value": 69632
     },
@@ -535,12 +577,28 @@
       "value": 999
     },
     {
+      "name": "MaxUserGrants",
+      "value": 64
+    },
+    {
+      "name": "MaxUserResult",
+      "value": 512
+    },
+    {
+      "name": "MaxUsers",
+      "value": 10000
+    },
+    {
       "name": "MaxVerbArgBytes",
       "value": 1048576
     },
     {
       "name": "MaxVerbKeyBytes",
       "value": 1024
+    },
+    {
+      "name": "MinSaltLen",
+      "value": 16
     },
     {
       "name": "RequestIDLen",
@@ -610,6 +668,10 @@
         "value": "describe_node"
       },
       {
+        "name": "AdminAlterDatabase",
+        "value": "alter_database"
+      },
+      {
         "name": "AdminJoin",
         "value": "join"
       },
@@ -640,6 +702,34 @@
       {
         "name": "AdminSeedingForget",
         "value": "seeding_forget"
+      },
+      {
+        "name": "AdminCreateUser",
+        "value": "create_user"
+      },
+      {
+        "name": "AdminAlterUser",
+        "value": "alter_user"
+      },
+      {
+        "name": "AdminDropUser",
+        "value": "drop_user"
+      },
+      {
+        "name": "AdminGrantRole",
+        "value": "grant_role"
+      },
+      {
+        "name": "AdminRevokeRole",
+        "value": "revoke_role"
+      },
+      {
+        "name": "AdminShowUsers",
+        "value": "show_users"
+      },
+      {
+        "name": "AdminDescribeUser",
+        "value": "describe_user"
       }
     ],
     "batch_outcome": [
@@ -656,6 +746,24 @@
       {
         "name": "ReasonGuard",
         "value": "guard"
+      }
+    ],
+    "password_key": [
+      {
+        "name": "PasswordKeyHeld",
+        "value": "held"
+      },
+      {
+        "name": "PasswordKeyFetching",
+        "value": "fetching"
+      },
+      {
+        "name": "PasswordKeyNoneYet",
+        "value": "none_yet"
+      },
+      {
+        "name": "PasswordKeyWitness",
+        "value": "witness"
       }
     ],
     "seed_state": [
@@ -796,6 +904,46 @@
       ]
     },
     {
+      "name": "ElementsArgDoc",
+      "members": [
+        {
+          "name": "vs",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "binary"
+        }
+      ]
+    },
+    {
+      "name": "HeapElementsArgDoc",
+      "members": [
+        {
+          "name": "es",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "HeapPushArgDoc"
+        }
+      ]
+    },
+    {
+      "name": "HeapPushArgDoc",
+      "members": [
+        {
+          "name": "p",
+          "type": "int64"
+        },
+        {
+          "name": "e",
+          "type": "string"
+        },
+        {
+          "name": "v",
+          "type": "binary"
+        }
+      ]
+    },
+    {
       "name": "IncArgDoc",
       "members": [
         {
@@ -810,6 +958,18 @@
           "name": "r",
           "type": "bool",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "KeyedElementsArgDoc",
+      "members": [
+        {
+          "name": "kvs",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "PutArgDoc"
         }
       ]
     },
@@ -1026,6 +1186,52 @@
           "name": "by",
           "type": "string",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminAlterDatabaseDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database",
+          "type": "string"
+        },
+        {
+          "name": "rf",
+          "type": "int32"
+        }
+      ]
+    },
+    {
+      "name": "adminAlterDatabaseReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database_id",
+          "type": "int64"
+        },
+        {
+          "name": "rf",
+          "type": "int32"
+        },
+        {
+          "name": "was_rf",
+          "type": "int32"
+        },
+        {
+          "name": "copies_ready",
+          "type": "int32"
+        },
+        {
+          "name": "copies_total",
+          "type": "int32"
         }
       ]
     },
@@ -1292,6 +1498,16 @@
           "name": "memory_cap_bytes",
           "type": "int64",
           "optional": true
+        },
+        {
+          "name": "copies_ready",
+          "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "copies_total",
+          "type": "int32",
+          "optional": true
         }
       ]
     },
@@ -1515,6 +1731,11 @@
           "name": "witness",
           "type": "bool",
           "optional": true
+        },
+        {
+          "name": "key_id",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1545,6 +1766,16 @@
         {
           "name": "data_addr",
           "type": "string"
+        },
+        {
+          "name": "accept_loss",
+          "type": "bool",
+          "optional": true
+        },
+        {
+          "name": "key_id",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1628,8 +1859,23 @@
           "element": "string"
         },
         {
+          "name": "key_id",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "cluster_identity",
+          "type": "string",
+          "optional": true
+        },
+        {
           "name": "cluster_version",
           "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "password_key",
+          "type": "string",
           "optional": true
         },
         {

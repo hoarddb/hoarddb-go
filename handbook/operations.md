@@ -1,5 +1,7 @@
 # Operations
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 What a driver can ask a hoardDB server, and what comes back. Language-neutral; binds every driver. The
 bytes of each request and reply are in `wire.md` section 11, and the vectors win where they disagree.
 This page says what each operation means.
@@ -33,13 +35,14 @@ vector rows `ring admin: ...`.
 | `describe_bucket` | the declaration in force: bucket id, state, declaration version, field table |
 | `show_buckets` | one page of a database's buckets (`limit?`, `cursor?`); `more` and `cursor` say whether and where to continue |
 | `show_databases` | one page of the databases the session may see; there is no bucket count per database |
-| `describe_database` | name, id, replication factor, storage, and one page of buckets |
+| `describe_database` | name, id, replication factor, storage, `copies_ready` of `copies_total` slot copies holding their committed seed bit (a node in a cluster answers the pair on every describe, equal once nothing is being copied, with `copies_ready` left out while it is 0; a node that is not in a cluster answers neither), and one page of buckets |
 | `alter_bucket` | adds or drops fields; a store's type never changes. To change a store's type, add a new field, copy, and drop the old one |
 | `drop_bucket` | the bucket is `dropping` at once and its documents are removed in the background; `BUCKET_DROPPING` until the name is free again. It asks for no confirmation |
-| `describe_node` | the node that answers: id, version, uptime, member state, cluster size, epoch, leader, default replication factor |
+| `alter_database` | raises a database's replication factor (`database`, `rf`) and answers at once; the new copies are made in the background, and `describe_database` reports `copies_ready` of `copies_total`. Raise only: a lower factor is refused. Refused while a member is down or leaving, while a joining member holds pairs of a database at replication factor 2 or more (a joiner that holds none does not block it), and while an earlier raise is still being copied. Sent to any member: a follower relays it to the leader, whose state machine checks it again against the state it holds. Needs the cluster administrator role |
+| `describe_node` | the node that answers: id, version, uptime, member state, cluster size, voters, epoch, leader, default replication factor, serving, state range, refused peers, then (each left out when the node has none) `key_id` (the key id `join --key-id` names), `cluster_identity`, `cluster_version`, `password_key` (`held`, `fetching`, `none_yet` or `witness`) and the host's CPU, load and memory |
 | `seeding_status`, `seeding_retry`, `seeding_forget` | the slots a node is copying, and the operator commands on them |
 | `join`, `promote`, `replace_node` | cluster membership, on a node in cluster mode; they need the cluster administrator role |
-| `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users`, `describe_user` | user administration (`auth.md` sections 6 and 7). The Go ring client does not send them yet; use the `hoarddb` command line |
+| `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users`, `describe_user` | user administration (`auth.md` sections 6 and 7) |
 
 - A **type word** is exact: the scalar words `string int32 int double decimal number bool datetime
   bsontimestamp binary uuid objectid object array regex null any`, or one of the six store words. A
@@ -47,8 +50,7 @@ vector rows `ring admin: ...`.
 - A database name or a bucket name is 1 to 255 bytes of valid UTF-8, and is not `.` or `..` and holds no `/`, `\` or NUL byte; a longer one is refused before anything is written. A field name is 1 to 255 bytes of UTF-8 with no control character.
 - A scalar's declared type is **not checked on write** yet: a field declared `int` accepts a string.
   The server does refuse a field name the bucket does not declare.
-- **Not available yet:** `drop_database` and `alter_database`. A database's replication factor is set at
-  create and cannot be changed afterwards. `leave` and `remove_node` are refused.
+- **Not available yet:** `drop_database`. `alter_database` raises a replication factor and never lowers it. `leave` and `remove_node` are refused.
 
 ## 3. Documents (`RING_KEYED`)
 

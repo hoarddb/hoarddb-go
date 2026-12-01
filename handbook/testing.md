@@ -1,5 +1,7 @@
 # Testing a driver
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 How a hoardDB driver proves it is right: frozen vectors, a conformance harness, and real servers.
 Language-neutral; binds every driver. **Tests are the contract**: a driver step is done when its tests
 pass against a real server, and each test was seen to fail before the code that makes it pass.
@@ -21,18 +23,15 @@ pass against a real server, and each test was seen to fail before the code that 
 engine (the error with no code, a code the driver does not know, the `AUTH_FAIL` reasons, the
 connection-level refusals and the oversize answer). The file also still holds rows captured from the
 server's earlier single-store engine, and they are not part of the driver contract: the groups `write`,
-`ddl`, `read`, `query`, `store-fields`, `batch-request`, `cluster` and `users`; the rows of `errors`,
-`limits` and `wire-names` that send `PUT`, `GET`, `SCAN`, `FIFO_*`, `QUEUE_*`, `BLOB_WRITE`, `BATCH`, `CREATE_BUCKET` and
+`ddl`, `read`, `query`, `store-fields` and `batch-request`; the rows of `errors`, `limits`, `wire-names`
+and `users` that send `PUT`, `GET`, `SCAN`, `FIFO_*`, `QUEUE_*`, `BLOB_WRITE`, `BATCH`, `CREATE_BUCKET` and
 the other opcodes of that engine; the one `bson` row, which is a captured `GET` answer; and the `decode`
 rows for its own codes and messages (`RESULT_TOO_LARGE` carrying `max_result_bytes` and `retained_bytes`,
 `BATCH_TOO_LARGE`, `TIMEOUT`, `delete answered skipped`). A ring driver does not send those opcodes and
 does not replay those rows. A ring node still answers them from the earlier engine, so a runner that does
-replay them gets answers from that engine and not from the ring. The root package `hoarddb` of the Go
-module is such a runner. The `cluster` rows, and every row whose `topology` is `cluster3`, were captured
-on the earlier engine's replicated mode, which a v1.1.0 server refuses to start in: they can be decoded,
-and they cannot be replayed against it.
+replay them gets answers from that engine and not from the ring.
 
-All of them are Apache-2.0 and are read-only in a driver repository. A driver never edits them
+All of them are Apache-2.0 and are synced into every driver repository read-only. A driver never edits them
 (handbook `README.md`, "Changing this handbook").
 
 ### 1.1 `driver-vectors/v1.json`: the format
@@ -41,7 +40,7 @@ All of them are Apache-2.0 and are read-only in a driver repository. A driver ne
 {
   "format": "hoarddb-driver-vectors/1",
   "license": "Apache-2.0",
-  "server_commit": "<40 hex>",
+  "server_commit": "unknown",
   "server_version": "<the server's version string>",
   "server_env": {"HOARDDB_ROOT_USER": "admin", "HOARDDB_ROOT_PASSWORD": "vectors-root-password"},
   "normalisations": ["<one sentence per normalisation applied>"],
@@ -49,14 +48,15 @@ All of them are Apache-2.0 and are read-only in a driver repository. A driver ne
 }
 ```
 
-`server_commit` is the server source the file was generated from. `server_env` is the environment
+`server_commit` is always the word `unknown`: the corpus is public and the server's history is not. `server_env` is the environment
 every replaying server starts with, on top of section 3.1's (the vectors' root credential is a fixed
 test fixture, not a secret). `normalisations` says, in sentences, every way a captured value was
 rewritten so that two generations are byte-identical; a reviewer can re-capture from them.
 
 Every vector has `name` (unique), `group`, `kind` and `status` (`"frozen"`, or `"provisional: <what it
 waits for>"`; a runner reports a provisional vector's result and never fails on it). `notes` is
-optional prose: read it, it often says why the answer is what it is. The kinds:
+optional prose: read it, it often says why the answer is what it is. A `refuse` row whose notes open with
+`Applies to strict decoders only (the server's decoder; Go is lenient since A10; Node and Python have no ring decoder yet).` is a rule that a lenient decoder does not share: the server's own decoder refuses it; the Go driver, whose reply decoders skip an unknown top-level reply member (wire.md section 11.9), holds the row back and does not run it; the Node.js and Python drivers have no ring decoder yet and run no ring `refuse` row. Today that is one row, `ring reply refused: an extra member`. The tag is a notes convention, not a field, so the file's shape is unchanged. The kinds:
 
 **`frame`**: codec only. `frame_hex` is a whole frame (or, for a refusal, as much of one as the decoder
 reads); `expect` is `{"result": "accept", "version", "length", "opcode", "request_id_hex",
@@ -106,8 +106,8 @@ frame, must produce `frame_hex` byte for byte.
   each expected to succeed. Every exchange uses its own database name (`v001`, `v002`, …), so vectors
   are independent; the harness runs each one against a **fresh** server of its own, started with
   `server_env` and the vector's own `server_env` (an operator limit the vector needs, such as a small
-  document limit), on the vector's `topology`: `single`, `static` (a ring vector with no server behind it) or `cluster3`
-  (three nodes of the earlier engine's replicated mode, which v1.1.0 no longer starts; section 3.2). A `users` row also needs a server of its own holding no
+  document limit), on the vector's `topology`: `single` or `static` (a ring vector with no server behind it). The three-node
+  `cluster3` rows were retired with the old replicated mode (section 3.2). A `users` row also needs a server of its own holding no
   account but the root one, so that its `setup` starts from a user store nothing else has touched
   (section 1.2).
 - **A lease id is a placeholder the setup fills.** The server mints lease ids, so a `lease_id` naming
@@ -173,8 +173,8 @@ must compute from the key, and from the certificate), or a `known_servers` case 
 
 ### 1.2 What the vectors cover
 
-The `ring` group has at least one exchange per ring opcode and the refusals a strict decoder must make
-(`wire.md` section 11.9 counts the rows); the AUTH success, every
+The `ring` group has one exchange per ring opcode and the refusals a strict decoder must make
+(`wire.md` section 11.9 counts the rows and names the class bytes no row carries); the AUTH success, every
 `AUTH_FAIL` reason and the empty payload; the oversize-request answer; and BSON edge values (datetime to
 the millisecond, object id, every binary subtype in use, `int32` against `int64`, `decimal128`).
 
@@ -187,10 +187,20 @@ What is deliberately not a vector, and where it is tested instead:
 - Refusals a test cluster cannot provoke deterministically (a membership change under a write, a
   forwarded write whose owner is unreachable, `CONFLICT`); `errors.md` names them, and a driver handles
   them by code and `detail`, which the decode vectors pin.
-- User administration through `RING_ADMIN` (`auth.md` section 6) has no vector row in this repository.
-  The `users` group holds rows of the earlier engine's user opcodes (`USER_CREATE` to `USER_REVOKE`, B5 to
-  BB) and the rows that change an account between a token's mint and its use; the latter have
-  `replay: false`, because the account and the change are made on the server's side.
+- User administration is vectored in the `ring` group as `RING_ADMIN`'s seven user commands
+  (`create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users`,
+  `describe_user`): one exchange per command, the refusals a driver tells apart (a user dropped since
+  the read, a stale `expect_seq`, a drop of an absent name, the last administrator, the missing
+  `user-manager@*` grant, a cluster member), and the requests and replies a strict decoder refuses (a
+  create without `expect_drop_seq`, a `password` member, a fence as `int32`). The credentials are
+  derived the way a driver must derive them (Argon2id, version 0x13, 64 MiB, three passes, four lanes,
+  a fixed 16-byte salt per account, a 32-byte hash, sent as binary) and no row carries a password. The
+  legacy user opcodes (`USER_CREATE` … `USER_REVOKE`, B5–BB) are no longer vectored for drivers. The
+  `users` group keeps the rows that change an account between a token's mint and its use
+  (`auth with a token minted before a password change`, `... before a grant`, `... after a roles-only
+  alter`, `write after a roles-only alter narrowed the refresh`); they have `replay: false`: the account
+  and the change are made on the server's side, so they are decode vectors, and leg 8 exercises the
+  behaviour live (a dropped user's connections close and the next call reports the refusal).
 
 ### 1.3 `bson-vectors/v1.json`: the BSON codec corpus
 
@@ -317,13 +327,10 @@ file names a tag, the server commit and, per platform, an asset name and its SHA
                   "linux-arm64": {"name": "<asset name>", "sha256": "<64 hex>"} } }
 ```
 
-`scripts/fetch-server.sh` downloads the asset for the machine's platform through the GitHub API, checks
-the SHA-256 and prints the path; until a release exists it fails with HTTP 404. The binary is the hoardDB
-server, under its own licence; it is a test fixture, never vendored into the driver's source tree.
-
-Leg 8 uses the command-line client to create (and drop) a second user, because `create_user` carries a
-client-derived Argon2id credential a driver with only the standard library and the BSON codec cannot
-compute (`auth.md` sections 6 and 7).
+`cli_assets` is the `hoarddb` command-line client built from the same server commit. It is fetched with
+`scripts/fetch-server.sh --cli` and read from `HOARDDB_CLI_BIN`. Leg 8 uses it to create (and drop) a second
+user, because `create_user` carries a client-derived Argon2id credential a driver with only the standard
+library and the BSON codec cannot compute (`handbook/auth.md` sections 6 and 7).
 
 ### 3.1 One node
 

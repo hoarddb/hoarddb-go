@@ -33,6 +33,17 @@ var prefixRules = []struct{ prefix, tag string }{
 	{"cluster probe", "cluster-probe"},
 }
 
+// StrictDecodersOnlyTag opens the notes of a corpus row that a lenient decoder does not share (handbook
+// testing.md section 1.1). The Go driver skips a top-level reply member it does not know (cut-over gap A10, an
+// owner ruling), so it reads the tag and does not run the row; the server's own decoder refuses it, and Node.js and Python have no ring decoder yet.
+const StrictDecodersOnlyTag = "Applies to strict decoders only (the server's decoder; Go is lenient since A10; Node and Python have no ring decoder yet)."
+
+// StrictDecodersOnly reports whether the vector is tagged as a rule only strict decoders hold. Such a row is
+// not deferred, which would fail the leg once it passed: it does not apply to this driver and is skipped.
+func StrictDecodersOnly(vector Vector) bool {
+	return strings.HasPrefix(vector.Notes, StrictDecodersOnlyTag)
+}
+
 // Deferred says why a vector is held back: a later phase owns it (a1Owned or
 // a2Owned), or it is in drift. Rules apply in the order of this function, first
 // match wins.
@@ -54,15 +65,21 @@ func Deferred(vector Vector) (tag string, held bool) {
 	if tag, owned := a2Owned[vector.Name]; owned {
 		return tag, true
 	}
+	if tag, owned := cutoverOwned[vector.Name]; owned {
+		return tag, true
+	}
 	if drift[vector.Name] {
 		return "drift", true
 	}
 	return "", false
 }
 
-// DeferredNames is every name in a1Owned, a2Owned and drift, sorted.
+// DeferredNames is every name in a1Owned, a2Owned, cutoverOwned and drift, sorted.
 func DeferredNames() []string {
-	names := make([]string, 0, len(a1Owned)+len(a2Owned)+len(drift))
+	names := make([]string, 0, len(a1Owned)+len(a2Owned)+len(cutoverOwned)+len(drift))
+	for name := range cutoverOwned {
+		names = append(names, name)
+	}
 	for name := range a1Owned {
 		names = append(names, name)
 	}
@@ -83,6 +100,12 @@ var a1Owned = map[string]string{}
 // step deletes its own names as its rows pass, so a row that passes is never
 // held back by a stale name.
 var a2Owned = map[string]string{}
+
+// cutoverOwned maps the ring rows for a command this driver does not encode yet to the gap of the CLI
+// cut-over (spec cli-cutover-a-driver-v012) that adds it. It is empty now that A7 has landed. Each gap deletes its
+// own names as its rows pass, so a row that passes is never held back by a stale name.
+// clients/wire/cmd/ringconst holds the same rows out of ring-inputs.json (ringRowsAwaitingCodec) until the same gaps land.
+var cutoverOwned = map[string]string{}
 
 // drift holds the legacy rows whose request or answer changed in the snapshot
 // and that no A1 step owns, measured by running leg 1 with the rules above.

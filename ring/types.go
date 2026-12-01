@@ -29,6 +29,12 @@ type Options struct {
 	// Fingerprint pins the server's certificate: the ed25519 fingerprint the server prints
 	// when it starts. Set this or Insecure; Dial refuses a connection that does neither.
 	Fingerprint string
+	// Fingerprints are more pins: the server may present any one of Fingerprint and these, and a
+	// certificate that matches none is refused before the password is sent, with every pin named.
+	// A tool that dials a cluster fills it with one pin per member. An empty entry is skipped, as
+	// an unset Fingerprint is; a malformed one is refused. A pin decides before KnownServers and
+	// Insecure: neither loosens it.
+	Fingerprints []string
 	// Insecure skips certificate verification. It is for local development against a node
 	// you started yourself: anyone on the path can read and change the traffic, password
 	// included. Use Fingerprint for anything else.
@@ -37,7 +43,7 @@ type Options struct {
 	DialTimeout time.Duration
 	// RequestTimeout bounds a request whose context has no deadline; 0 means 30 seconds.
 	RequestTimeout time.Duration
-	// KnownServers is the path of a known-servers file, used when Fingerprint is empty: one
+	// KnownServers is the path of a known-servers file, used when Fingerprint and Fingerprints are empty: one
 	// server per line, its host:port and the hex of its ed25519 public key. It is the file
 	// the hoardDB command line tool writes at ~/.hoarddb/known_servers when you answer y to
 	// a server it sees for the first time. Dial connects only when the file records Addr
@@ -187,6 +193,13 @@ type DatabaseInfo struct {
 	Storage string
 }
 
+// DatabaseAlter is the answer to AlterDatabase: the database, the factor now in force, the factor before
+// it, and how many of the slot copies the new factor asks for are already seeded.
+type DatabaseAlter struct {
+	ID                                  int64
+	RF, WasRF, CopiesReady, CopiesTotal int32
+}
+
 // DatabaseSummary is one row of a ShowDatabases page.
 type DatabaseSummary struct {
 	Name string
@@ -209,9 +222,14 @@ type DatabaseDescription struct {
 	RF                          int32
 	Storage                     string
 	MemoryBytes, MemoryCapBytes int64
-	Buckets                     []BucketSummary
-	More                        bool
-	Cursor                      []byte
+	// CopiesReady and CopiesTotal are the progress of the database's copies after a raise of its
+	// replication factor: the slot copies already seeded out of all of them. Both are 0 when the
+	// server reports no progress; a database still copying with none ready has a CopiesTotal and a
+	// CopiesReady of 0.
+	CopiesReady, CopiesTotal int32
+	Buckets                  []BucketSummary
+	More                     bool
+	Cursor                   []byte
 }
 
 // PageRequest asks for one page of a listing. Limit 0 takes the server's default.
@@ -342,8 +360,14 @@ type NodeDescription struct {
 	StateRange string
 	// RefusedPeers is one line per peer the node refused for a state range that does not overlap its own.
 	RefusedPeers []string
+	// KeyID is the node's own key id, the one join --key-id names, and ClusterIdentity the key id of
+	// the cluster it belongs to; each is empty when the server sends none (a v1.1.1 server sends neither).
+	KeyID, ClusterIdentity string
 	// ClusterVersion is the cluster version of the state the node has applied, 0 when it holds none.
 	ClusterVersion int32
+	// PasswordKey is the node's status for the cluster password key: "held", "fetching", "none_yet" or
+	// "witness"; empty when the server sends none.
+	PasswordKey string
 	// Host is the machine the node runs on; nil when the server could not read it.
 	Host *HostDescription
 }

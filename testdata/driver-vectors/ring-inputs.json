@@ -6,17 +6,18 @@
     "One row per ring request row of v1.json that ringvec encodes, in ringvec's input format (ring-py-node-drivers-design.md section 2b): each row's input encodes to exactly its payload_hex.",
     "Byte members are hex and end in _hex; a BSON document (filter, where) is canonical Extended JSON; a number is the wire member's width; an enum is the wire number, never a name; a missing member is the Go zero value, exactly as the codec defaults it.",
     "RING_TOPOLOGY (222) is absent: hoarddb-wire has no request codec for it, so neither ringvec nor a driver can form it. RING_REPLY (223) answers a request and is never one. CLUSTER_PROBE is node to node and no driver sends it.",
-    "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either."
+    "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 115,
+    "inputs": 148,
     "intents": 19,
     "held": {
+      "awaiting_codec": 0,
       "no_request_codec": 9,
       "not_a_ring_request": 3,
-      "reply_or_error_direction": 22,
-      "server_canonical": 28,
-      "undecodable_request": 6
+      "reply_or_error_direction": 24,
+      "server_canonical": 38,
+      "undecodable_request": 7
     }
   },
   "rows": [
@@ -4465,13 +4466,28 @@
       "row": "ring admin: replace_node",
       "opcode": 221,
       "opcode_name": "RING_ADMIN",
-      "payload_hex": "5300000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620002646174615f6164647200150000006e6f64652d62322e6578616d706c653a343433330000",
+      "payload_hex": "5200000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a343433330000",
       "input": {
         "opcode": 221,
         "admin": {
           "cmd": "replace_node",
           "node_id": "node-b",
-          "data_addr": "node-b2.example:4433"
+          "data_addr": "node-b.example:4433"
+        }
+      }
+    },
+    {
+      "row": "ring admin: replace_node accepting the loss",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "6000000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300086163636570745f6c6f7373000100",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "replace_node",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "accept_loss": true
         }
       }
     },
@@ -5160,6 +5176,410 @@
             "id_hex": "506c696e75730000"
           }
         ]
+      }
+    },
+    {
+      "row": "ring admin: create_user",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1101000002636d64000c0000006372656174655f7573657200026e616d65000400000061646100126578706563745f64726f705f73657100030000000000000004726f6c6573002a0000000330002200000002726f6c6500070000007265616465720002646200040000006170700000000363726564656e7469616c009300000002616c676f00090000006172676f6e326964000573616c74001000000000010101010101010101010101010101010568617368002000000000b937fc1d288d8159cd8ef18e1efbde8b82d51d813781db154d299557d004d13c126d656d6f727900000001000000000012697465726174696f6e7300030000000000000010706172616c6c656c69736d00040000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_user",
+          "user": {
+            "name": "ada",
+            "expect_drop_seq": 3,
+            "credential": {
+              "algo": "argon2id",
+              "salt_hex": "01010101010101010101010101010101",
+              "hash_hex": "b937fc1d288d8159cd8ef18e1efbde8b82d51d813781db154d299557d004d13c",
+              "memory": 65536,
+              "iterations": 3,
+              "parallelism": 4
+            },
+            "roles": [
+              {
+                "role": "reader",
+                "db": "app"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter_user of the password",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "c600000002636d64000b000000616c7465725f7573657200026e616d650004000000616461000363726564656e7469616c009300000002616c676f00090000006172676f6e326964000573616c7400100000000002020202020202020202020202020202056861736800200000000059a2d4ce429e3feb2204be0a46017b0fc08e72a14edefdce8185d8e698ad01f8126d656d6f727900000001000000000012697465726174696f6e7300030000000000000010706172616c6c656c69736d00040000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_user",
+          "user": {
+            "name": "ada",
+            "credential": {
+              "algo": "argon2id",
+              "salt_hex": "02020202020202020202020202020202",
+              "hash_hex": "59a2d4ce429e3feb2204be0a46017b0fc08e72a14edefdce8185d8e698ad01f8",
+              "memory": 65536,
+              "iterations": 3,
+              "parallelism": 4
+            }
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter_user disabling at a revision",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4500000002636d64000b000000616c7465725f7573657200026e616d65000400000061646100126578706563745f73657100070000000000000008656e61626c6564000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_user",
+          "user": {
+            "name": "ada",
+            "expect_seq": 7,
+            "enabled": false
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter_user replacing the roles with none",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3300000002636d64000b000000616c7465725f7573657200026e616d6500040000006164610004726f6c657300050000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_user",
+          "user": {
+            "name": "ada",
+            "roles": []
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: drop_user",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3a00000002636d64000a00000064726f705f7573657200026e616d65000400000061646100126578706563745f73657100070000000000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "drop_user",
+          "user": {
+            "name": "ada",
+            "expect_seq": 7
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: grant_role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4400000002636d64000b0000006772616e745f726f6c6500026e616d6500040000006164610002726f6c6500070000007772697465720002646200040000006170700000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "grant_role",
+          "user": {
+            "name": "ada",
+            "role": "writer",
+            "db": "app"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: revoke_role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4500000002636d64000c0000007265766f6b655f726f6c6500026e616d6500040000006164610002726f6c6500070000007772697465720002646200040000006170700000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "revoke_role",
+          "user": {
+            "name": "ada",
+            "role": "writer",
+            "db": "app"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: show_users",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1900000002636d64000b00000073686f775f75736572730000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "show_users"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe_user",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2a00000002636d64000e00000064657363726962655f7573657200026e616d6500040000006164610000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_user",
+          "user": {
+            "name": "ada"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: create_user after a drop since the read",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1101000002636d64000c0000006372656174655f7573657200026e616d65000400000061646100126578706563745f64726f705f73657100030000000000000004726f6c6573002a0000000330002200000002726f6c6500070000007265616465720002646200040000006170700000000363726564656e7469616c009300000002616c676f00090000006172676f6e326964000573616c74001000000000010101010101010101010101010101010568617368002000000000b937fc1d288d8159cd8ef18e1efbde8b82d51d813781db154d299557d004d13c126d656d6f727900000001000000000012697465726174696f6e7300030000000000000010706172616c6c656c69736d00040000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_user",
+          "user": {
+            "name": "ada",
+            "expect_drop_seq": 3,
+            "credential": {
+              "algo": "argon2id",
+              "salt_hex": "01010101010101010101010101010101",
+              "hash_hex": "b937fc1d288d8159cd8ef18e1efbde8b82d51d813781db154d299557d004d13c",
+              "memory": 65536,
+              "iterations": 3,
+              "parallelism": 4
+            },
+            "roles": [
+              {
+                "role": "reader",
+                "db": "app"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: a change at a stale revision",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4500000002636d64000b000000616c7465725f7573657200026e616d65000400000061646100126578706563745f73657100070000000000000008656e61626c6564000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_user",
+          "user": {
+            "name": "ada",
+            "expect_seq": 7,
+            "enabled": false
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: drop_user of an absent name",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2700000002636d64000a00000064726f705f7573657200026e616d650005000000616461610000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "drop_user",
+          "user": {
+            "name": "adaa"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: drop_user of the last administrator",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2800000002636d64000a00000064726f705f7573657200026e616d65000600000061646d696e0000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "drop_user",
+          "user": {
+            "name": "admin"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: user commands without the user-manager role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1900000002636d64000b00000073686f775f75736572730000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "show_users"
+        }
+      }
+    },
+    {
+      "row": "ring admin: a user change on a cluster member with no leader",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2600000002636d64000a00000064726f705f7573657200026e616d6500040000006164610000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "drop_user",
+          "user": {
+            "name": "ada"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: raise a database's replication factor",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3700000002636d64000f000000616c7465725f646174616261736500026461746162617365000400000061707000107266000200000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "app",
+          "rf": 2
+        }
+      }
+    },
+    {
+      "row": "ring admin: raise above what the cluster holds",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3700000002636d64000f000000616c7465725f646174616261736500026461746162617365000400000061707000107266000200000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "app",
+          "rf": 2
+        }
+      }
+    },
+    {
+      "row": "ring admin: raise while a member is not active",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3700000002636d64000f000000616c7465725f646174616261736500026461746162617365000400000061707000107266000200000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "app",
+          "rf": 2
+        }
+      }
+    },
+    {
+      "row": "ring admin: lowering a database's replication factor",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3700000002636d64000f000000616c7465725f646174616261736500026461746162617365000400000061707000107266000100000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "app",
+          "rf": 1
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter_database without the cluster-manager role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3700000002636d64000f000000616c7465725f646174616261736500026461746162617365000400000061707000107266000200000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "app",
+          "rf": 2
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a cluster member",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a cluster member of v1.1.1",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a database that is still copying",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3200000002636d64001200000064657363726962655f64617461626173650002646174616261736500040000006170700000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_database",
+          "database": "app"
+        }
+      }
+    },
+    {
+      "row": "ring admin: create_user of a name that exists",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1101000002636d64000c0000006372656174655f7573657200026e616d65000400000061646100126578706563745f64726f705f73657100030000000000000004726f6c6573002a0000000330002200000002726f6c6500070000007265616465720002646200040000006170700000000363726564656e7469616c009300000002616c676f00090000006172676f6e326964000573616c74001000000000010101010101010101010101010101010568617368002000000000b937fc1d288d8159cd8ef18e1efbde8b82d51d813781db154d299557d004d13c126d656d6f727900000001000000000012697465726174696f6e7300030000000000000010706172616c6c656c69736d00040000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_user",
+          "user": {
+            "name": "ada",
+            "expect_drop_seq": 3,
+            "credential": {
+              "algo": "argon2id",
+              "salt_hex": "01010101010101010101010101010101",
+              "hash_hex": "b937fc1d288d8159cd8ef18e1efbde8b82d51d813781db154d299557d004d13c",
+              "memory": 65536,
+              "iterations": 3,
+              "parallelism": 4
+            },
+            "roles": [
+              {
+                "role": "reader",
+                "db": "app"
+              }
+            ]
+          }
+        }
       }
     },
     {
@@ -6400,6 +6820,205 @@
           "id_hex": "506164610000"
         }
       }
+    },
+    {
+      "row": "ring admin: join with a key id",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "9e00000002636d6400050000006a6f696e00026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300026b65795f696400480000005348413235363a356533313866386366396362653234396133303831326238636131333264363931646564376139313939313431333535386462353735383537356635653031660000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "key_id": "SHA256:5e318f8cf9cbe249a30812b8ca132d691ded7a91991413558db5758575f5e01f"
+        }
+      }
+    },
+    {
+      "row": "ring admin: replace_node with a key id and accepting the loss",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "b400000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300086163636570745f6c6f73730001026b65795f696400480000005348413235363a356533313866386366396362653234396133303831326238636131333264363931646564376139313939313431333535386462353735383537356635653031660000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "replace_node",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "accept_loss": true,
+          "key_id": "SHA256:5e318f8cf9cbe249a30812b8ca132d691ded7a91991413558db5758575f5e01f"
+        }
+      }
+    },
+    {
+      "row": "ring store: push to a heapStore",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388051f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000060100000044440000001270000700000000000000026500060000006a6f622d31000576001f000000001f000000025461736b000500000073656e640010547269657300000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 5,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 6,
+              "verb": 1,
+              "value_hex": "440000001270000700000000000000026500060000006a6f622d31000576001f000000001f000000025461736b000500000073656e640010547269657300000000000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring store: push many to a fifoStore",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388051f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000005060000007e7e00000004767300750000000530001f000000001f000000024974656d0007000000636f6666656500105174790001000000000531001c000000001c000000024974656d000400000074656100105174790002000000000532001d000000001d000000024974656d000500000063616b6500105174790001000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 5,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 5,
+              "verb": 6,
+              "value_hex": "7e00000004767300750000000530001f000000001f000000024974656d0007000000636f6666656500105174790001000000000531001c000000001c000000024974656d000400000074656100105174790002000000000532001d000000001d000000024974656d000500000063616b6500105174790001000000000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring store: push many to a heapStore",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388051f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000606000000e6e600000004657300dd000000033000440000001270000700000000000000026500060000006a6f622d31000576001f000000001f000000025461736b000500000073656e640010547269657300000000000000033100460000001270000300000000000000026500060000006a6f622d3200057600210000000021000000025461736b0007000000726573697a650010547269657300000000000000033200450000001270000700000000000000026500060000006a6f622d3300057600200000000020000000025461736b0006000000696e64657800105472696573000100000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 5,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 6,
+              "verb": 6,
+              "value_hex": "e600000004657300dd000000033000440000001270000700000000000000026500060000006a6f622d31000576001f000000001f000000025461736b000500000073656e640010547269657300000000000000033100460000001270000300000000000000026500060000006a6f622d3200057600210000000021000000025461736b0007000000726573697a650010547269657300000000000000033200450000001270000700000000000000026500060000006a6f622d3300057600200000000020000000025461736b0006000000696e64657800105472696573000100000000000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring store: put many to a hashStore",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388051f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000004070000009595000000046b7673008b0000000330002a000000026b00060000006772616365000576001000000000100000001053696e636500e8070000000003310029000000026b0005000000616c616e000576001000000000100000001053696e636500e707000000000332002a000000026b00060000006c696e7573000576001000000000100000001053696e636500e607000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 5,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 4,
+              "verb": 7,
+              "value_hex": "95000000046b7673008b0000000330002a000000026b00060000006772616365000576001000000000100000001053696e636500e8070000000003310029000000026b0005000000616c616e000576001000000000100000001053696e636500e707000000000332002a000000026b00060000006c696e7573000576001000000000100000001053696e636500e607000000000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring store: a deduped retry of a put many",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388051f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000004070000009595000000046b7673008b0000000330002a000000026b00060000006772616365000576001000000000100000001053696e636500e8070000000003310029000000026b0005000000616c616e000576001000000000100000001053696e636500e707000000000332002a000000026b00060000006c696e7573000576001000000000100000001053696e636500e607000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 5,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 4,
+              "verb": 7,
+              "value_hex": "95000000046b7673008b0000000330002a000000026b00060000006772616365000576001000000000100000001053696e636500e8070000000003310029000000026b0005000000616c616e000576001000000000100000001053696e636500e707000000000332002a000000026b00060000006c696e7573000576001000000000100000001053696e636500e607000000000000"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring store: put many refused, a key named twice",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388051f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000004070000009595000000046b7673008b0000000330002a000000026b00060000006772616365000576001000000000100000001053696e636500e8070000000003310029000000026b0005000000616c616e000576001000000000100000001053696e636500e707000000000332002a000000026b00060000006772616365000576001000000000100000001053696e636500e907000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 5,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 4,
+              "verb": 7,
+              "value_hex": "95000000046b7673008b0000000330002a000000026b00060000006772616365000576001000000000100000001053696e636500e8070000000003310029000000026b0005000000616c616e000576001000000000100000001053696e636500e707000000000332002a000000026b00060000006772616365000576001000000000100000001053696e636500e907000000000000"
+            }
+          ]
+        }
+      }
     }
   ],
   "intents": [
@@ -6585,7 +7204,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, seeding_status, seeding_retry, seeding_forget, join, promote, leave, remove_node or replace_node"
+        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users or describe_user"
       }
     },
     {

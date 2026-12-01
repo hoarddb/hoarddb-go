@@ -1,5 +1,7 @@
 # The wire
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 How bytes move between a driver and a hoardDB server. Language-neutral; binds every driver. The
 vectors (`testdata/driver-vectors/v1.json`) win where they disagree with this page.
 
@@ -106,16 +108,14 @@ earlier single-store opcodes (`PUT`, `FIFO_PUSH`, `BLOB_WRITE`, `BATCH_PUT`, `SC
 the rest of `0x10` to `0x8F`, `0xC1` and `0xD0` to `0xD9`) belong to the engine the ring replaces. A
 driver does not send them, and this handbook does not document them. A ring node still answers them from
 that earlier engine, which keeps its own databases and buckets: nothing created through them is visible to
-the ring opcodes, and nothing created through the ring is visible to them. They are not part of the API.
-The root package `hoarddb` of the Go module, the Node.js driver and the Python driver send them; the
-package `ring` of the Go module sends the ring opcodes (`api-go.md`).
+the ring opcodes, and nothing created through the ring is visible to them. They are not part of the API. The root package `hoarddb` of the Go module, the Node.js driver and the Python driver send them; the package `ring` of the Go module sends the ring opcodes (`api-go.md`).
 
-**Outside the application API** (the vectors do not cover them): `CLUSTER_ADD` 97, `MIGRATE` 98
+**Outside the application API** (the vectors do not cover them; user administration is vectored as
+`RING_ADMIN`'s user commands in the `ring` group, `testing.md` section 1.2): `CLUSTER_ADD` 97, `MIGRATE` 98
 and `CLUSTER_REMOVE` 99 are operator triggers; `DUMP_START`/`DUMP_CHUNK`/`DUMP_DONE` A5 to A7 and
 `RESTORE_START`/`RESTORE_CHUNK`/`RESTORE_DONE` A8 to AA are the backup, root only today. User
-administration with a client-derived Argon2id credential (never a plaintext password) is `RING_ADMIN`'s
-user commands, `auth.md` sections 6 and 7. The codec module `hoarddb-wire` v0.1.0 and the vectors in this
-repository do not carry those commands yet.
+administration with a client-derived Argon2id credential (never a plaintext password) is `auth.md`
+sections 6 and 7.
 
 **Never sent by a driver.** Node-to-node opcodes are refused on the driver port by name, with
 `INVALID_ARGUMENT` echoing the request ID, and the connection is then closed: `GOSSIP` 90, `REPL_PUSH`
@@ -221,7 +221,7 @@ payload of section 11.5, so the opcode tells success from refusal (client-wire s
 | `RING_LIST` | DA | `RING_REPLY` DF | request: BSON `{database, bucket, filter?, fields?, limit?, cursor?, epoch?}`, in that member order, **no prologue** (the epoch is a BSON field); reply: `{entries, more?, cursor?, epoch, state_seq}`, `entries` a concatenation of `[slot:2 BE][uvarint idlen][encID][uvarint bodylen][body]` records. Read-only (client-wire section 1; queries Formats) |
 | `RING_COUNT` | DB | `RING_REPLY` DF | request: BSON `{database, bucket, filter?}` and nothing else (a count takes no limit); reply: `{count, epoch, state_seq}`, `count` int64. Read-only (queries Formats) |
 | `RING_KEYED` | DC | `RING_REPLY` DF | request: prologue (20) + class byte (1) + header (40) + class form (section 11.3); reply: the keyed reply of section 11.4 (client-wire sections 1 and 2) |
-| `RING_ADMIN` | DD | `RING_REPLY` DF | request: one BSON command document `{cmd, ...}`; reply: a body of its own per command. Not a read. Commands in client-wire section 1: `create_database`, `create_bucket`, `describe_bucket`, `show_buckets`, `show_databases`, `describe_database`, `describe_node`, `alter_bucket`, `drop_bucket`, `seeding_status`, `seeding_retry`, `seeding_forget`, the membership commands `join`, `promote` and `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users` and `describe_user` (the server answers them; `hoarddb-wire` v0.1.0 has no encoder for them and no vector row here sends one). There is no `drop_database` or `alter_database`: they are not available yet (`leave` and `remove_node` are refused). The per-command layout is pinned by the vector rows `ring admin: ...` (section 11.9) |
+| `RING_ADMIN` | DD | `RING_REPLY` DF | request: one BSON command document `{cmd, ...}`; reply: a body of its own per command. Not a read. Commands in client-wire section 1: `create_database`, `create_bucket`, `describe_bucket`, `show_buckets`, `show_databases`, `describe_database`, `describe_node`, `alter_database`, `alter_bucket`, `drop_bucket`, `seeding_status`, `seeding_retry`, `seeding_forget`, the membership commands `join`, `promote` and `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users` and `describe_user`. There is no `drop_database`: it is not available yet (`leave` and `remove_node` are refused). `alter_database` only raises the replication factor; its members are in `operations.md` and the vector rows `ring admin: raise ...` pin the bytes. The per-command layout is `entry-ring-admin-wire.md`, which the vector rows `ring admin: ...` pin (section 11.9) |
 | `RING_TOPOLOGY` | DE | `RING_REPLY` DF | request: BSON `{epoch, state_seq}`, both int64, no prologue; reply: `{epoch, state_seq, unchanged: true}`, or `{epoch, state_seq, members, witnesses?, voters?, table, databases[{name, id, rf}]}` (section 11.6). Read-only; any authenticated session may call it (client-wire section 4) |
 | `RING_REPLY` | DF | (the success reply of the other six) | BSON, matched to its request by the 16-byte request ID (client-wire section 1) |
 | `RING_BATCH` | E0 | `RING_REPLY` DF | request: prologue (20) once + count byte (1 to 255) + that many `RING_KEYED` write bodies; reply: `{outcome, answers[], epoch, state_seq}` (section 11.8). Not a read (client-wire sections 1 and 7) |
@@ -274,7 +274,7 @@ id and carries no database name (client-wire section 3); a driver learns the ids
 | 02 | `UPDATE` | write | `[encID][opCount:2][op x n][trailer]`, `op = [opCode:1][fieldID:2][valueLen:4][value]`; the trailer is the guard and return byte below |
 | 03 | `UPSERT` | write | the `INSERT` form |
 | 04 | `DELETE` | write | `[encID][trailer]` |
-| 05 | `STORE_VERB` | write | `[encID][fieldID:2][verb:1][argLen:4][arg]`; `verb` 1 push, 2 pop, 3 take, 4 put, 5 inc; `arg` a canonical BSON document (conventions section 9.1) |
+| 05 | `STORE_VERB` | write | `[encID][fieldID:2][verb:1][argLen:4][arg]`; `verb` 1 push, 2 pop, 3 take, 4 put, 5 inc, 6 push many, 7 put many; `arg` a canonical BSON document (conventions section 9.1; verbs 6 and 7 below) |
 | 06 | `CLAIM` | write | `[encID][fieldID:2][count:2][now:8][nonce:16]` |
 | 07 | `ACK` | write | `[encID][fieldID:2][leaseID:16][now:8]` |
 | 08 | `RELEASE` | write | `[encID][fieldID:2][leaseID:16][now:8]` |
@@ -286,6 +286,31 @@ id and carries no database name (client-wire section 3); a driver learns the ids
 | 87 | `lease_get` | read | `[encID][fieldID:2][leaseID:16]`, nothing after; a `fifoStore` or `lifoStore` field only; an all-zero lease ID is refused (client-wire section 2) |
 | 88 | `store_get` | read | `[encID][fieldID:2][keyLen:2][key]`, key 1 to 1024 bytes; a `fifoStore`, `lifoStore` or `blobStore` field is `INVALID_ARGUMENT` (client-wire section 2) |
 | 89 | `get_fields` | read | `[encID][count:1]` then per name `[len:1][name]`; 1 to 64 declared scalar names, 1 to 255 bytes each, none twice; no field ID, limit or cursor (client-wire section 2) |
+| 8A | `nearest` | read | `[encID][fieldID:2][metric:1][k:1][nameLen:1][name][vectorLen:2][vector]`; `metric` 1 cosine, 2 dot, 3 l2; `k` 1 to 100; `name` 1 to 255 bytes; `vector` 4 to 16,384 bytes and a multiple of 4 (little-endian float32 values) (vector row `ring store: nearest`) |
+| 8B | `aggregate` | read | `[encID][fieldID:2][kind:1][fieldLen:1][field][byLen:1][by][limit:2][afterLen:2][after]`; `kind` 0 describes every aggregate of the store field and names no path, 1 sums `field`, 2 sums `field` by `by`, 3 counts by `by`; a path is at most 255 bytes; `limit` 0 takes 100 and at most 10,000; `after` pages the by forms (vector rows `ring store: sum`, `sum by`, `count by` and `describe aggregates`) |
+
+**Push many and put many (verbs 6 and 7).** One `STORE_VERB` writes 1 to 1,000 elements of one store field of one
+document, all or none, with one position and one write acknowledgement (no count). The arg is one BSON document with one
+member, an array whose keys are `"0"`, `"1"`, ... in order and whose every item is byte for byte the arg of the
+single verb: `{vs: [v, ...]}` on a `fifoStore` or `lifoStore` (verb 6; each `v` a binary of subtype 0 holding one
+BSON document), `{es: [{p: int64, e: string, v: binary}, ...]}` on a `heapStore` (verb 6; each item a heap push's
+arg) and `{kvs: [{k: string, v: binary}, ...]}` on a `hashStore` or `btreeStore` (verb 7; each item a put's arg).
+The arg is at most 1 MiB, the same cap as every verb's, and is canonical like every arg: no reordered, repeated,
+missing or extra member, no widened integer, no trailing byte. Its size is exact, so a loader can cut a list
+without encoding it: `{vs}` is `14 + sum(7 + d(i) + len(v_i))`, `{es}` is `14 + sum(34 + d(i) + len(e_i) +
+len(v_i))` and `{kvs}` is `15 + sum(23 + d(i) + len(k_i) + len(v_i))`, with `d(i)` the number of decimal digits
+of the item's index. Elements apply in list order, so on a `lifoStore` the last element of the list pops first.
+A key (or a `(p, e)` pair) named twice in one list is refused, not resolved by last-wins. The owner checks
+every element before it takes a position and refuses the whole operation, naming the first failing element by its
+index (counted from 0), so a refused call has written nothing. A retry under the same request id with the same
+list is answered `deduped` and writes nothing; the same id with another list is refused. A driver that
+retries a write after `NO_QUORUM` sends a push many and a put many once each, under the same request id, as it
+sends a verb it has no rule for; neither is ever repeated under a fresh request id. (The Go `ring` package has no
+retry table: it never sends a failed call again by itself.) The rows `ring store: push many to a fifoStore`, `push many to a heapStore`, `put many to a hashStore`, `a deduped
+retry of a put many`, `put many refused, a key named twice` and `push many refused, more than 1000 elements`
+pin the layouts and the two refusals a driver meets. The frame of the last row is one `INVALID_ARGUMENT` for
+the whole request, because the edge reads the list before it routes: no typed client forms it, and the Go
+driver refuses the same list before it sends.
 
 **The trailer of `UPDATE` and `DELETE`.** Both forms end in one byte, always present: bit 0 says a guard section
 follows, bits 1 and 2 are the return mode (0 none, 1 after, 2 before; `after` on a `DELETE` is `INVALID_ARGUMENT`), and
@@ -385,7 +410,7 @@ is a refusal the caller corrects, exit 8 one that clears by retrying, waiting or
 | `0x28` | `MINT_FAILED` | 8 | yes, or supply an `_id_` |
 | `0x29` | `CORRUPT_KEY` | 2 | no: restart the node and let it be seeded |
 | `0x2A` | `SEED_HELD` | 8 | an operator's: `seeding retry <db> <slot>` |
-| `0x2B` | `USER_EXISTS` | 2 | no: a user of that name exists; describe it, or choose another name. `hoarddb-wire` v0.1.0 does not know this code |
+| `0x2B` | `USER_EXISTS` | 2 | no: a user of that name exists; describe it, or choose another name |
 
 A forwarded write
 whose owner could not be reached is `UNAVAILABLE` `0x06`, exit 8, and **whether it was applied is unknown**: the
@@ -476,30 +501,56 @@ operation: queries section 4 gives the verdict per operation class, and a lost r
   offered, because renumbered indexes would land on other operations' entries (client-wire section 7.3,
   rule 4; vector `ring batch: the deadline leaves a not-attempted tail`).
 
-### 11.9 Vector coverage
+### 11.9 Where the specs and the vectors disagree, and vector coverage
 
-Section 3 of this page says to ignore unknown fields and that field order does not matter. For the ring
-opcodes the vectors are stricter: they refuse an unknown member, a different order and a written default
-(section 11.1). Where a design document and the vectors disagree, the vectors win for bytes.
+Where a source and the vectors disagree, the vectors win for bytes:
 
-**Vector coverage.** Counted over `testdata/driver-vectors/v1.json` in this repository, rows by
-`request.opcode_name`: the group named `ring` holds 202 rows, 127 exchanges and 75 refusals. Outside that
-group no row sends a ring opcode.
+- Queries Formats gives `ListResponse` and `CountResponse` a `stale` and a `stale_position` member; no ring
+  vector reply carries either and their reply member list has neither, so a driver does not require them.
+- Queries Formats' `TopologyResponse` omits `witnesses` and `voters`, which client-wire section 4 and the
+  vectors carry.
+- Client-wire section 1 lists the `RING_ADMIN` commands without `join`, `promote`, `leave`,
+  `remove_node` and `replace_node`, which the vectors send (the membership and `cluster-manager` rows); `leave` and `remove_node` are refused as not available yet.
+- Client-wire section 1 says `RING_REPLY` answers "all five" requests, and its table lists six requests; the vectors
+  answer `RING_BATCH` (and `RING_ADMIN`) with `RING_REPLY` too.
+- The vectors' `NOT_OWNER` and `STALE_EPOCH` messages are shorter than the "exact text" of conventions Errors
+  (the vectors check `code`, `detail` and fragments of the message), which is one more reason to act on the
+  code and the detail.
+- Section 3 of this page says to ignore unknown fields and that field order does not matter; for the ring
+  opcodes the vectors refuse an unknown member, a different order and a written default (section 11.1).
+  That holds for what a server is sent. The Go driver's reply
+  decoders (`RING_ADMIN`, `RING_REPLY` and the error document) are more lenient: a top-level reply member no
+  reply of the driver has is ignored when every member it does know is in its canonical layout, so a newer
+  server's new optional member does not break it. A name that appears twice, a known member of another
+  command, a reply with no known member and any member inside a nested document are still refused. The answers of a `RING_BATCH` reply are read the same way, each by the decoder of a lone reply or a lone error: an unknown top-level member of an answer is skipped and an unregistered error code is kept as a number, but the wrapper of each answer (exactly one of `reply` and `error`), the order of the members and the array's index keys are still refused when they are not canonical.
+  The one corpus row that refuses a `RING_REPLY` with an unknown top-level member (`ring reply refused: an
+  extra member`) says in its notes that it applies to strict decoders only (the server's decoder; Node.js and Python have no ring decoder yet); the Go
+  driver's conformance runner reads that tag and does not run the row (testing.md section 1.1).
+  An `ERROR` payload's message is never refused for its bytes: the Go driver keeps the code and the detail and
+  escapes unsafe bytes in the text (errors.md section 1).
 
-| Request opcode | Rows | Exchanges | Refusals |
+**Vector coverage.** The group named `ring` holds 248 rows, and no other group carries a ring opcode
+(counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
+request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
+rows, which are node to node and not a ring opcode.
+
+| Opcode | Rows | Exchanges | Refusals |
 |---|---|---|---|
-| `RING_KEYED` | 65 | 57 | 8 |
-| `RING_ADMIN` | 53 | 37 | 16 |
 | `RING_LIST` | 17 | 7 | 10 |
-| `RING_GET_MANY` | 16 | 11 | 5 |
-| `RING_BATCH` | 12 | 7 | 5 |
-| `RING_TOPOLOGY` | 9 | 5 | 4 |
 | `RING_COUNT` | 5 | 2 | 3 |
+| `RING_KEYED` | 72 | 64 | 8 |
+| `RING_ADMIN` | 90 | 64 | 26 |
+| `RING_TOPOLOGY` | 9 | 5 | 4 |
+| `RING_BATCH` | 12 | 7 | 5 |
+| `RING_GET_MANY` | 16 | 11 | 5 |
+| `RING_REPLY`, rows with no request | 22 | 0 | 22 |
+| `ERROR`, rows with no request | 1 | 0 | 1 |
+| `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
+| `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
+| **Total** | **248** | **161** | **87** |
 
-A further 22 rows of the group are refusals with no request: bytes a codec must refuse to decode, replies
-included. The group also holds 3 `CLUSTER_PROBE` rows, which are node to node and not a ring opcode.
-
-Every ring opcode has at least one row, and so does every class byte of section 11.3: the nine write
-classes `0x01` to `0x09`, and the reads `0x81` to `0x84`, `0x87`, `0x88` and `0x89`, with `0x8A` (nearest)
-and `0x8B` (aggregate) of `operations.md` section 4. The classes inside a `RING_BATCH` or `RING_GET_MANY`
-body were not counted. No vector pins the slot function. No row sends a user command (`auth.md` section 6).
+Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 72
+`RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and
+`0x87` to `0x8B` all appear. One row carries the unknown class `0x7f`, which is refused, and one is too short
+to have a class byte. The classes inside a `RING_BATCH` or a `RING_GET_MANY` body were not counted. No vector
+pins the slot function of section 11.7.

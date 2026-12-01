@@ -94,7 +94,7 @@ func entityClient(t *testing.T) (*Client, *frameLog) {
 			}
 			adminReplyFrame(t, conn, frame, ringwire.RingAdminReply{Cmd: request.Cmd, BucketID: 41, State: "active", DeclVersion: 2, SchemaVersionSeen: 2,
 				Fields: []ringwire.RingAdminReplyField{{ID: 1, Name: "_id_", Type: "string"}, {ID: 2, Name: "Name", Type: "string"}, {ID: 3, Name: "Age", Type: "int"},
-					{ID: 4, Name: "Employer", Type: "string"}, {ID: 5, Name: "Purchases", Type: "fifoStore"}, {ID: 6, Name: "Friends", Type: "hashStore"}}})
+					{ID: 4, Name: "Employer", Type: "string"}, {ID: 5, Name: "Purchases", Type: "fifoStore"}, {ID: 6, Name: "Friends", Type: "hashStore"}, {ID: 7, Name: "Jobs", Type: "heapStore"}}})
 			return
 		}
 		request, err := ringwire.DecodeRingKeyed(frame.Payload)
@@ -132,7 +132,7 @@ type handleRow struct {
 	flat, handle func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error)
 }
 
-// entityRows is the table of design section 1: 2 methods on Bucket, 8 on Entity, 24 on Store.
+// entityRows is the table of design section 1: 2 methods on Bucket, 8 on Entity, 28 on Store.
 func entityRows() []handleRow {
 	const ada = "ada"
 	lease := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
@@ -140,6 +140,9 @@ func entityRows() []handleRow {
 	older := Update{Set: bson.D{{Key: "Name", Value: "Ada L."}}, Inc: bson.D{{Key: "Age", Value: int64(1)}}}
 	purchase := bson.D{{Key: "sku", Value: "book"}, {Key: "Cents", Value: int64(1250)}}
 	friend := bson.D{{Key: "since", Value: int64(2019)}}
+	purchases := []any{purchase, bson.D{{Key: "sku", Value: "pen"}, {Key: "Cents", Value: int64(150)}}}
+	jobs := []HeapEntry{{EntryID: "job-1", Priority: 7, Element: bson.D{{Key: "Task", Value: "send"}}}, {EntryID: "job-2", Priority: 3, Element: bson.D{{Key: "Task", Value: "resize"}}}}
+	friends := []KeyedEntry{{Key: "grace", Element: friend}, {Key: "alan", Element: friend}}
 	visits := map[string]any{"visits": 1, "d.14": int64(2)}
 	employers := []ExpandRequest{{Field: "Employer", Database: "db", Bucket: "Company", Fields: []string{"Name"}}}
 	friendDocs := &ExpandRequest{Database: "db", Bucket: "User", Fields: []string{"Name"}}
@@ -225,6 +228,34 @@ func entityRows() []handleRow {
 			},
 			handle: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
 				return oneAnswer(users.Entity(ada).Store("Purchases").Push(ctx, purchase, options...))
+			}},
+		{on: "Store", method: "PushHeap", write: true,
+			flat: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.PushHeap(ctx, ada, "Jobs", "job-9", 4, bson.D{{Key: "Task", Value: "send"}}, options...))
+			},
+			handle: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.Field(ada, "Jobs").PushHeap(ctx, "job-9", 4, bson.D{{Key: "Task", Value: "send"}}, options...))
+			}},
+		{on: "Store", method: "PushMany", write: true,
+			flat: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.PushMany(ctx, ada, "Purchases", purchases, options...))
+			},
+			handle: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.Entity(ada).Store("Purchases").PushMany(ctx, purchases, options...))
+			}},
+		{on: "Store", method: "PushHeapMany", write: true,
+			flat: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.PushHeapMany(ctx, ada, "Jobs", jobs, options...))
+			},
+			handle: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.Field(ada, "Jobs").PushHeapMany(ctx, jobs, options...))
+			}},
+		{on: "Store", method: "PutMany", write: true,
+			flat: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.PutMany(ctx, ada, "Friends", friends, options...))
+			},
+			handle: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
+				return oneAnswer(users.Field(ada, "Friends").PutMany(ctx, friends, options...))
 			}},
 		{on: "Store", method: "Put", write: true,
 			flat: func(ctx context.Context, users *Bucket, options []CallOption) ([]any, error) {
@@ -402,8 +433,8 @@ func TestEntityStoreSendsTheSameFrameAsTheFlatCall(t *testing.T) {
 	}
 	log.drain()
 	rows := entityRows()
-	if len(rows) != 34 {
-		t.Fatalf("the table has %d rows and the entity layer has 34 methods: 2 on Bucket, 8 on Entity, 24 on Store", len(rows))
+	if len(rows) != 38 {
+		t.Fatalf("the table has %d rows and the entity layer has 37 methods: 2 on Bucket, 8 on Entity, 28 on Store", len(rows))
 	}
 	requestID := [16]byte{0xE1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0x20}
 	failed := 0
@@ -456,8 +487,8 @@ func TestEntityTableNamesEveryHandleMethod(t *testing.T) {
 		}
 		named[row.on][row.method] = true
 	}
-	if len(named["Bucket"]) != 2 || len(named["Entity"]) != 8 || len(named["Store"]) != 24 {
-		t.Fatalf("the table has %d Bucket, %d Entity and %d Store rows, want 2, 8 and 24", len(named["Bucket"]), len(named["Entity"]), len(named["Store"]))
+	if len(named["Bucket"]) != 2 || len(named["Entity"]) != 8 || len(named["Store"]) != 28 {
+		t.Fatalf("the table has %d Bucket, %d Entity and %d Store rows, want 2, 8 and 28", len(named["Bucket"]), len(named["Entity"]), len(named["Store"]))
 	}
 	for on, handle := range map[string]reflect.Type{"Bucket": reflect.TypeOf(&Bucket{}), "Entity": reflect.TypeOf(&Entity{}), "Store": reflect.TypeOf(&Store{})} {
 		for method := range named[on] {

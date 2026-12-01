@@ -1,5 +1,7 @@
 # Authentication
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 The first frame on every connection. Language-neutral; binds every driver.
 
 ## 1. The exchange
@@ -190,11 +192,8 @@ payloads and the policy the driver applies.
 A driver that offers user administration sends `RING_ADMIN` (`wire.md` section 11.1) with one of the
 commands `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users` or
 `describe_user`. Every member name below is exact, and a request carries **no plaintext password**: the
-driver derives the credential itself (section 6.2) and sends only that. This section describes what the
-v1.1.0 server answers. The codec module `hoarddb-wire` v0.1.0, the Go ring client and the vectors in this
-repository do not carry these commands yet, so a program manages users with the `hoarddb` command line
-(`help create user`, `help alter user`, `help drop user`, `help grant` and `help revoke` show the
-statements). Every command needs the **unscoped** `user-manager` or `root` grant
+driver derives the credential itself (section 6.2) and sends only that. The vector rows `ring admin: ...`
+in the `ring` group pin each command. Every command needs the **unscoped** `user-manager` or `root` grant
 (`user-manager@*`): a grant on one database is not enough, for the reads as for the changes.
 
 ### 6.1 The requests

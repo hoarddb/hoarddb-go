@@ -35,8 +35,11 @@ type fakeServer struct {
 	authFails   bool
 	// onAuth, when set, sees each AUTH frame before the server answers it.
 	onAuth func(frame hoarddbwire.Frame)
-	handle func(conn *fakeConn, frame hoarddbwire.Frame)
-	wait   sync.WaitGroup
+	// refuseAuth, when set, may answer an AUTH frame itself; it returns true when it did and
+	// the server then sends nothing more for that frame.
+	refuseAuth func(conn *fakeConn, frame hoarddbwire.Frame) bool
+	handle     func(conn *fakeConn, frame hoarddbwire.Frame)
+	wait       sync.WaitGroup
 }
 
 type fakeConn struct {
@@ -107,6 +110,9 @@ func (s *fakeServer) serve(conn *fakeConn) {
 		if frame.Op == hoarddbwire.OpAuth {
 			if s.onAuth != nil {
 				s.onAuth(frame)
+			}
+			if s.refuseAuth != nil && s.refuseAuth(conn, frame) {
+				continue
 			}
 			if s.authFails {
 				conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthFail, ID: frame.ID})

@@ -58,6 +58,12 @@ func TestLeg1Codec(t *testing.T) {
 			t.Errorf("two vectors are named %q; names are unique", vector.Name)
 		}
 		seen[vector.Name] = true
+		if conformance.StrictDecodersOnly(vector) {
+			t.Run(vector.Kind+"/"+vector.Name, func(t *testing.T) {
+				t.Skip("applies to strict decoders only (the server's decoder; Node and Python have no ring decoder yet): this driver's reply decoders skip an unknown top-level member")
+			})
+			continue
+		}
 		report.Vectors++
 		if vector.Provisional() {
 			report.Provisional++

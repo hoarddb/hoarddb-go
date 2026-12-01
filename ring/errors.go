@@ -29,6 +29,11 @@ import (
 // key. List-shaped reads (Peek, StoreList, List) answer an empty result instead.
 var ErrNotFound = errors.New("ring: not found")
 
+// ErrTooManyConnections is returned (wrapped, so test it with errors.Is) by [Dial], and by
+// a call that redials, when the server refuses the connection because this host holds as
+// many as it admits (HOARDDB_TCP_MAX_CONNS_PER_IP, 64 by default). The message names the fix.
+var ErrTooManyConnections = errors.New("ring: too many connections from this host")
+
 // Error is a refusal from the server: the ring code and the message, which names the fix.
 // Detail is set for the codes that define one (NOT_OWNER, STALE_EPOCH, OWNER_DOWN,
 // NO_QUORUM, LEASE_LAPSED, RF_UNSUPPORTED, and NOT_FOUND of an expired document).

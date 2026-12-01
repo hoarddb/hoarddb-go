@@ -15,24 +15,27 @@
 package conformance_test
 
 import (
+	"encoding/hex"
 	"strings"
 	"testing"
+
+	ringwire "github.com/hoarddb/hoarddb-wire"
 
 	"github.com/hoarddb/hoarddb-go/conformance"
 )
 
-// TestTheDeferralRulesPinTheSnapshot holds the rules to the 535 vectors of the
-// corpus (../testdata/driver-vectors/v1.json, the one copy the server's
-// generator writes): the rows held back are counted by tag, and the sum is the
-// deferred count leg 1 prints. The ring rows are read with hoarddb-wire and are
-// not held: what is left is the widened topology integer, the node-to-node
-// probe and the legacy BATCH verb.
+// TestTheDeferralRulesPinTheSnapshot holds the rules to the 544 vectors of the
+// corpus (../testdata/driver-vectors/v1.json, the one copy next's generator
+// writes): the rows held back are counted by tag, and the sum is the deferred
+// count leg 1 prints. The ring rows are read with hoarddb-wire and are not held:
+// what is left is
+// the widened topology integer, the node-to-node probe and the legacy BATCH verb.
 func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	file := loadVectors(t)
 	want := map[string]int{
-		"server-canonical": 1, "cluster-probe": 4, "batch-verb": 24,
+		"server-canonical": 1, "cluster-probe": 4, "batch-verb": 23,
 	}
-	const wantDeferred = 29
+	const wantDeferred = 28
 	got := map[string]int{}
 	trust, deferred := 0, 0
 	for _, vector := range file.Vectors {
@@ -57,8 +60,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 535 {
-		t.Errorf("the corpus has %d vectors, want 535", len(file.Vectors))
+	if len(file.Vectors) != 544 {
+		t.Errorf("the corpus has %d vectors, want 544", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)
@@ -115,5 +118,37 @@ func TestARefuseVectorWithNoCheckIsAnError(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "does not know") {
 			t.Errorf("%s answered %q: the harness does not know the refuse kind", name, err)
 		}
+	}
+}
+
+// TestTheStrictDecodersOnlyRowIsSkippedNotDeferred: the corpus row that refuses a RING_REPLY with an unknown
+// top-level member opens its notes with the tag "applies to strict decoders only (the server's decoder; ...)" (handbook
+// testing.md section 1.1). The Go driver is lenient by owner ruling (A10), so it reads the tag and does not run
+// the row: it is neither passed nor deferred, and the one row is the only one that carries the tag. The driver
+// does accept the row's payload, which is the rule the tag names.
+func TestTheStrictDecodersOnlyRowIsSkippedNotDeferred(t *testing.T) {
+	file := loadVectors(t)
+	tagged := 0
+	for _, vector := range file.Vectors {
+		if !conformance.StrictDecodersOnly(vector) {
+			continue
+		}
+		tagged++
+		if vector.Name != "ring reply refused: an extra member" {
+			t.Errorf("%q carries the strict-decoders-only tag", vector.Name)
+		}
+		if tag, held := conformance.Deferred(vector); held {
+			t.Errorf("%q is skipped by its tag and also deferred as %s", vector.Name, tag)
+		}
+		payload, err := hex.DecodeString(vector.Response.PayloadHex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ringwire.DecodeRingReply(payload); err != nil {
+			t.Errorf("the lenient Go decoder refuses the row's payload: %v", err)
+		}
+	}
+	if tagged != 1 {
+		t.Errorf("%d rows carry the tag, want 1", tagged)
 	}
 }

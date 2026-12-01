@@ -27,11 +27,22 @@ import (
 )
 
 func (c *Client) admin(ctx context.Context, request ringwire.RingAdminRequest) (ringwire.RingAdminReply, error) {
+	return c.adminWithID(ctx, request, c.NextRequestID())
+}
+
+// adminWithID sends one admin command under id. A user command takes the caller's id (WithRequestID), so a retry
+// is answered from the server's memory of it.
+func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequest, id [16]byte) (ringwire.RingAdminReply, error) {
 	body, err := ringwire.EncodeRingAdmin(request)
 	if err != nil {
 		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding %s: %w", request.Cmd, err)
 	}
-	payload, err := c.call(ctx, hoarddbwire.OpRingAdmin, c.NextRequestID(), body)
+	payload, err := c.call(ctx, hoarddbwire.OpRingAdmin, id, body)
+	if request.User != nil && request.User.Credential != nil {
+		// The write is synchronous, so the encoded request is no longer needed once call returns, and it
+		// holds the derived key and the salt.
+		clear(body)
+	}
 	if err != nil {
 		return ringwire.RingAdminReply{}, fmt.Errorf("%s: %w", request.Cmd, err)
 	}
@@ -206,6 +217,18 @@ func (c *Client) ShowDatabases(ctx context.Context, page PageRequest) (DatabaseP
 	return out, nil
 }
 
+// AlterDatabase raises database's replication factor to rf. The server owns every rule (a factor is only
+// raised, it needs enough ranked members, the session needs the cluster-manager role) and names the one a
+// request breaks in its refusal. The call is sent once and never resent: the server answers the same factor
+// again as no change, and a retry after a lost reply is a new proposal the caller chooses to make.
+func (c *Client) AlterDatabase(ctx context.Context, database string, rf int32) (DatabaseAlter, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterDatabase, Database: database, RF: &rf})
+	if err != nil {
+		return DatabaseAlter{}, err
+	}
+	return DatabaseAlter{ID: reply.DatabaseID, RF: reply.RF, WasRF: reply.WasRF, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal}, nil
+}
+
 // DescribeDatabase reads a database's id and replication factor and one page of its buckets,
 // paged as ShowBuckets is. A database that does not exist and one the session has no role on
 // are the same PERMISSION_DENIED *Error.
@@ -219,7 +242,7 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 		return DatabaseDescription{}, err
 	}
 	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage,
-		MemoryBytes: reply.MemoryBytes, MemoryCapBytes: reply.MemoryCapBytes, Buckets: make([]BucketSummary, len(reply.Buckets)),
+		MemoryBytes: reply.MemoryBytes, MemoryCapBytes: reply.MemoryCapBytes, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal, Buckets: make([]BucketSummary, len(reply.Buckets)),
 		More: reply.More, Cursor: reply.Cursor}
 	for i, listed := range reply.Buckets {
 		out.Buckets[i] = BucketSummary{Name: listed.Name, ID: listed.BucketID, State: listed.State}
@@ -348,7 +371,8 @@ func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 	}
 	out := NodeDescription{NodeID: node.NodeID, Version: node.Version, UptimeMS: node.UptimeMS, MemberState: node.MemberState, Members: node.Members,
 		Voters: node.Voters, Epoch: node.Epoch, Leader: node.Leader, DefaultRF: node.DefaultRF, Serving: node.Serving,
-		StateRange: node.StateRange, RefusedPeers: node.RefusedPeers, ClusterVersion: node.ClusterVersion}
+		StateRange: node.StateRange, RefusedPeers: node.RefusedPeers, ClusterVersion: node.ClusterVersion,
+		KeyID: node.KeyID, ClusterIdentity: node.ClusterIdentity, PasswordKey: node.PasswordKey}
 	if host := node.Host; host != nil {
 		out.Host = &HostDescription{CPUs: host.CPUs, HostCPUs: host.HostCPUs, MemUsed: host.MemUsed, MemTotal: host.MemTotal, MemSource: host.MemSource}
 		if host.Load != nil {
@@ -444,8 +468,19 @@ type MembershipResult struct {
 // this connection is on. witness asks for a witness and must agree with the node's own
 // configuration, which is the truth. A join of a known id at the same address answers the same
 // result again.
+//
+// A v1.2 server's leader refuses a join that names no key id, and its refusal names the fix:
+// call JoinWithKey with the key id the joining node printed.
 func (c *Client) Join(ctx context.Context, id, addr string, witness bool) (MembershipResult, error) {
-	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminJoin, NodeID: id, DataAddr: addr, Witness: witness})
+	return c.JoinWithKey(ctx, id, addr, "", witness)
+}
+
+// JoinWithKey is Join holding the join to the node key id the operator gives (status shows it as
+// "Key id", and the node prints it on its start-up line): the leader refuses a join whose key id
+// is not the one the node at addr presents. An empty keyID sends no key_id member, which is all a
+// v1.1 server accepts; a v1.2 server's leader refuses it and names the fix.
+func (c *Client) JoinWithKey(ctx context.Context, id, addr, keyID string, witness bool) (MembershipResult, error) {
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminJoin, NodeID: id, DataAddr: addr, Witness: witness, KeyID: keyID})
 }
 
 // Promote makes member id a voter, if the cluster has a free voter slot. A member that already
@@ -468,8 +503,19 @@ func (c *Client) RemoveNode(ctx context.Context, id string) (MembershipResult, e
 
 // ReplaceNode puts the machine at the internode address addr in the place of member id, which
 // must be down or dead.
+//
+// A v1.2 server's leader refuses a replace that names no key id, and its refusal names the fix:
+// call ReplaceNodeWithKey with the key id the new node printed.
 func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipResult, error) {
-	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, DataAddr: addr})
+	return c.ReplaceNodeWithKey(ctx, id, addr, "", false)
+}
+
+// ReplaceNodeWithKey is ReplaceNode with the new node's key id (empty sends no key_id member) and,
+// when acceptLoss is set, the accept_loss member: replace a member that held the only copy of some
+// pairs, whose documents are then lost. Without acceptLoss the leader refuses that replacement and
+// says so.
+func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string, acceptLoss bool) (MembershipResult, error) {
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, DataAddr: addr, AcceptLoss: acceptLoss, KeyID: keyID})
 }
 
 func (c *Client) membership(ctx context.Context, request ringwire.RingAdminRequest) (MembershipResult, error) {

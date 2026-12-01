@@ -1,5 +1,7 @@
 # Trust and the connection URI
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 How a driver knows it is talking to the right server before it sends a password, and how a developer
 writes down where that server is. Language-neutral; binds every driver.
 

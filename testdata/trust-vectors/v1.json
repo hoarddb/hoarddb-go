@@ -1,7 +1,7 @@
 {
   "format": "hoarddb-trust-vectors/1",
   "license": "Apache-2.0",
-  "server_commit": "525a08c33f47d95c620b4251871b313777e5beb2",
+  "server_commit": "unknown",
   "generated_by": "hoardDB/cmd/gen-testvectors -trust-out (make trust-vectors), from hoardDB/transport's known_servers code",
   "rules": "clients/handbook/trust.md section 4",
   "default_port": 7433,

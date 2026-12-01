@@ -1,5 +1,149 @@
 # Changelog
 
+## v0.1.2
+
+Package `ring` gains what the `hoarddb` command line tool needs to drop its private ring client: users and
+roles, `alter_database`, the key id of `join` and `replace_node`, a heap push, a list of pinned fingerprints, the
+reply members of a newer server, and push many and put many (many elements of one store field in one call, all or
+none). Nothing published changes signature, so this is a patch release.
+v0.1.1 carried no changelog section of its own (its CHANGELOG was v0.1.0's); the entries below are everything
+since v0.1.0 that v0.1.1 did not already have.
+
+### Which server each call needs
+
+v0.1.2 is built while the released server is v1.1.1 and the next one (v1.2) is not out. The v1.1.x column is
+tested: the live table runs against a server built from the v1.1.1 tag with `HOARDDB_SERVER_RELEASE=1`.
+
+| Call (new or changed in v0.1.2) | v1.1.x server | v1.2 server |
+| --- | --- | --- |
+| `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers`, `DescribeUser`, `PasswordMinLength` | yes | yes |
+| `DescribeNode` (decodes `password_key`, `key_id`, `cluster_identity`) | yes: `key_id` and `cluster_identity` come back empty | yes |
+| `AlterDatabase`; `DatabaseDescription.CopiesReady` and `CopiesTotal` | no: refused as an unknown command; a describe carries no pair, so both stay 0 | yes: a node in a cluster carries the pair on every describe, a node that is not in one carries neither |
+| `JoinWithKey`, `ReplaceNodeWithKey` with an empty key id | yes (no `key_id` is sent) | refused by the leader, which names `--key-id` |
+| `JoinWithKey`, `ReplaceNodeWithKey` with a key id | no: refused as an unknown member | yes |
+| `ReplaceNodeWithKey` with `acceptLoss` | yes | yes, with a key id (without one the leader refuses it and names `--key-id`) |
+| `Join`, `ReplaceNode` (unchanged) | yes | refused by the leader, which names `--key-id` |
+| `Bucket.PushHeap` | yes | yes |
+| `Bucket.PushMany`, `PushHeapMany`, `PutMany` (and the same on `Store`) | no: a v1.1.x server does not know store verbs 6 and 7 and refuses them, `INVALID_ARGUMENT` naming the verb number | yes |
+| `Store.PushHeap` | yes | yes |
+| `Options.Fingerprints` | yes (client side only) | yes |
+| A reply with a top-level member this driver does not know | ignored | ignored |
+
+The published v0.1.1 decodes strictly, so against a v1.2 server it refuses `DescribeNode` of any keyed node
+(`key_id`, `cluster_identity`; on v1.1.1 already for a cluster member), `DescribeDatabase` while the database
+copies (`copies_total`), and a leader refuses its `Join` and `ReplaceNode` for want of a key id. v0.1.2 fixes the
+first two and adds the methods for the third.
+
+### Added
+
+- `ring.Bucket.PushMany(ctx, id, field, elements []any)` appends to a `fifoStore` or `lifoStore` field,
+  `PushHeapMany(ctx, id, field, entries []ring.HeapEntry)` adds to a `heapStore` field and `PutMany(ctx, id, field,
+  elements []ring.KeyedEntry)` stores into a `hashStore` or `btreeStore` field, with the same three on `ring.Store`,
+  which also gains `PushHeap`. `HeapEntry` is `{EntryID, Priority, Element}`, the order `PushHeap` takes. A call
+  carries 1 to 1,000 elements in an argument of at most 1 MiB; the owner writes every element or none, and a refusal
+  names the first failing element by its index. They queue on a `Batch`. A call on a field of another store type is
+  refused by the client, naming the method that fits, and so are an empty list, more than 1,000 elements and an
+  argument over 1 MiB, in the server's words. A resend under a fresh request id is a new write: `PushMany` appends
+  again, `PushHeapMany` overwrites the same (priority, entry id) pairs, `PutMany` writes the same keys again.
+- `hoarddb-wire`: `VerbPushMany` (6), `VerbPutMany` (7), `ElementsArg`, `HeapElementsArg`, `KeyedElementsArg` with
+  the size functions `ElementsArgSize`, `HeapElementsArgSize` and `KeyedElementsArgSize`, the types `HeapElement` and
+  `KeyedElement`, and `MaxManyElements` (1000), which `server-limits.json` pins to the server's constant. A decoder
+  refuses a verb 6 or 7 argument of no element or more than 1,000, as the server's edge does.
+- The corpus has 544 rows (six for the two verbs: three exchanges, a deduped retry and two refusals, a key named twice
+  and 1,001 elements).
+- `ring.Client.JoinWithKey(ctx, id, addr, keyID, witness)` and `ReplaceNodeWithKey(ctx, id, addr, keyID,
+  acceptLoss)`: `Join` and `ReplaceNode` holding the operation to the key id the joining node printed at start-up
+  (`DescribeNode` returns a running node's as `KeyID`), and, for a replace, the `accept_loss` member that replaces a
+  member which held the only copy of some pairs. An empty key id sends no `key_id`. `Join` and `ReplaceNode` keep
+  their signatures and their frames, byte for byte, and now call the new methods with an empty key id; a v1.2
+  server's leader refuses what they send and says to use `--key-id`, which these two methods carry.
+- `ring.Bucket.PushHeap(ctx, id, field, entryID, priority, element)` adds to a `heapStore` field (the driver could
+  write five of the six store types). It queues on a `Batch` like `Push`. The entry id is 1 to 1024 bytes and
+  the priority any `int64` but the lowest.
+- `ring.Options.Fingerprints`: more pins beside `Fingerprint`; the server may present any of them. `trust.Policy`
+  gains `Pins`, and a mismatch names the presented fingerprint, every pin and the fix. Nothing falls back to
+  no check: a pin that matches nothing is refused before the password is sent, whatever else is set.
+- `ring.Client.AlterDatabase` raises a database's replication factor (`alter database <db> { replication_factor: N }`,
+  server with alter_database). It returns the factor in force before the change and how many of the slot copies
+  the new factor asks for are already seeded; the server owns every rule and names the one a request breaks.
+  `DescribeDatabase` returns the same progress in `CopiesReady` and `CopiesTotal`.
+
+- Users and roles: `ring.Client.CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers`
+  and `DescribeUser`, with the types `UserGrant`, `UserChange`, `UserResult`, `UserInfo`, `UserList` and
+  `UserDescription`. A password is turned into an Argon2id credential (64 MiB, 3 passes, 4 lanes, a fresh
+  16-byte salt) inside your process and only the salt and the derived key are sent, never the password; the
+  derived key and salt are zeroed in the credential and in the encoded request once the call returns (copies the connection layer and Argon2 make internally are not zeroed). A call takes `WithRequestID`, so a retried
+  create is answered from the server's memory of the id. A retry derives the credential again with a fresh
+  salt, so it has three outcomes: the server answers it from its memory of the request id; it refuses it by the
+  drop fence (`CONFLICT`) when an account was dropped since; or, once the id has left the server's list of its
+  last 256 request ids and nothing was dropped, it refuses it `USER_EXISTS` although the first attempt created the
+  account, so a caller that sees `USER_EXISTS` after a timeout reads the user with `DescribeUser` before deciding. `PasswordMinLength` returns the shortest new
+  password the server accepts, as it reported at login (0 when it reported none); the server cannot measure a
+  password it never receives, so a caller checks the length itself. Works on a v1.1.x server and a v1.2 one.
+- A create of a name that exists is refused with the new code `USER_EXISTS` (0x2B), which `ring.Error`
+  carries like any other. The driver's code table, its text and the conventions table know it.
+- New dependency: `golang.org/x/crypto` v0.59.0 (BSD-3-Clause; the newest release at least two weeks old), which
+  takes `golang.org/x/sys` to v0.50.0. **The Go floor is now Go 1.26** (the module's `go` line was 1.23.0): v0.59.0
+  requires it, and the older x/crypto releases the driver could have kept carry advisories in `ssh`, `ssh/agent` and
+  `openpgp`, which the driver does not call but scanners list. `govulncheck ./...` reports nothing on Go 1.26.11;
+  on 1.26.0 it lists standard-library findings fixed by a later 1.26 patch release, so build with the newest patch.
+  `hoarddb-wire` keeps its own `go 1.23` line.
+
+### Changed
+
+- `Bucket.Push` on a `heapStore` field is now refused by the client, with `use PushHeap` in the message, before
+  anything is sent; the server refused it with its own text before. `PushHeap` on any other store is refused the same way.
+- An `Options.Insecure` dial now writes one `WARN` record (`TLS certificate verification disabled by an explicit
+  insecure trust policy`) through `log/slog` per `Client`, at its first handshake; the redials of that Client write
+  no more, so a server that accepts and drops cannot flood a log. v0.1.1 said nothing.
+- `Options.Fingerprint` and `KnownServers` behave as in v0.1.1. A blank (not empty) `Fingerprint` is refused as
+  malformed, as before; it is never skipped.
+
+### Tests
+
+- The shared vector corpus (`testdata/driver-vectors/v1.json`, 538 rows, written only by the server's
+  generator) gains three rows for the new calls (a join with `key_id`, a replace with `accept_loss` and
+  `key_id`, a push to a `heapStore`) and gains `ring admin: create_user of a name that exists`, the one ring refusal code that no row
+  answered with (`USER_EXISTS`). The 23 user rows are replayed against the driver's own codec, and
+  `testdata/driver-vectors/server-limits.json` holds the user limits (users, grants, salt, hash and the
+  Argon2id window) the server wrote, so a changed server limit fails this module's tests.
+
+### Fixed
+
+- An error frame with a code the driver does not register now comes back as a `*ring.Error` with the numeric code
+  and the server's own message, instead of "an error frame of N bytes that is not a ring error" (the text of
+  `USER_EXISTS` was lost that way in the published wire v0.1.0). A malformed error frame is still refused. The
+  Node.js and Python have no ring decoder and are unchanged.
+- An error frame is never refused for its message text. The server builds messages from names and joined errors and
+  does not check their bytes, so one can hold a newline, a tab, a name cut inside a character or a control character.
+  The driver keeps the code and the detail (so `errors.Is(err, ring.ErrNotFound)` and `IsExpired` keep working, and one
+  such answer no longer makes a whole RING_BATCH reply fail) and escapes the text
+  for display: control characters other than newline and tab as `\xNN`, invalid UTF-8 bytes as `\xNN`, and format
+  characters (Unicode category Cf, such as the right-to-left override U+202E, zero-width characters and the byte
+  order mark) and U+2028 and U+2029 as `\uNNNN` (`\UNNNNNNNN` above U+FFFF), so a name in a message cannot reorder
+  or hide the text around it; a newline and a tab stay, so a multi-line message stays readable. A frame with no message, a code outside
+  0 to 65535, a widened or misordered member or a cut frame is still refused. A top-level `message` or `code`
+  alone on a RING_REPLY is skipped like any unknown member; both together mark an error payload and are refused.
+- A `RING_REPLY` that carries a top-level `cmd` (an admin reply handed to the reply decoder) is refused instead
+  of its `cmd` being skipped as an unknown member, and a reply of nothing but one member from a newer server
+  decodes as the empty reply, as `{}` does.
+- `ring.Client.DescribeNode` works against a v1.1.1 and a newer server again: the reply's `password_key`,
+  `key_id` and `cluster_identity` members are decoded and returned in `NodeDescription.PasswordKey`, `KeyID`
+  and `ClusterIdentity` (v0.1.1 refused the whole reply as non-canonical).
+- Replies from a newer server no longer fail: a top-level reply member this driver does not know is ignored
+  when every member it does know is in its canonical layout. Members it knows are still checked strictly,
+  and members inside nested documents are not yet covered. A reply with no member the driver knows is
+  still refused.
+
+- A `ring.Client` whose connection ended (idle timeout, node restart, network cut) is replaced: the next
+  call dials again with the same options and login, with a jittered 10 ms to 1 s backoff between failed
+  redials, and never sends the failed call again. A login the server rejects on a redial is final, and
+  `Close` stops a redial in flight.
+- A `ring.Client` call whose deadline passed while it waited to write no longer closes the connection.
+- `Dial` past the server's per-source connection limit returns an error that wraps
+  `ring.ErrTooManyConnections` and names `HOARDDB_TCP_MAX_CONNS_PER_IP` and the fix (share one `Client`,
+  or raise the cap), instead of an unreadable error frame.
+
 ## v0.1.0
 
 The first tagged version, pre-release. Package `ring` speaks the ring protocol of a hoardDB v1.1

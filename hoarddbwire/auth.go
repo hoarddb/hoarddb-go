@@ -43,9 +43,8 @@ type AuthResponse struct {
 	Capabilities    []string `bson:"capabilities"`
 	// PasswordMinLength is the server's shortest accepted new password, in
 	// characters (handbook/auth.md section 5). Zero or absent means the server
-	// reported none. This driver offers no user administration, so nothing
-	// reads it yet; a driver that derives credentials refuses a shorter
-	// password with it.
+	// reported none. ring.Client.PasswordMinLength returns it, so a caller that
+	// takes a new password for CreateUser or AlterUser can check its length.
 	PasswordMinLength int32 `bson:"password_min_length,omitempty"`
 }
 

@@ -1,5 +1,7 @@
 # hoardDB driver handbook
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 Everything a hoardDB client driver is built from, in one place. It is written for a developer, or an
 agent, who has a driver repository, this handbook and the frozen test vectors, and nothing else: no
 server source, no internal documents, no network path to the people who wrote the server.

@@ -97,7 +97,7 @@ func (b *Bucket) GetExpanded(ctx context.Context, id string, fields []string, ex
 }
 
 // storeVerb sends one push, pop, put, inc or take on a store field of document id.
-func (b *Bucket) storeVerb(ctx context.Context, id, field string, verb byte, argument func() ([]byte, error), options []CallOption) (ringwire.RingReply, error) {
+func (b *Bucket) storeVerb(ctx context.Context, id, field string, call verbCall, argument func() ([]byte, error), options []CallOption) (ringwire.RingReply, error) {
 	encoded, _, err := encodedID(id)
 	if err != nil {
 		return ringwire.RingReply{}, err
@@ -111,18 +111,152 @@ func (b *Bucket) storeVerb(ctx context.Context, id, field string, verb byte, arg
 		if err != nil {
 			return ringwire.RingKeyedRequest{}, err
 		}
+		if err := call.checkType(b, field, declared); err != nil {
+			return ringwire.RingKeyedRequest{}, err
+		}
 		op := headerOp(info, ringwire.OpStoreVerb, encoded)
-		op.Fields = []ringwire.FieldOp{{FieldID: declared.ID, Verb: verb, Value: arg}}
+		op.Fields = []ringwire.FieldOp{{FieldID: declared.ID, Verb: call.verb, Value: arg}}
 		return ringwire.RingKeyedRequest{Op: op}, nil
 	})
 }
 
 func noArgument() ([]byte, error) { return nil, nil }
 
+// verbCall is a store verb and, when the client knows them, the declared store types it works
+// on. The server stays the authority and refuses a mismatch with its own text; this only
+// saves the round trip and names the field.
+type verbCall struct {
+	verb  byte
+	types []string
+	// fix is the call that does fit, for the refusal text.
+	fix string
+}
+
+// anyStore is a verb the client does not check against the declared type.
+func anyStore(verb byte) verbCall { return verbCall{verb: verb} }
+
+// checkType refuses a field whose declared store type the call does not work on.
+func (c verbCall) checkType(b *Bucket, field string, declared FieldInfo) error {
+	if len(c.types) == 0 || slices.Contains(c.types, declared.Type) {
+		return nil
+	}
+	return fmt.Errorf("ring: %s is a %s, not a %s (bucket %s). %s", field, declared.Type, strings.Join(c.types, " or "), b.where(), c.fix)
+}
+
+var (
+	pushQueue = verbCall{verb: ringwire.VerbPush, types: []string{"fifoStore", "lifoStore"},
+		fix: "Push appends to a fifoStore or lifoStore field; use PushHeap for a heapStore field"}
+	pushHeap = verbCall{verb: ringwire.VerbPush, types: []string{"heapStore"},
+		fix: "PushHeap adds to a heapStore field; use Push for a fifoStore or lifoStore field"}
+)
+
+var (
+	pushManyQueue = verbCall{verb: ringwire.VerbPushMany, types: []string{"fifoStore", "lifoStore"},
+		fix: "PushMany appends to a fifoStore or lifoStore field; use PushHeapMany for a heapStore field and PutMany for a hashStore or btreeStore field"}
+	pushManyHeap = verbCall{verb: ringwire.VerbPushMany, types: []string{"heapStore"},
+		fix: "PushHeapMany adds to a heapStore field; use PushMany for a fifoStore or lifoStore field and PutMany for a hashStore or btreeStore field"}
+	putMany = verbCall{verb: ringwire.VerbPutMany, types: []string{"hashStore", "btreeStore"},
+		fix: "PutMany stores into a hashStore or btreeStore field; use PushMany for a fifoStore or lifoStore field and PushHeapMany for a heapStore field"}
+)
+
+// HeapEntry is one entry of [Bucket.PushHeapMany]: the element, a BSON document, under entry id and priority.
+//
+// The fields are in the order of [Bucket.PushHeap]'s arguments: the entry id, the priority, the element.
+type HeapEntry struct {
+	EntryID  string
+	Priority int64
+	Element  any
+}
+
+// KeyedEntry is one element of [Bucket.PutMany]: the element, a BSON document, under key.
+type KeyedEntry struct {
+	Key     string
+	Element any
+}
+
+// PushMany appends elements, each a BSON document (a bson.D, a struct, a bson.Raw ...), in list order to the
+// fifoStore or lifoStore field of document id, all of them or none. A call takes 1 to 1000 elements in an
+// argument of at most 1 MiB; more, or none, is refused by the client before anything is sent, and a longer list
+// is sent as several calls. The owner checks every element before it writes the first: a refused call names the
+// first failing element by its index (counted from 0) and has written nothing. The answer is the one a [Bucket.Push]
+// gives, with no count. A lifoStore pops the last element of the list first. PushMany is one write like Push: a
+// retry under the same request id (see [WithRequestID]) is answered from the server's record while it holds it,
+// and after that it appends the elements again, so send a push many once and read the store before resending an
+// old one. A heapStore field is refused by the client, naming [Bucket.PushHeapMany], and the same call works on
+// a [Batch] made by [Bucket.In].
+func (b *Bucket) PushMany(ctx context.Context, id, field string, elements []any, options ...CallOption) (WriteResult, error) {
+	reply, err := b.storeVerb(ctx, id, field, pushManyQueue, func() ([]byte, error) {
+		raw := make([][]byte, len(elements))
+		for i, element := range elements {
+			var err error
+			if raw[i], err = elementBytes(element); err != nil {
+				return nil, fmt.Errorf("element %d: %w", i, err)
+			}
+		}
+		return ringwire.ElementsArg(raw)
+	}, options)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(reply), nil
+}
+
+// PushHeapMany adds entries to the heapStore field of document id, all of them or none. Each entry is what
+// [Bucket.PushHeap] takes: an entry id of 1 to 1024 bytes, a priority (any int64 except math.MinInt64) and
+// the element. The limits and the all-or-none rule are those of [Bucket.PushMany]. A priority and entry id named
+// twice in one list is refused by the owner, naming both indexes; the same entry id at two priorities is two
+// elements. A retry under the same request id (see [WithRequestID]) is answered from the server's record while it
+// holds it. After that a resend does not append: an entry is named by its priority and entry id, so the same pairs
+// overwrite themselves and the count does not grow. The hazard is the other way round: a resend brings back
+// entries that were popped or taken in between, so read the store before resending an old call.
+func (b *Bucket) PushHeapMany(ctx context.Context, id, field string, entries []HeapEntry, options ...CallOption) (WriteResult, error) {
+	reply, err := b.storeVerb(ctx, id, field, pushManyHeap, func() ([]byte, error) {
+		raw := make([]ringwire.HeapElement, len(entries))
+		for i, entry := range entries {
+			element, err := elementBytes(entry.Element)
+			if err != nil {
+				return nil, fmt.Errorf("entry %d: %w", i, err)
+			}
+			raw[i] = ringwire.HeapElement{Priority: entry.Priority, EntryID: entry.EntryID, Element: element}
+		}
+		return ringwire.HeapElementsArg(raw)
+	}, options)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(reply), nil
+}
+
+// PutMany stores each element under its key in the hashStore or btreeStore field of document id, replacing an
+// element that has the key, all of them or none. The limits and the all-or-none rule are those of
+// [Bucket.PushMany]. A key named twice in one list is refused by the owner, naming both indexes, rather than
+// resolved by last-wins: give each key once. A retry under the same request id is answered from the
+// server's record while it holds it. A resend under a fresh request id writes the same keys again, as a resend of
+// [Bucket.Put] does: the same keys get the same values, which is harmless only if no other writer changed those
+// keys in between.
+func (b *Bucket) PutMany(ctx context.Context, id, field string, elements []KeyedEntry, options ...CallOption) (WriteResult, error) {
+	reply, err := b.storeVerb(ctx, id, field, putMany, func() ([]byte, error) {
+		raw := make([]ringwire.KeyedElement, len(elements))
+		for i, entry := range elements {
+			element, err := elementBytes(entry.Element)
+			if err != nil {
+				return nil, fmt.Errorf("element %d: %w", i, err)
+			}
+			raw[i] = ringwire.KeyedElement{Key: entry.Key, Element: element}
+		}
+		return ringwire.KeyedElementsArg(raw)
+	}, options)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(reply), nil
+}
+
 // Push appends element, a BSON document (a bson.D, a struct, a bson.Raw ...), to the
-// fifoStore or lifoStore field of document id.
+// fifoStore or lifoStore field of document id. A heapStore field is refused by the client,
+// which names [Bucket.PushHeap], before anything is sent.
 func (b *Bucket) Push(ctx context.Context, id, field string, element any, options ...CallOption) (WriteResult, error) {
-	reply, err := b.storeVerb(ctx, id, field, ringwire.VerbPush, func() ([]byte, error) {
+	reply, err := b.storeVerb(ctx, id, field, pushQueue, func() ([]byte, error) {
 		raw, err := elementBytes(element)
 		if err != nil {
 			return nil, err
@@ -135,10 +269,32 @@ func (b *Bucket) Push(ctx context.Context, id, field string, element any, option
 	return writeResult(reply), nil
 }
 
+// PushHeap adds element, a BSON document, to the heapStore field of document id under entryID
+// (1 to 1024 bytes) with priority, any int64 except math.MinInt64, and the argument
+// at most 1 MiB. An element is identified by its priority and entry id together: the same
+// pair overwrites, and the same entry id at a different priority adds a second element. A
+// get or take by entry id finds the higher priority first. The heap hands out the highest
+// priority first. A field that is not a heapStore is refused by the client, naming the
+// field's declared type, before anything is sent (the owner refuses it too, with its own
+// text), and the same call works on a [Batch] made by [Bucket.In].
+func (b *Bucket) PushHeap(ctx context.Context, id, field, entryID string, priority int64, element any, options ...CallOption) (WriteResult, error) {
+	reply, err := b.storeVerb(ctx, id, field, pushHeap, func() ([]byte, error) {
+		raw, err := elementBytes(element)
+		if err != nil {
+			return nil, err
+		}
+		return ringwire.HeapPushArg(priority, entryID, raw)
+	}, options)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(reply), nil
+}
+
 // Put stores element under key in the hashStore or btreeStore field of document id,
 // replacing an element that has the key.
 func (b *Bucket) Put(ctx context.Context, id, field, key string, element any, options ...CallOption) (WriteResult, error) {
-	reply, err := b.storeVerb(ctx, id, field, ringwire.VerbPut, func() ([]byte, error) {
+	reply, err := b.storeVerb(ctx, id, field, anyStore(ringwire.VerbPut), func() ([]byte, error) {
 		raw, err := elementBytes(element)
 		if err != nil {
 			return nil, err
@@ -182,7 +338,7 @@ func (b *Bucket) IncAfter(ctx context.Context, id, field, key string, increments
 }
 
 func (b *Bucket) incVerb(ctx context.Context, id, field, key string, increments map[string]any, returnAfter bool, options []CallOption) (ringwire.RingReply, error) {
-	return b.storeVerb(ctx, id, field, ringwire.VerbInc, func() ([]byte, error) {
+	return b.storeVerb(ctx, id, field, anyStore(ringwire.VerbInc), func() ([]byte, error) {
 		raw, err := incrementsBytes(increments)
 		if err != nil {
 			return nil, err
@@ -232,7 +388,7 @@ func (b *Bucket) removed(reply ringwire.RingReply, id, field, what string) (bson
 // newest) field. An empty store is an error wrapping [ErrNotFound]; use Peek or StoreCount
 // to look without removing.
 func (b *Bucket) Pop(ctx context.Context, id, field string, options ...CallOption) (bson.Raw, error) {
-	reply, err := b.storeVerb(ctx, id, field, ringwire.VerbPop, noArgument, options)
+	reply, err := b.storeVerb(ctx, id, field, anyStore(ringwire.VerbPop), noArgument, options)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +403,7 @@ func (b *Bucket) PopN(ctx context.Context, id, field string, n int, options ...C
 	if n < 1 || n > maxPeekCount {
 		return nil, fmt.Errorf("ring: PopN asks for %d elements; ask for 1 to %d", n, maxPeekCount)
 	}
-	reply, err := b.storeVerb(ctx, id, field, ringwire.VerbPop, func() ([]byte, error) { return ringwire.PopArg(n) }, options)
+	reply, err := b.storeVerb(ctx, id, field, anyStore(ringwire.VerbPop), func() ([]byte, error) { return ringwire.PopArg(n) }, options)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +413,7 @@ func (b *Bucket) PopN(ctx context.Context, id, field string, n int, options ...C
 // Take removes and returns the element stored under key in a hashStore or btreeStore field.
 // An absent key is an error wrapping [ErrNotFound].
 func (b *Bucket) Take(ctx context.Context, id, field, key string, options ...CallOption) (bson.Raw, error) {
-	reply, err := b.storeVerb(ctx, id, field, ringwire.VerbTake, func() ([]byte, error) { return ringwire.TakeKeyArg(key) }, options)
+	reply, err := b.storeVerb(ctx, id, field, anyStore(ringwire.VerbTake), func() ([]byte, error) { return ringwire.TakeKeyArg(key) }, options)
 	if err != nil {
 		return nil, err
 	}

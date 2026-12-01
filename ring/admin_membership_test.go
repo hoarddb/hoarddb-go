@@ -124,8 +124,8 @@ func TestRemoveNodeSendsTheVectorBytes(t *testing.T) {
 // data_addr in that order, byte for byte the vector's request, and returns the reply's three
 // members].
 func TestReplaceNodeSendsTheVectorBytes(t *testing.T) {
-	checkMembershipCall(t, "ring admin: replace_node", MembershipResult{Epoch: 2, StateSeq: 9, Result: "node-b2.example:4433 replaces node-b"},
+	checkMembershipCall(t, "ring admin: replace_node", MembershipResult{Epoch: 2, StateSeq: 9, Result: "Replacing node-b@node-b.example:4433: joining, then active when it holds the 5461 pairs it owns (epoch 2). Run 'status seeding' on node-b to follow it"},
 		func(ctx context.Context, client *Client) (MembershipResult, error) {
-			return client.ReplaceNode(ctx, "node-b", "node-b2.example:4433")
+			return client.ReplaceNode(ctx, "node-b", "node-b.example:4433")
 		})
 }

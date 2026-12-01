@@ -47,7 +47,8 @@ type Options struct {
     Addr           string        // host:port of the node's TCP listener
     User, Password string        // AUTH
     Fingerprint    string        // pins the server certificate: the value the server prints when it starts
-    KnownServers   string        // path of a known-servers file, used when Fingerprint is empty
+    Fingerprints   []string      // more pins: the server may present any of Fingerprint and these (one per cluster member)
+    KnownServers   string        // path of a known-servers file, used when Fingerprint and Fingerprints are empty
     Insecure       bool          // local development only: skips certificate checks
     DialTimeout    time.Duration // connect and AUTH; 0 means 10 seconds
     RequestTimeout time.Duration // when the call's context has no deadline; 0 means 30 seconds
@@ -55,9 +56,14 @@ type Options struct {
 }
 ```
 
-`Dial` refuses options that set none of `Fingerprint`, `KnownServers` and `Insecure`, and the error says
-how to get the fingerprint (the server prints it when it starts). The strictest one that is set decides:
-`Fingerprint`, else `KnownServers`, else `Insecure`. With `KnownServers` (the file the `hoarddb` command
+`Dial` refuses options that set none of `Fingerprint`, `Fingerprints`, `KnownServers` and `Insecure`, and the
+error says how to get the fingerprint (the server prints it when it starts). The strictest one that is set
+decides: `Fingerprint` and `Fingerprints` together, else `KnownServers`, else `Insecure`. With pins the
+certificate must equal one of them, or `Dial` refuses it before the password is sent and the error names the
+fingerprint the server presented, every pin and the fix; a wrong pin is never a way into no check at all, so an
+`Insecure` beside pins loosens nothing. An empty entry in `Fingerprints` is skipped, a malformed one is refused.
+An `Insecure` dial writes a `WARN` record through `log/slog` ("TLS certificate verification disabled by an
+explicit insecure trust policy") once per `Client`, at its first handshake, redials included. With `KnownServers` (the file the `hoarddb` command
 line writes at `~/.hoarddb/known_servers`), `Dial` connects only when the file records `Addr` with the key
 the server presents; it never asks and never adds a line. There is no option that turns TLS off. A
 `Client` keeps **one connection** and pipelines requests on it: each carries a 16-byte request ID and
@@ -103,8 +109,14 @@ _, err = client.CreateBucket(ctx, "app", "User", []ring.FieldDecl{
 - A type word is exact (`operations.md` section 2); a synonym is refused.
 - `CreateDatabase` of an existing name is `CONFLICT`; `CreateBucket` of an identical declaration answers
   the existing bucket, and the same name with other fields is `BUCKET_EXISTS`.
-- `DropBucket` asks for no confirmation. There is no `DropDatabase` and no `AlterDatabase`: they are not
-  available yet.
+- `DropBucket` asks for no confirmation. There is no `DropDatabase`: the server has no `drop_database` yet.
+  `AlterDatabase(ctx, database, rf)` raises a database's replication factor and returns the factor in force before
+  it and how many of the slot copies the new factor asks for are already seeded (`CopiesReady` of `CopiesTotal`);
+  a lower factor, and the other rules, are the server's refusals, passed through. `DescribeDatabase` carries the
+  same pair on a cluster node.
+- **User administration** (`auth.md` sections 6 and 7): `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`,
+  `RevokeRole`, `ShowUsers` and `DescribeUser`. The password is turned into an Argon2id credential in your
+  process and never sent; `PasswordMinLength` reports the shortest password the server accepts.
 - `ShowBuckets` and `ShowDatabases` return one page; loop while `More` is true, passing `Cursor` back.
   There is no bucket count per database.
 - `BucketInfo` is the declaration in force: `ID`, `State`, `DeclVersion`, `SchemaVersionSeen`, and
@@ -168,6 +180,14 @@ func (b *Bucket) Release(ctx context.Context, id, field string, lease [16]byte, 
 func (b *Bucket) Extend(ctx context.Context, id, field string, lease [16]byte, leaseMs int64, options ...CallOption) (LeaseChange, error)
 func (b *Bucket) LeaseGet(ctx context.Context, id, field string, lease [16]byte) (LeaseRead, error)
 
+// heapStore
+func (b *Bucket) PushHeap(ctx context.Context, id, field, entryID string, priority int64, element any, options ...CallOption) (WriteResult, error)
+
+// many elements of one store field, all or none (server v1.2 and later)
+func (b *Bucket) PushMany(ctx context.Context, id, field string, elements []any, options ...CallOption) (WriteResult, error)           // fifoStore, lifoStore
+func (b *Bucket) PushHeapMany(ctx context.Context, id, field string, entries []HeapEntry, options ...CallOption) (WriteResult, error)  // heapStore
+func (b *Bucket) PutMany(ctx context.Context, id, field string, elements []KeyedEntry, options ...CallOption) (WriteResult, error)   // hashStore, btreeStore
+
 // hashStore, btreeStore
 func (b *Bucket) Put(ctx context.Context, id, field, key string, element any, options ...CallOption) (WriteResult, error)
 func (b *Bucket) Take(ctx context.Context, id, field, key string, options ...CallOption) (bson.Raw, error)
@@ -191,9 +211,37 @@ unknown lease: an answer, not an error. An ack leaves it false. `Sum`, `SumBy`, 
 maintained sums and nearest elements of a store field.
 
 A `blobStore` answers `StoreCount` only; a chunked blob upload is not available yet. This client has
-no heap push: `Push` on a `heapStore` field is refused by the server (`INVALID_ARGUMENT`), because a heap
-push carries an entry id and a priority that `Push` does not send. A heap field can be read (`Peek`,
-`PeekKeyed`, `StoreGet`, `StoreList`, `StoreCount`) and popped.
+`PushHeap` adds to a `heapStore` field: the entry id (1 to 1024 bytes) names the element for later reads and
+takes, the priority is any `int64` except `math.MinInt64`, and the heap hands out the highest priority first.
+The same entry id and priority overwrite; the same entry id at another priority adds a second element. `Push` on
+a `heapStore` field and `PushHeap` on any other store are refused by the client, with the fix in the message
+(`PushHeap adds to a heapStore field; use Push for a fifoStore or lifoStore field`), before anything is sent;
+`PushHeap` also queues on a `Batch`. A heap field can also be read (`Peek`, `PeekKeyed`, `StoreGet`,
+`StoreList`, `StoreCount`) and popped.
+
+`PushMany`, `PushHeapMany` and `PutMany` write 1 to 1,000 elements of one store field of one document in one call
+(an argument of at most 1 MiB), all of them or none: the owner checks every element before it writes the first,
+and a refused call names the first failing element by its index (counted from 0) and has written nothing, so
+the call is sent again whole after the fix. The answer is the one `Push` or `Put` gives, with no count. Elements
+are written in list order, so a `lifoStore` pops the last element of the list first. A list of more than 1,000
+elements, an empty list and an argument over 1 MiB are refused by the client before anything is sent, in the
+words the server's edge uses (`push many takes 1 to 1000 elements and an arg of at most 1048576 bytes in one call,
+and this one has 1001 elements in ...`); `ringwire.ElementsArgSize`, `HeapElementsArgSize` and
+`KeyedElementsArgSize` give the exact size of a list so a loader can cut it at 1 MiB without encoding it twice. A key
+(or a heap priority and entry id) named twice in one list is refused by the owner, naming both indexes, and not
+resolved by last-wins: give each key once. Each call is refused by the client, naming the method that fits, on a
+field of another store type (`PushMany` on a `heapStore` names `PushHeapMany`). The three queue on a `Batch` like
+`Push` and `Put`, and a `Store` handle has the same three without the id and field (and `PushHeap`). A retry under
+the same request id is answered `Deduped` with the first answer's position while the server remembers the id, and the
+same id with another list is refused. After that a resend is a new write: `PushMany` appends the elements again
+(a store of 3 goes to 6), `PushHeapMany` overwrites the same (priority, entry id) pairs and the count does not grow
+(a resend brings back entries that were popped or taken in between), and `PutMany` writes the same keys again, which
+is harmless only if no other writer changed those keys in between, as for `Put`. Read the store before resending
+an old call. A server before v1.2 does not
+know the two verbs and refuses them (`INVALID_ARGUMENT`, naming the store verb). The rows
+`ring store: push many to a fifoStore`, `push many to a heapStore`, `put many to a hashStore`, `a deduped retry of a
+put many` and the two refusals of `testdata/driver-vectors/v1.json` pin the bytes; the live table calls all six
+methods and `TestManyVerbsAllOrNothingAndBoundsAgainstAServer` shows a refused call leaving the store unchanged.
 
 ## 6. Many documents
 
@@ -251,15 +299,22 @@ func (c *Client) SeedingStatus(ctx context.Context, query SeedingQuery) (Seeding
 func (c *Client) SeedingRetry(ctx context.Context, database string, slot int) error
 func (c *Client) SeedingForget(ctx context.Context, database string, slot int, anyway bool) error
 func (c *Client) Join(ctx context.Context, id, addr string, witness bool) (MembershipResult, error)
+func (c *Client) JoinWithKey(ctx context.Context, id, addr, keyID string, witness bool) (MembershipResult, error)
 func (c *Client) Promote(ctx context.Context, id string) (MembershipResult, error)
 func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipResult, error)
+func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string, acceptLoss bool) (MembershipResult, error)
 func (c *Client) Leave(ctx context.Context, id string) (MembershipResult, error)
 func (c *Client) RemoveNode(ctx context.Context, id string) (MembershipResult, error)
 ```
 
 `Topology` returns the members, the slot table and the databases the session may see (`wire.md`
 section 11.6); pass the view you hold to learn whether it changed. The membership calls are the
-operator's and need a node in cluster mode: a node that is not answers `INVALID_ARGUMENT`. A v1.1.0
+operator's and need a node in cluster mode: a node that is not answers `INVALID_ARGUMENT`. A v1.2 server's
+leader refuses `Join` and `ReplaceNode`, which send no key id, and names `--key-id`: use `JoinWithKey` and
+`ReplaceNodeWithKey` with the key id the joining node printed at start-up (`DescribeNode` returns a running
+node's as `KeyID`). With an empty key id they send what `Join` and `ReplaceNode` send, byte for byte.
+`ReplaceNodeWithKey` with `acceptLoss` replaces a member that held the only copy of some pairs, whose
+documents are then lost. A v1.1.0
 server refuses `Leave` and `RemoveNode` as not available yet.
 
 ## 9. Not in this client yet
@@ -267,8 +322,5 @@ server refuses `Leave` and `RemoveNode` as not available yet.
 - **Routing by the ring.** The client keeps one connection to the node it dialled, which forwards.
   `Topology` and `Owner` give a caller the table; the client does not route with it.
 - A connection pool, tokens and a connection URI. `Dial` takes an address, a user and a password.
-- **User administration** (`auth.md` sections 6 and 7): the client has no `CreateUser` and its codec has
-  no user commands. Use the `hoarddb` command line.
-- A heap push (section 5).
-- Dropping and altering a database, indexes, and the blob verbs listed under "not available yet" in
+- Dropping a database, indexes, and the blob verbs listed under "not available yet" in
   `operations.md` are not available on the server.

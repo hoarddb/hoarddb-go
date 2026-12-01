@@ -35,7 +35,12 @@
 //	doc, err := users.Get(ctx, "ada")
 //
 // A Client is safe for concurrent use. It keeps one connection and pipelines requests on
-// it: every request carries a 16-byte request id and its reply is matched by that id, so
+// it, so share one Client across goroutines: a server admits 64 connections per source
+// address by default (HOARDDB_TCP_MAX_CONNS_PER_IP) and Dial past that returns an error
+// wrapping [ErrTooManyConnections]. When the connection ends, the calls in flight fail and
+// the next call dials again with the same Options (a failed call is never sent again; a
+// login the server rejects on a redial is final; Close stops redialling). Requests are matched
+// to replies by id: every request carries a 16-byte request id and its reply is matched by that id, so
 // replies may arrive in any order. A retry of a write passes the same id with
 // [WithRequestID], which makes the owner answer from its dedupe window instead of applying
 // the write twice.

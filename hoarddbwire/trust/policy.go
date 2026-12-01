@@ -30,14 +30,22 @@ import (
 const ALPN = "hoarddb/1"
 
 // Policy states how to decide that a server is the intended one. Exactly one
-// of Pin, Known or InsecureReason must be set; [NewTLSConfig] refuses anything
-// else, so "no policy" cannot be expressed by forgetting a field.
+// of Pin and Pins together, Known or InsecureReason must be set; [NewTLSConfig]
+// refuses anything else, so "no policy" cannot be expressed by forgetting a
+// field.
 type Policy struct {
-	// Pin is the only fingerprint accepted for the server being dialled. The
-	// comparison is constant-time, made before any credential is sent, and a
-	// mismatch is final: never a prompt, never a re-trust. Set it to a value
-	// [ParseFingerprint] returned.
+	// Pin is the only fingerprint accepted for the server being dialled, when
+	// Pins is empty. The comparison is constant-time, made before any
+	// credential is sent, and a mismatch is final: never a prompt, never a
+	// re-trust. Set it to a value [ParseFingerprint] returned.
 	Pin string
+	// Pins are more fingerprints the server may present: with Pin, the server
+	// must present one of them all. Each is a value [ParseFingerprint] returned;
+	// an empty or non-canonical entry is refused by [NewTLSConfig] rather than
+	// skipped, since a skipped pin would silently narrow what is accepted. A
+	// presented key that equals none is refused, and the refusal names every
+	// pin.
+	Pins []string
 
 	// Known is a store of servers already trusted. A server that is recorded
 	// must present the recorded key. A server that is not recorded is passed to
@@ -56,14 +64,21 @@ type Policy struct {
 	OnInsecure func(address, fingerprint string)
 }
 
-// MismatchError is a server whose key is not the pinned one.
+// MismatchError is a server whose key is not a pinned one.
 type MismatchError struct {
-	Address   string
-	Pinned    string
+	Address string
+	// Pinned is the first pin, the only one when a single fingerprint is pinned.
+	Pinned string
+	// Pins is every pin the key was compared with, Pinned first.
+	Pins      []string
 	Presented string
 }
 
 func (err *MismatchError) Error() string {
+	if len(err.Pins) > 1 {
+		return fmt.Sprintf("the server at %s presented %s but none of the %d pinned fingerprints is it: %s",
+			err.Address, err.Presented, len(err.Pins), strings.Join(err.Pins, ", "))
+	}
 	return fmt.Sprintf("the server at %s presented %s but %s is pinned", err.Address, err.Presented, err.Pinned)
 }
 
@@ -108,7 +123,7 @@ func (err *UnsupportedKeyError) Error() string {
 
 // ErrNoPolicy is returned for a [Policy] that names no way to trust a server,
 // or more than one.
-var ErrNoPolicy = errors.New("trust policy must set exactly one of Pin, Known, InsecureReason")
+var ErrNoPolicy = errors.New("trust policy must set exactly one of Pin or Pins, Known, InsecureReason")
 
 // NewTLSConfig returns the client TLS configuration for one dial to address
 // ("host:port"). TLS 1.3 is unconditional.
@@ -134,10 +149,17 @@ func NewTLSConfig(address string, policy Policy) (*tls.Config, error) {
 
 func (policy Policy) validate() error {
 	chosen := 0
-	if policy.Pin != "" {
+	if policy.Pin != "" || len(policy.Pins) > 0 {
 		chosen++
+	}
+	if policy.Pin != "" {
 		if canonical, err := ParseFingerprint(policy.Pin); err != nil || canonical != policy.Pin {
 			return fmt.Errorf("trust policy Pin %q is not a canonical fingerprint (use ParseFingerprint)", policy.Pin)
+		}
+	}
+	for index, pin := range policy.Pins {
+		if canonical, err := ParseFingerprint(pin); err != nil || canonical != pin {
+			return fmt.Errorf("trust policy Pins[%d] %q is not a canonical fingerprint (use ParseFingerprint)", index, pin)
 		}
 	}
 	if policy.Known != nil {
@@ -167,7 +189,7 @@ func (policy Policy) verifier(address string) func([][]byte, [][]*x509.Certifica
 		}
 		presented := Fingerprint(key)
 		switch {
-		case policy.Pin != "":
+		case policy.Pin != "" || len(policy.Pins) > 0:
 			return policy.checkPin(address, presented)
 		case policy.Known != nil:
 			return policy.checkKnown(address, key, presented)
@@ -181,10 +203,26 @@ func (policy Policy) verifier(address string) func([][]byte, [][]*x509.Certifica
 }
 
 func (policy Policy) checkPin(address, presented string) error {
-	if !fingerprintsEqual(policy.Pin, presented) {
-		return &MismatchError{Address: address, Pinned: policy.Pin, Presented: presented}
+	pins := policy.pinList()
+	matched := false
+	for _, pin := range pins {
+		// Every pin is compared, so the time taken does not say which one matched.
+		if fingerprintsEqual(pin, presented) {
+			matched = true
+		}
+	}
+	if !matched {
+		return &MismatchError{Address: address, Pinned: pins[0], Pins: pins, Presented: presented}
 	}
 	return nil
+}
+
+// pinList is Pin, when set, then Pins, in the order written.
+func (policy Policy) pinList() []string {
+	if policy.Pin == "" {
+		return policy.Pins
+	}
+	return append([]string{policy.Pin}, policy.Pins...)
 }
 
 func (policy Policy) checkKnown(address string, key ed25519.PublicKey, presented string) error {

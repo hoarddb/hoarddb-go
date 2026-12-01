@@ -1,5 +1,7 @@
 # Errors, the write outcome, and what to retry
 
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+
 How a hoardDB server says no, and what a driver does about it. Language-neutral; binds every driver.
 The single most important rule: **pass the server's message through verbatim.** The server writes its
 refusals as sentences that name the fix ("... Run 'show buckets in app' to list what exists ..."). A
@@ -21,6 +23,15 @@ Tolerance rules, because an older server and a future bug look the same to a dri
 
 - A `code` of `0`, or no `code`, on an `ERROR` frame is `INTERNAL`. **Never success.**
 - An unknown code `n` is kept as `UNKNOWN(n)` with the message, and treated like `INTERNAL`.
+- A message is **never** a reason to refuse an `ERROR` frame. The server builds it from names and joined errors and
+  does not check its bytes, so it can hold a newline, a tab, a name cut inside a multi-byte character, or a control
+  character. A driver keeps the `code` and the `detail` and shows the message with the unsafe bytes escaped: every
+  control character other than newline and tab as `\xNN`, every byte that is not valid UTF-8 as `\xNN`, and every
+  format character (Unicode category Cf: bidirectional controls such as U+202E, zero-width characters, the byte order
+  mark, the soft hyphen) and the line and paragraph separators U+2028 and U+2029 as `\uNNNN` (`\UNNNNNNNN` above
+  U+FFFF), because those reorder, hide or break what is printed. A newline and a tab stay as they are, so a message
+  of several lines stays readable. A frame
+  with no message, a code outside 0 to 65535, a widened or misordered member or a cut frame is still refused.
 - An `ERROR` frame may be followed at once by the server closing the connection. A driver reuses a
   connection after an `ERROR` frame only for a refusal it knows leaves it open (section 6); otherwise it
   discards the connection, or proves it with a `PING`.

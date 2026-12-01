@@ -15,12 +15,17 @@
 package ring
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/hoarddb/hoarddb-bson/bson"
+	ringwire "github.com/hoarddb/hoarddb-wire"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 )
@@ -101,6 +106,51 @@ func TestARefusalThatIsNotARingErrorSaysSo(t *testing.T) {
 	for _, want := range []string{"not a ring error", "3 bytes"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal %q does not say %q", err, want)
+		}
+	}
+}
+
+// TestARefusalWithAnUnregisteredCodeKeepsTheServersText: a code the wire does not register is still a refusal
+// from the server, so the developer reads the server's own sentence and can read the number (wire v0.1.0 lost
+// the text of USER_EXISTS this way).
+func TestARefusalWithAnUnregisteredCodeKeepsTheServersText(t *testing.T) {
+	const text = `a user named "ada" already exists. Run 'show users' to see it`
+	payload, err := bson.Marshal(bson.D{{Key: "code", Value: int32(0x7f31)}, {Key: "message", Value: text}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal *Error
+	if err := refusalError(payload); !errors.As(err, &refusal) {
+		t.Fatalf("refusalError returned %v (%T), want an *Error carrying the server's refusal", err, err)
+	}
+	if refusal.Code != ringwire.Code(0x7f31) || refusal.Message != text {
+		t.Fatalf("the refusal is %+v, want code 0x7f31 and the server's text", refusal)
+	}
+	if !strings.Contains(refusal.Error(), text) {
+		t.Fatalf("the error text %q does not carry the server's sentence", refusal.Error())
+	}
+}
+
+// TestARefusalKeepsItsCodeWhateverItsTextHolds: the server builds a message from names and joined errors and never
+// checks its bytes. A NOT_FOUND whose text holds a newline, a split rune, an ESC, a BEL or a 0xff byte is still
+// ErrNotFound and still a *Error with its code; the text is shown with the bad bytes escaped.
+func TestARefusalKeepsItsCodeWhateverItsTextHolds(t *testing.T) {
+	for name, sent := range map[string]string{"newline": "first\nsecond", "split rune": "name \xe2\x82", "ESC": "red \x1b[31m", "BEL": "ring\a", "0xff": "bad \xff"} {
+		payload, err := bson.Marshal(bson.D{{Key: "code", Value: int32(ringwire.CodeNotFound)}, {Key: "message", Value: sent}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = refusalError(payload)
+		var refusal *Error
+		if !errors.As(err, &refusal) || !errors.Is(err, ErrNotFound) || refusal.Code != ringwire.CodeNotFound {
+			t.Errorf("%s: %v (%T); want a NOT_FOUND *Error that is ErrNotFound", name, err, err)
+			continue
+		}
+		if bytes.ContainsAny([]byte(refusal.Message), "\x1b\a") || bytes.IndexByte([]byte(refusal.Message), 0xff) >= 0 || !utf8.ValidString(refusal.Message) {
+			t.Errorf("%s: the message %q is not safe to print", name, refusal.Message)
+		}
+		if name == "newline" && refusal.Message != sent {
+			t.Errorf("a legitimate two-line message became %q", refusal.Message)
 		}
 	}
 }

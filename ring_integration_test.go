@@ -22,8 +22,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -74,6 +75,30 @@ type ringStep struct {
 	run    func(t *testing.T, scene *ringScene)
 }
 
+// nextOr tags a step whose answer depends on the server: the v1.1.1 release refuses alter_database, does not know
+// the key_id member and does not answer the key members of describe_node. Set HOARDDB_SERVER_RELEASE=1 when
+// HOARDDB_SERVER_BIN names a released server, and release runs in place of next: it asserts what that server
+// refuses, so the v1.1.x column of the compatibility table is a test and not a claim.
+func nextOr(next, release func(t *testing.T, scene *ringScene)) func(t *testing.T, scene *ringScene) {
+	return func(t *testing.T, scene *ringScene) {
+		if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
+			release(t, scene)
+			return
+		}
+		next(t, scene)
+	}
+}
+
+// releaseRefuses asserts err is the refusal a v1.1.x server gives to a request member or command it does not
+// know: INVALID_ARGUMENT naming what.
+func releaseRefuses(t *testing.T, what string, err error) {
+	t.Helper()
+	refusal := ringRefusal(t, what, err)
+	if refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, strings.Fields(what)[0]) {
+		t.Fatalf("%s on a released server: %v; want INVALID_ARGUMENT naming it", what, refusal)
+	}
+}
+
 func ringSteps() []ringStep {
 	return []ringStep{
 		{"Dial", stepDial},
@@ -87,6 +112,15 @@ func ringSteps() []ringStep {
 		{"Client.ShowBuckets", stepShowBuckets},
 		{"Client.DescribeDatabase", stepDescribeDatabase},
 		{"Client.DescribeNode", stepDescribeNode},
+		{"Client.AlterDatabase", nextOr(stepAlterDatabase, stepAlterDatabaseOnARelease)},
+		{"Client.PasswordMinLength", stepPasswordMinLength},
+		{"Client.CreateUser", stepCreateUser},
+		{"Client.ShowUsers", stepShowUsers},
+		{"Client.DescribeUser", stepDescribeUser},
+		{"Client.GrantRole", stepGrantRole},
+		{"Client.RevokeRole", stepRevokeRole},
+		{"Client.AlterUser", stepAlterUser},
+		{"Client.DropUser", stepDropUser},
 		{"Client.Bucket", stepBucket},
 		{"Bucket.Info", stepInfo},
 		{"Bucket.Insert", stepInsert},
@@ -140,9 +174,11 @@ func ringSteps() []ringStep {
 		{"Client.SeedingRetry", stepSeedingRetry},
 		{"Client.SeedingForget", stepSeedingForget},
 		{"Client.Join", stepJoin},
+		{"Client.JoinWithKey", stepJoinWithKey},
 		{"Client.Promote", stepPromote},
 		{"Client.Leave", stepLeave},
 		{"Client.RemoveNode", stepRemoveNode},
+		{"Client.ReplaceNodeWithKey", nextOr(stepReplaceNodeWithKey, stepReplaceNodeWithKeyOnARelease)},
 		{"Client.ReplaceNode", stepReplaceNode},
 		{"Client.AlterBucket", stepAlterBucket},
 		{"ExpiresIn", stepExpiresIn},
@@ -184,6 +220,14 @@ func ringSteps() []ringStep {
 		{"Bucket.Delete", stepDelete},
 		{"Client.DropBucketExpecting", stepDropBucketExpecting},
 		{"Client.DropBucket", stepDropBucket},
+		{"Bucket.PushHeap", stepPushHeap},
+		{"Bucket.PushMany", nextOr(stepPushMany, stepPushManyOnARelease)},
+		{"Bucket.PushHeapMany", nextOr(stepPushHeapMany, stepPushHeapManyOnARelease)},
+		{"Bucket.PutMany", nextOr(stepPutMany, stepPutManyOnARelease)},
+		{"Store.PushHeap", nextOr(stepStorePushHeap, stepStorePushHeapOnARelease)},
+		{"Store.PushMany", nextOr(stepStorePushMany, stepStorePushManyOnARelease)},
+		{"Store.PushHeapMany", nextOr(stepStorePushHeapMany, stepStorePushHeapManyOnARelease)},
+		{"Store.PutMany", nextOr(stepStorePutMany, stepStorePutManyOnARelease)},
 		{"Client.Close", stepClose},
 	}
 }
@@ -217,31 +261,38 @@ func TestRingEveryMethodAgainstAServer(t *testing.T) {
 // that the table of TestRingEveryMethodAgainstAServer does not name, and for
 // each row that names nothing. It needs no server.
 func TestRingTableNamesEveryExportedMethod(t *testing.T) {
-	packages, err := parser.ParseDir(token.NewFileSet(), "ring", func(file fs.FileInfo) bool {
-		return !strings.HasSuffix(file.Name(), "_test.go")
-	}, 0)
+	entries, err := os.ReadDir("ring")
 	if err != nil {
 		t.Fatal(err)
 	}
+	var files []*ast.File
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join("ring", entry.Name()), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
 	exported := map[string]bool{}
-	for _, pkg := range packages {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || !fn.Name.IsExported() {
-					continue
-				}
-				if fn.Recv == nil {
-					exported[fn.Name.Name] = true
-					continue
-				}
-				receiver := fn.Recv.List[0].Type
-				if star, ok := receiver.(*ast.StarExpr); ok {
-					receiver = star.X
-				}
-				if ident, ok := receiver.(*ast.Ident); ok && ident.IsExported() {
-					exported[ident.Name+"."+fn.Name.Name] = true
-				}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || !fn.Name.IsExported() {
+				continue
+			}
+			if fn.Recv == nil {
+				exported[fn.Name.Name] = true
+				continue
+			}
+			receiver := fn.Recv.List[0].Type
+			if star, ok := receiver.(*ast.StarExpr); ok {
+				receiver = star.X
+			}
+			if ident, ok := receiver.(*ast.Ident); ok && ident.IsExported() {
+				exported[ident.Name+"."+fn.Name.Name] = true
 			}
 		}
 	}
@@ -398,10 +449,22 @@ func stepCreateDatabase(t *testing.T, scene *ringScene) {
 	}
 }
 
+// stepCreateDatabaseWithStorage asks for storage "memory", which the server refuses until it has one
+// ("storage: memory is not available yet", the v1.1.1 server and the stack's next side alike) and passes the
+// refusal through; a server that gains in-memory databases answers memory and the step takes that. It then
+// creates "cache" with storage "disk", which every server accepts, so the steps after it can run to the end.
 func stepCreateDatabaseWithStorage(t *testing.T, scene *ringScene) {
-	created, err := scene.client.CreateDatabaseWithStorage(scene.ctx, "cache", 0, "memory")
-	if err != nil || created.Storage != "memory" {
-		t.Fatalf("CreateDatabaseWithStorage cache memory: %+v, %v", created, err)
+	memory, err := scene.client.CreateDatabaseWithStorage(scene.ctx, "scratch", 0, "memory")
+	if err == nil {
+		if memory.Storage != "memory" {
+			t.Fatalf("CreateDatabaseWithStorage scratch memory answered storage %q", memory.Storage)
+		}
+	} else if refusal := ringRefusal(t, "CreateDatabaseWithStorage scratch memory", err); !strings.Contains(refusal.Message, "memory is not available yet") {
+		t.Fatalf("CreateDatabaseWithStorage scratch memory: %v; want the server's refusal naming that memory is not available yet", refusal)
+	}
+	created, err := scene.client.CreateDatabaseWithStorage(scene.ctx, "cache", 0, "disk")
+	if err != nil || created.Storage != "disk" {
+		t.Fatalf("CreateDatabaseWithStorage cache disk: %+v, %v", created, err)
 	}
 }
 
@@ -495,9 +558,9 @@ func stepDescribeDatabase(t *testing.T, scene *ringScene) {
 	if err != nil || described.Name != "app" || len(described.Buckets) != 4 {
 		t.Fatalf("DescribeDatabase app: %+v, %v; want its four buckets", described, err)
 	}
-	memory, err := scene.client.DescribeDatabase(scene.ctx, "cache", ring.PageRequest{})
-	if err != nil || memory.Storage != "memory" {
-		t.Fatalf("DescribeDatabase cache: %+v, %v; want storage memory", memory, err)
+	cache, err := scene.client.DescribeDatabase(scene.ctx, "cache", ring.PageRequest{})
+	if err != nil || cache.Storage != "disk" {
+		t.Fatalf("DescribeDatabase cache: %+v, %v; want storage disk", cache, err)
 	}
 }
 
@@ -506,6 +569,254 @@ func stepDescribeNode(t *testing.T, scene *ringScene) {
 	if err != nil || node.NodeID == "" || node.Version == "" || node.Members != 1 {
 		t.Fatalf("DescribeNode: %+v, %v; want a node id, a version and one member", node, err)
 	}
+}
+
+// stepAlterDatabase raises a database's factor on a one-voter cluster: the server owns the rule and refuses with
+// the number of voters it needs, which the driver passes through untouched. The node's own describe also answers
+// the key members, and a server that is not in a cluster answers a describe_database with no progress pair (a cluster
+// node answers the pair on every describe: stepJoin checks that on the one-node cluster).
+func stepAlterDatabase(t *testing.T, scene *ringScene) {
+	_, err := scene.client.AlterDatabase(scene.ctx, "app", 2)
+	refusal := ringRefusal(t, "AlterDatabase to a factor of 2 on one voter", err)
+	if !strings.Contains(refusal.Message, "needs at least 3 voters") {
+		t.Fatalf("AlterDatabase refusal: %v; want the server's sentence naming the 3 voters", refusal)
+	}
+	node, err := scene.client.DescribeNode(scene.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch node.PasswordKey {
+	case "", "held", "fetching", "none_yet", "witness":
+	default:
+		t.Fatalf("DescribeNode PasswordKey %q is not a word the server sends", node.PasswordKey)
+	}
+	if node.KeyID == "" || !strings.HasPrefix(node.KeyID, "SHA256:") {
+		t.Fatalf("DescribeNode KeyID %q: want the node's key id", node.KeyID)
+	}
+	database, err := scene.client.DescribeDatabase(scene.ctx, "app", ring.PageRequest{})
+	if err != nil || database.CopiesReady != 0 || database.CopiesTotal != 0 {
+		t.Fatalf("DescribeDatabase progress %d of %d, %v; a server that is not in a cluster answers neither", database.CopiesReady, database.CopiesTotal, err)
+	}
+}
+
+// stepAlterDatabaseOnARelease: a v1.1.x server does not know alter_database and says so.
+func stepAlterDatabaseOnARelease(t *testing.T, scene *ringScene) {
+	_, err := scene.client.AlterDatabase(scene.ctx, "app", 2)
+	releaseRefuses(t, "alter_database", err)
+	node, err := scene.client.DescribeNode(scene.ctx)
+	if err != nil || node.KeyID != "" || node.ClusterIdentity != "" {
+		t.Fatalf("DescribeNode on a released server: %+v, %v; want no key members", node, err)
+	}
+}
+
+// TestAlterDatabaseAndDescribeNodeAgainstAServer is the live leg of gaps A2 and A3, on its own so it does not
+// depend on the table's earlier steps: the server of the stack's next side refuses a factor of 2 on one voter
+// with the sentence the driver passes through, answers its own key id, and describes a database with no progress pair, being
+// no cluster node. It needs HOARDDB_SERVER_BIN built from the stack, as the other live tests do.
+func TestAlterDatabaseAndDescribeNodeAgainstAServer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{})}
+	client, err := ringDial(t, scene, scene.server.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	scene.client = client
+	if _, err := client.CreateDatabase(ctx, "app", 0); err != nil {
+		t.Fatal(err)
+	}
+	nextOr(stepAlterDatabase, stepAlterDatabaseOnARelease)(t, scene)
+}
+
+// The user steps run in table order on the one server: ada is created, listed, described, given and stripped of a
+// role, changed and dropped. ringUserPassword is longer than the server's default minimum of 12.
+const ringUserPassword = "a-long-enough-password-for-ada"
+
+func stepPasswordMinLength(t *testing.T, scene *ringScene) {
+	if got := scene.client.PasswordMinLength(); got < 1 || got > 1024 {
+		t.Fatalf("PasswordMinLength is %d; the server reports its HOARDDB_PASSWORD_MIN_LENGTH, 1 to 1024, at login", got)
+	}
+}
+
+func stepCreateUser(t *testing.T, scene *ringScene) {
+	list, err := scene.client.ShowUsers(scene.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := scene.client.CreateUser(scene.ctx, "ada", ringUserPassword, []ring.UserGrant{{Role: "reader", DB: "app"}}, list.DropSeq)
+	if err != nil || result.Revision < 1 || result.Result == "" {
+		t.Fatalf("CreateUser: %+v, %v", result, err)
+	}
+	if _, err := scene.client.CreateUser(scene.ctx, "ada", ringUserPassword, nil, list.DropSeq); ringRefusal(t, "a second CreateUser of ada", err).Code != ringwire.CodeUserExists {
+		t.Fatalf("a second CreateUser of ada: %v; want USER_EXISTS", err)
+	}
+}
+
+func stepShowUsers(t *testing.T, scene *ringScene) {
+	list, err := scene.client.ShowUsers(scene.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range list.Users {
+		if user.Name == "ada" {
+			if !user.Enabled || len(user.Roles) != 1 || user.Roles[0] != (ring.UserGrant{Role: "reader", DB: "app"}) || user.Created.IsZero() {
+				t.Fatalf("ShowUsers lists ada as %+v", user)
+			}
+			return
+		}
+	}
+	t.Fatalf("ShowUsers does not list ada: %+v", list.Users)
+}
+
+func stepDescribeUser(t *testing.T, scene *ringScene) {
+	described, err := scene.client.DescribeUser(scene.ctx, "ada")
+	if err != nil || described.User.Name != "ada" || described.User.Revision < 1 {
+		t.Fatalf("DescribeUser ada: %+v, %v", described, err)
+	}
+	_, err = scene.client.DescribeUser(scene.ctx, "nobody")
+	if refusal := ringRefusal(t, "DescribeUser of nobody", err); !errors.Is(refusal, ring.ErrNotFound) || !strings.Contains(refusal.Message, "show users") {
+		t.Fatalf("DescribeUser of nobody: %v; want NOT_FOUND naming 'show users'", refusal)
+	}
+}
+
+func stepGrantRole(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.GrantRole(scene.ctx, "ada", ring.UserGrant{Role: "writer", DB: "app"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	described, err := scene.client.DescribeUser(scene.ctx, "ada")
+	if err != nil || len(described.User.Roles) != 2 {
+		t.Fatalf("after GrantRole ada holds %+v, %v", described.User.Roles, err)
+	}
+}
+
+func stepRevokeRole(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.RevokeRole(scene.ctx, "ada", ring.UserGrant{Role: "writer", DB: "app"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	described, err := scene.client.DescribeUser(scene.ctx, "ada")
+	if err != nil || len(described.User.Roles) != 1 {
+		t.Fatalf("after RevokeRole ada holds %+v, %v", described.User.Roles, err)
+	}
+}
+
+func stepAlterUser(t *testing.T, scene *ringScene) {
+	described, err := scene.client.DescribeUser(scene.ctx, "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := false
+	stale := described.User.Revision - 1
+	_, err = scene.client.AlterUser(scene.ctx, "ada", ring.UserChange{Enabled: &disabled, ExpectSeq: &stale})
+	if refusal := ringRefusal(t, "AlterUser at a stale revision", err); refusal.Code != ringwire.CodeConflict {
+		t.Fatalf("AlterUser at a stale revision: %v; want CONFLICT", refusal)
+	}
+	if _, err := scene.client.AlterUser(scene.ctx, "ada", ring.UserChange{Enabled: &disabled, ExpectSeq: &described.User.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if described, err = scene.client.DescribeUser(scene.ctx, "ada"); err != nil || described.User.Enabled {
+		t.Fatalf("after AlterUser ada is %+v, %v; want disabled", described.User, err)
+	}
+}
+
+func stepDropUser(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.DropUser(scene.ctx, "ada", nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := scene.client.DropUser(scene.ctx, "ada", nil)
+	if refusal := ringRefusal(t, "a second DropUser of ada", err); !errors.Is(refusal, ring.ErrNotFound) {
+		t.Fatalf("a second DropUser of ada: %v; want NOT_FOUND", refusal)
+	}
+}
+
+// TestUserStepsAgainstAServer runs the user rows of the table on their own, in table order, so they are checked
+// on a server that cannot run the rows before them (the table's memory database is refused by the stack's server).
+func TestUserStepsAgainstAServer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{})}
+	client, err := ringDial(t, scene, scene.server.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	scene.client = client
+	for _, step := range ringSteps() {
+		if !strings.HasPrefix(step.method, "Client.") || !strings.Contains("PasswordMinLength CreateUser ShowUsers DescribeUser GrantRole RevokeRole AlterUser DropUser", strings.TrimPrefix(step.method, "Client.")) {
+			continue
+		}
+		if !t.Run(step.method, func(t *testing.T) { step.run(t, scene) }) {
+			t.Fatalf("stopped at %s", step.method)
+		}
+	}
+}
+
+// TestUsersAgainstAServer is the live leg of gap A1, on its own: the server of the stack's next side creates an
+// account from the credential the client derived, lets it log in with the password and refuses the wrong one,
+// refuses it the user commands until it holds user-manager on every database (the refusal's text reaches the
+// caller), and takes its new password after an alter. It needs HOARDDB_SERVER_BIN built from the stack.
+func TestUsersAgainstAServer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{})}
+	root, err := ringDial(t, scene, scene.server.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	list, err := root.ShowUsers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.CreateUser(ctx, "ada", ringUserPassword, []ring.UserGrant{{Role: "reader", DB: "app"}}, list.DropSeq); err != nil {
+		t.Fatal(err)
+	}
+	asAda := func(password string) (*ring.Client, error) {
+		return ring.Dial(ctx, ring.Options{Addr: scene.server.Address, User: "ada", Password: password, Fingerprint: scene.server.Fingerprint})
+	}
+	if _, err := asAda("not-the-password-of-ada"); err == nil {
+		t.Fatal("ada logged in with a wrong password")
+	}
+	ada, err := asAda(ringUserPassword)
+	if err != nil {
+		t.Fatalf("ada could not log in with the password the client derived the credential from: %v", err)
+	}
+	defer func() { _ = ada.Close() }()
+	_, err = ada.ShowUsers(ctx)
+	if refusal := ringRefusal(t, "ShowUsers as a reader", err); refusal.Code != ringwire.CodePermissionDenied || !strings.Contains(refusal.Message, "user-manager@*") {
+		t.Fatalf("ShowUsers as a reader: %v; want PERMISSION_DENIED naming user-manager@*", refusal)
+	}
+	if _, err := root.GrantRole(ctx, "ada", ring.UserGrant{Role: "user-manager", DB: "*"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := asAda(ringUserPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = manager.Close() }()
+	if _, err := manager.ShowUsers(ctx); err != nil {
+		t.Fatalf("ShowUsers after the grant of user-manager@*: %v", err)
+	}
+	// A create retried under the same request id, with the fresh salt the retry derives, is answered from the
+	// server's memory of the id instead of being refused as a second create.
+	id := root.NextRequestID()
+	for attempt := range 2 {
+		if _, err := root.CreateUser(ctx, "bob", ringUserPassword, []ring.UserGrant{}, list.DropSeq, ring.WithRequestID(id)); err != nil {
+			t.Fatalf("attempt %d of the create of bob under one request id: %v", attempt+1, err)
+		}
+	}
+	changed := ringUserPassword + "-changed"
+	if _, err := root.AlterUser(ctx, "ada", ring.UserChange{Password: &changed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := asAda(ringUserPassword); err == nil {
+		t.Fatal("ada logged in with the old password after it changed")
+	}
+	again, err := asAda(changed)
+	if err != nil {
+		t.Fatalf("ada could not log in with the changed password: %v", err)
+	}
+	_ = again.Close()
 }
 
 func stepBucket(t *testing.T, scene *ringScene) {
@@ -670,6 +981,28 @@ func stepPush(t *testing.T, scene *ringScene) {
 	}
 	for _, label := range []string{"first", "second"} {
 		ringApplied(t, "push "+label)(scene.users.Push(scene.ctx, "ada", "Photos", ringLabelled(label)))
+	}
+}
+
+// stepPushHeap writes two elements into a heapStore of a bucket of its own, reads them back highest
+// priority first, and sees the client refuse a Push on the heap field before anything is sent.
+func stepPushHeap(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.CreateBucket(scene.ctx, "app", "Job", []ring.FieldDecl{{Name: "Name", Type: "string"}, {Name: "Queue", Type: "heapStore"}}); err != nil {
+		t.Fatalf("CreateBucket app.Job: %v", err)
+	}
+	jobs := scene.client.Bucket("app", "Job")
+	ringApplied(t, "insert q1")(jobs.Insert(scene.ctx, "q1", ring.Doc{"Name": "mail"}))
+	ringApplied(t, "push low")(jobs.PushHeap(scene.ctx, "q1", "Queue", "low", 1, ringLabelled("low")))
+	ringApplied(t, "push high")(jobs.PushHeap(scene.ctx, "q1", "Queue", "high", 9, ringLabelled("high")))
+	if count, err := jobs.StoreCount(scene.ctx, "q1", "Queue"); err != nil || count != 2 {
+		t.Fatalf("StoreCount of the heap after two pushes: %d, %v; want 2", count, err)
+	}
+	top, err := jobs.Pop(scene.ctx, "q1", "Queue")
+	if err != nil || ringLabels([]bson.Raw{top}) != "high" {
+		t.Fatalf("Pop of the heap: %v, %v; want the highest priority first, high", top, err)
+	}
+	if _, err := jobs.Push(scene.ctx, "q1", "Queue", ringLabelled("x")); err == nil || !strings.Contains(err.Error(), "PushHeap") {
+		t.Fatalf("Push on a heapStore: %v; want the client's refusal naming PushHeap", err)
 	}
 }
 
@@ -1188,9 +1521,66 @@ func stepJoin(t *testing.T, scene *ringScene) {
 		t.Fatalf("the topology of the one-node cluster: %+v, %v", topology, err)
 	}
 	scene.only = topology.Members[0]
+	// A cluster node answers the progress pair on every describe: copies_total is always there; copies_ready equals it once nothing is being copied.
+	if _, err := member.CreateDatabase(scene.ctx, "clusterdb", 0); err != nil {
+		t.Fatalf("CreateDatabase on the one-node cluster: %v", err)
+	}
+	progress, err := member.DescribeDatabase(scene.ctx, "clusterdb", ring.PageRequest{})
+	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
+		// v1.1.x never sends the progress pair, so the driver reports neither.
+		if err != nil || progress.CopiesTotal != 0 || progress.CopiesReady != 0 {
+			t.Fatalf("DescribeDatabase on a released cluster node: %d of %d, %v; want neither, the release sends no pair", progress.CopiesReady, progress.CopiesTotal, err)
+		}
+	} else if err != nil || progress.CopiesTotal < 1 || progress.CopiesReady > progress.CopiesTotal {
+		t.Fatalf("DescribeDatabase on a cluster node: %d of %d, %v; want the pair (a database just created may still be seeding: ready 0 up to the total)", progress.CopiesReady, progress.CopiesTotal, err)
+	}
 	joined, err := member.Join(scene.ctx, scene.only.ID, scene.only.DataAddr, false)
+	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
+		// v1.1.1 takes a join with no key id: the member itself answers its registration again.
+		if err != nil || joined.Result == "" || joined.Epoch < 1 {
+			t.Fatalf("Join of the member itself on a released server: %+v, %v; want the result of its registration again", joined, err)
+		}
+		return
+	}
+	// The stack's next side refuses a join that names no key id, and names the flag.
+	if refusal := ringRefusal(t, "Join of the member itself without a key id", err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "--key-id") {
+		t.Fatalf("Join of the member itself at its own address: %v; want INVALID_ARGUMENT that names --key-id", refusal)
+	}
+}
+
+// stepJoinWithKey joins the member itself holding the join to its own key id, which a v1.2 server
+// answers with the registration again; a v1.1 server reports no key id and takes the join without
+// one. A key id that is not the node's own is refused by the leader whatever the version says.
+func stepJoinWithKey(t *testing.T, scene *ringScene) {
+	node, err := scene.member.DescribeNode(scene.ctx)
+	if err != nil {
+		t.Fatalf("DescribeNode of the one-node cluster: %v", err)
+	}
+	if os.Getenv("HOARDDB_SERVER_RELEASE") == "" && !strings.HasPrefix(node.KeyID, "SHA256:") {
+		t.Fatalf("DescribeNode KeyID %q on a next server: want the node's key id, SHA256:<hex>", node.KeyID)
+	}
+	joined, err := scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, node.KeyID, false)
 	if err != nil || joined.Result == "" || joined.Epoch < 1 {
-		t.Fatalf("Join of the member itself at its own address: %+v, %v; want the result of its registration again", joined, err)
+		t.Fatalf("JoinWithKey of the member itself with key id %q: %+v, %v; want the result of its registration again", node.KeyID, joined, err)
+	}
+	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
+		// v1.1.x: no key id to get wrong, and a join that carries one is refused as an unknown member.
+		if node.KeyID != "" {
+			t.Fatalf("a released server reported key id %q; HOARDDB_SERVER_RELEASE names a server that has none", node.KeyID)
+		}
+		_, err = scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, "SHA256:any-key", false)
+		releaseRefuses(t, "key_id", err)
+		return
+	}
+	// A server that reports a key id also refuses the old Join, which sends none, and names the flag.
+	_, err = scene.member.Join(scene.ctx, scene.only.ID, scene.only.DataAddr, false)
+	if refusal := ringRefusal(t, "Join without a key id on a keyed node", err); !strings.Contains(refusal.Message, "--key-id") {
+		t.Fatalf("Join without a key id: %v; want the leader's refusal that names --key-id", refusal)
+	}
+	_, err = scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, "SHA256:not-the-key-of-this-node", false)
+	refusal := ringRefusal(t, "JoinWithKey with a key id that is not the node's", err)
+	if !strings.Contains(refusal.Message, "key") {
+		t.Fatalf("JoinWithKey with a wrong key id: %v; want a refusal that names the key id", refusal)
 	}
 }
 
@@ -1205,7 +1595,7 @@ func stepLeave(t *testing.T, scene *ringScene) {
 	_, err := scene.member.Leave(scene.ctx, ringGhostNode)
 	refusal := ringRefusal(t, "Leave of a node that is no member", err)
 	if refusal.Code != ringwire.CodeInvalidArgument ||
-		!strings.Contains(refusal.Message, "leave is not available in this build") || !strings.Contains(refusal.Message, "Run 'nodes'") {
+		!strings.Contains(refusal.Message, "leave is not available") || !strings.Contains(refusal.Message, "Run 'nodes'") {
 		t.Fatalf("Leave on a one-node cluster = %v; want INVALID_ARGUMENT with the text that says leave is not built and names 'nodes'", refusal)
 	}
 }
@@ -1214,17 +1604,43 @@ func stepRemoveNode(t *testing.T, scene *ringScene) {
 	_, err := scene.member.RemoveNode(scene.ctx, ringGhostNode)
 	refusal := ringRefusal(t, "RemoveNode of a node that is no member", err)
 	if refusal.Code != ringwire.CodeInvalidArgument ||
-		!strings.Contains(refusal.Message, "remove-node is not available in this build") || !strings.Contains(refusal.Message, "Run 'nodes'") {
+		!strings.Contains(refusal.Message, "remove-node is not available") || !strings.Contains(refusal.Message, "Run 'nodes'") {
 		t.Fatalf("RemoveNode on a one-node cluster = %v; want INVALID_ARGUMENT with the text that says remove-node is not built and names 'nodes'", refusal)
+	}
+}
+
+// stepReplaceNodeWithKey sends the key id and accept_loss of a replacement of a node that is no member:
+// the leader refuses it as NOT_FOUND, naming the node.
+func stepReplaceNodeWithKey(t *testing.T, scene *ringScene) {
+	_, err := scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "SHA256:not-a-member-key", true)
+	refusal := ringRefusal(t, "ReplaceNodeWithKey of a node that is no member", err)
+	if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
+		t.Fatalf("ReplaceNodeWithKey of %s = %v; want NOT_FOUND that names the node", ringGhostNode, refusal)
+	}
+}
+
+// stepReplaceNodeWithKeyOnARelease: a v1.1.x server takes accept_loss and not key_id.
+func stepReplaceNodeWithKeyOnARelease(t *testing.T, scene *ringScene) {
+	_, err := scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "SHA256:any-key", false)
+	releaseRefuses(t, "key_id", err)
+	_, err = scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "", true)
+	refusal := ringRefusal(t, "ReplaceNodeWithKey accepting a loss, of a node that is no member", err)
+	if strings.Contains(refusal.Message, "accept_loss") {
+		t.Fatalf("a released server refused accept_loss as unknown: %v", refusal)
 	}
 }
 
 func stepReplaceNode(t *testing.T, scene *ringScene) {
 	_, err := scene.member.ReplaceNode(scene.ctx, ringGhostNode, "127.0.0.1:1")
 	refusal := ringRefusal(t, "ReplaceNode of a node that is no member", err)
-	if refusal.Code != ringwire.CodeInvalidArgument ||
-		!strings.Contains(refusal.Message, "replace-node is not available in this build") || !strings.Contains(refusal.Message, "Run 'nodes'") {
-		t.Fatalf("ReplaceNode on a one-node cluster = %v; want INVALID_ARGUMENT with the text that says replace-node is not built and names 'nodes'", refusal)
+	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
+		// v1.1.x checks the node before anything else: NOT_FOUND, naming it.
+		if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
+			t.Fatalf("ReplaceNode on a released one-node cluster = %v; want NOT_FOUND naming the node", refusal)
+		}
+	} else if refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "replace-node "+ringGhostNode+" needs --key-id") {
+		// The stack's next side asks for the key id before it looks at the node, and names the flag.
+		t.Fatalf("ReplaceNode on a one-node cluster = %v; want INVALID_ARGUMENT that says replace-node %s needs --key-id", refusal, ringGhostNode)
 	}
 	node, err := scene.member.DescribeNode(scene.ctx)
 	if err != nil || node.Members != 1 || node.Voters != 1 {

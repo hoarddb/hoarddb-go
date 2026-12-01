@@ -54,7 +54,7 @@ type batchedOp struct {
 func (c *Client) NewBatch() *Batch { return &Batch{client: c} }
 
 // In returns a handle on the same bucket whose write methods (Insert, Upsert, Update,
-// Delete, Push, Put, Inc, Pop, PopN, Take, Claim, Ack, Release, Extend) queue their operation on
+// Delete, Push, PushHeap, PushMany, PushHeapMany, Put, PutMany, Inc, Pop, PopN, Take, Claim, Ack, Release, Extend) queue their operation on
 // batch instead of sending it, and return a zero result: the real answer is in the
 // [BatchAnswer] that [Batch.Send] returns. Its read methods are refused, since a batch carries
 // writes only. Pass [WithRequestID] and [WithWriteDeadline] to Send, not to the methods.

@@ -2,11 +2,11 @@
 
 The Go module for hoardDB. Apache License 2.0.
 
-> **Status: pre-release (v0.1.0).** The API can still change between versions.
+> **Status: pre-release (v0.1.2).** The API can still change between versions.
 
     go get github.com/hoarddb/hoarddb-go
 
-Go 1.23 or later. The module requires the `hoarddb-bson` codec and `hoarddb-wire`; nothing
+Go 1.26 or later. The module requires the `hoarddb-bson` codec and `hoarddb-wire`; nothing
 else beyond the standard library.
 
 ## Two packages, and which one to use
@@ -156,6 +156,24 @@ is what builds.
 - `NewBatch` sends up to 255 writes in one request. It is not a transaction.
 - `WithRequestID` makes a retried write safe: the server answers a request ID it has already
   applied from its dedupe window instead of applying the write twice.
+
+### One Client is one connection
+
+A `ring.Client` holds one connection and is safe for use by many goroutines: requests are
+pipelined on it, so share one `Client` instead of dialling one per request or per worker.
+
+The server admits 64 connections per source address by default (`HOARDDB_TCP_MAX_CONNS_PER_IP`,
+config `tcp.max_conns_per_ip`), shared by every process on the machine. Past it `Dial` fails with
+an error that wraps `ring.ErrTooManyConnections` and names the fix: share one `Client`, or raise
+the cap.
+
+When the connection ends (the node restarted, the idle timeout, a network cut) the calls in
+flight fail, and the next call on the same `Client` dials again with the same `Options`: same
+address, pin and login. The driver never sends the failed call again, so a write whose outcome is
+unknown is retried by you with `WithRequestID`. After a failed redial the next waits 10 ms,
+doubling to 1 s with jitter; the first redial after a connection ends is immediate. A login the
+server rejects on a redial is final: every later call returns that error. `Close` stops a redial
+in flight, and a closed `Client` never dials.
 
 What it does not have yet: a connection URI, a connection pool, tokens, user
 administration (use the `hoarddb` command line), a push to a `heapStore` field, and
@@ -409,7 +427,7 @@ with `GetAs[User]` and answers 404 on `ErrNotFound`; `POST /users/:id/purchases`
 pushes onto that user's own `Purchases` queue. Every driver call is given
 `c.Request.Context()`, so a client that goes away cancels its query. It is its own
 module (`examples/gin/go.mod`), so the driver itself does not depend on Gin. The
-example has its own Go floor, Go 1.26 or later, higher than the driver's 1.23.
+example has its own Go floor, Go 1.26 or later, the same as the driver's.
 
     cd examples/gin
     go run .
@@ -605,7 +623,7 @@ to, and list this package's databases only, never the ring's.
 
 | Client | Server | Wire | What was run |
 |---|---|---|---|
-| package `ring`, v0.1.0 | hoardDB v1.1.0 | protocol 1 (ALPN `hoarddb/1`), the ring opcodes | the first quick start of this file, against a v1.1.0 server |
+| package `ring`, v0.1.2 | hoardDB v1.1.1 and a v1.2 server (the CHANGELOG says which call needs which) | protocol 1 (ALPN `hoarddb/1`), the ring opcodes | the live table of every method (`TestRingEveryMethodAgainstAServer`) against a server built from the v1.1.1 tag, with `HOARDDB_SERVER_RELEASE=1`, and against one built from the stack that becomes v1.2 |
 | root package `hoarddb`, v0.1.0 | hoardDB v1.1.0, the earlier engine's store only | protocol 1, the earlier engine's opcodes | the second quick start of this file and the thirteen programs under `examples/` other than `gin`, against a v1.1.0 server. The integration and conformance suites were last run against the server commit named in `testing/server.json`, which is older than v1.1.0, and have not been re-run against v1.1.0 |
 
 The root package uses these server capabilities: `auth_token` (tokens instead of passwords

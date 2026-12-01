@@ -108,6 +108,26 @@ func (s *Store) Push(ctx context.Context, element any, options ...CallOption) (W
 	return s.bucket.Push(ctx, s.id, s.field, element, options...)
 }
 
+// PushHeap adds element to a heapStore under entryID and priority. See [Bucket.PushHeap].
+func (s *Store) PushHeap(ctx context.Context, entryID string, priority int64, element any, options ...CallOption) (WriteResult, error) {
+	return s.bucket.PushHeap(ctx, s.id, s.field, entryID, priority, element, options...)
+}
+
+// PushMany appends elements, in order, to a fifoStore or lifoStore, all or none. See [Bucket.PushMany].
+func (s *Store) PushMany(ctx context.Context, elements []any, options ...CallOption) (WriteResult, error) {
+	return s.bucket.PushMany(ctx, s.id, s.field, elements, options...)
+}
+
+// PushHeapMany adds entries to a heapStore, all or none. See [Bucket.PushHeapMany].
+func (s *Store) PushHeapMany(ctx context.Context, entries []HeapEntry, options ...CallOption) (WriteResult, error) {
+	return s.bucket.PushHeapMany(ctx, s.id, s.field, entries, options...)
+}
+
+// PutMany stores each element under its key in a hashStore or btreeStore, all or none. See [Bucket.PutMany].
+func (s *Store) PutMany(ctx context.Context, elements []KeyedEntry, options ...CallOption) (WriteResult, error) {
+	return s.bucket.PutMany(ctx, s.id, s.field, elements, options...)
+}
+
 // Put stores element under key in a hashStore or btreeStore, replacing an element that has the
 // key. See [Bucket.Put].
 func (s *Store) Put(ctx context.Context, key string, element any, options ...CallOption) (WriteResult, error) {
