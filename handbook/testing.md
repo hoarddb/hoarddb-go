@@ -18,18 +18,15 @@ pass against a real server, and each test was seen to fail before the code that 
 | `testdata/driver-vectors/ring-inputs.json` | **generated**, from the ring request rows of `v1.json` | one input per ring request row, in the form the codec's `ringvec` command reads; each input encodes to exactly that row's `payload_hex` |
 | `testdata/driver-vectors/consume-constants.json` | hand-maintained | the claim and lease limits and the backoff numbers of the earlier engine's consume loop |
 
-**The `ring` group of `driver-vectors/v1.json` is the driver contract** (`wire.md` section 11), with the
-`auth`, `trust`, `frame` and `session` groups and the `decode` rows that are not specific to the earlier
-engine (the error with no code, a code the driver does not know, the `AUTH_FAIL` reasons, the
-connection-level refusals and the oversize answer). The file also still holds rows captured from the
-server's earlier single-store engine, and they are not part of the driver contract: the groups `write`,
-`ddl`, `read`, `query`, `store-fields` and `batch-request`; the rows of `errors`, `limits`, `wire-names`
-and `users` that send `PUT`, `GET`, `SCAN`, `FIFO_*`, `QUEUE_*`, `BLOB_WRITE`, `BATCH`, `CREATE_BUCKET` and
-the other opcodes of that engine; the one `bson` row, which is a captured `GET` answer; and the `decode`
-rows for its own codes and messages (`RESULT_TOO_LARGE` carrying `max_result_bytes` and `retained_bytes`,
-`BATCH_TOO_LARGE`, `TIMEOUT`, `delete answered skipped`). A ring driver does not send those opcodes and
-does not replay those rows. A ring node still answers them from the earlier engine, so a runner that does
-replay them gets answers from that engine and not from the ring.
+**The `driver-vectors/v1.json` file is the driver contract** (`wire.md` section 11): the `ring` group, the
+`auth`, `trust`, `frame` and `session` groups, and the `decode` rows. The rows captured from the server's
+earlier single-store engine (the groups `write`, `ddl`, `read`, `query`, `store-fields`, `batch-request`,
+`errors`, `limits`, `wire-names`, `users` and `bson`, 254 rows in all) were retired on 2026-11-28: a ring node
+answers every one of those opcodes with an error, so they can no longer be captured, and no ring driver
+replayed them. A few `decode` rows still carry that engine's codes and messages (`RESULT_TOO_LARGE` with
+`max_result_bytes` and no `retained_bytes`, `BATCH_TOO_LARGE`, `TIMEOUT`, `delete answered skipped`); they are
+built from the server's response types, decide nothing for a ring driver, and are kept unchanged because
+they are published.
 
 All of them are Apache-2.0 and are synced into every driver repository read-only. A driver never edits them
 (handbook `README.md`, "Changing this handbook").

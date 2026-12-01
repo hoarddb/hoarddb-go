@@ -53,6 +53,7 @@ type Options struct {
     DialTimeout    time.Duration // connect and AUTH; 0 means 10 seconds
     RequestTimeout time.Duration // when the call's context has no deadline; 0 means 30 seconds
     NoResend       bool          // never resend after a stale-header refusal; for benchmarks
+    OnRetry        func(RetryNotice) // called while a call waits out NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE
 }
 ```
 
@@ -107,7 +108,7 @@ _, err = client.CreateBucket(ctx, "app", "User", []ring.FieldDecl{
 ```
 
 - A type word is exact (`operations.md` section 2); a synonym is refused.
-- `CreateDatabase` of an existing name is `CONFLICT`; `CreateBucket` of an identical declaration answers
+- `CreateDatabase` of an existing name is `CONFLICT`. A `CreateDatabase` refused `NO_QUORUM` may still have committed, so when the repeat answers `CONFLICT` after a wait the database may be your own create: run `describe database` to check. `CreateBucket` of an identical declaration answers
   the existing bucket, and the same name with other fields is `BUCKET_EXISTS`.
 - `DropBucket` asks for no confirmation. There is no `DropDatabase`: the server has no `drop_database` yet.
   `AlterDatabase(ctx, database, rf)` raises a database's replication factor and returns the factor in force before
@@ -135,7 +136,7 @@ func (b *Bucket) Get(ctx context.Context, id string) (bson.Raw, error)          
 func (b *Bucket) GetFields(ctx context.Context, id string, fields []string) (bson.Raw, error)
 func (b *Bucket) GetExpanded(ctx context.Context, id string, fields []string, expand []ExpandRequest, local bool) (document, expanded bson.Raw, err error)
 func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryPage, error)      // reads every document: O(documents)
-func (b *Bucket) Count(ctx context.Context, filter any) (int64, error)
+func (b *Bucket) Count(ctx context.Context, filter any) (int64, error)                           // the whole bucket through any member; refuses naming a silent owner
 ```
 
 `Insert` refuses an `_id_` the bucket holds (`DOCUMENT_EXISTS`). `Upsert` replaces the scalar fields and
@@ -286,6 +287,11 @@ id := client.NextRequestID()
 res, err := users.Push(ctx, "ada", "Purchases", item, ring.WithRequestID(id))
 // on a timeout: the same call again with the same id. res.Deduped is true when the first attempt landed.
 ```
+
+`RetryNotice{Code ringwire.Code; Attempt int; Elapsed, Limit time.Duration}` is what `Options.OnRetry` is told:
+the refusal being waited out, how many sends it refused, the time since the first send and the time the call
+will keep trying in all. It is called once after the first refusal and then at most every five seconds, in the
+calling goroutine.
 
 A write sent again under a new request ID is a new write. The server remembers an ID only inside its
 dedupe window (`operations.md` section 7).

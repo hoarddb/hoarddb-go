@@ -23,8 +23,6 @@ import (
 
 	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
-
-	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 )
 
 // Bucket is a handle on one bucket. It holds no connection and does no I/O until a method
@@ -167,7 +165,11 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 		if err != nil {
 			return ringwire.RingReply{}, fmt.Errorf("ring: encoding the request for %s: %w", b.where(), err)
 		}
-		payload, err := b.client.call(ctx, hoarddbwire.OpRingKeyed, id, body)
+		payload, err := b.client.callKeyed(ctx, b, request, id, body)
+		if isUnknownOutcome(err) {
+			// The write may have applied: the refusal inside is not a reason to send it again.
+			return ringwire.RingReply{}, err
+		}
 		var refusal *Error
 		if errors.As(err, &refusal) && b.client.opts.NoResend && staleHeader(refusal) {
 			// One frame per call: the refusal goes back as it came. Forgetting the header

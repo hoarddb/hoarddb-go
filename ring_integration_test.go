@@ -170,6 +170,7 @@ func ringSteps() []ringStep {
 		{"Batch.Send", stepBatchSend},
 		{"Client.Topology", stepTopology},
 		{"Topology.Owner", stepOwner},
+		{"Topology.Copies", stepCopies},
 		{"Client.SeedingStatus", stepSeedingStatus},
 		{"Client.SeedingRetry", stepSeedingRetry},
 		{"Client.SeedingForget", stepSeedingForget},
@@ -1466,6 +1467,30 @@ func stepOwner(t *testing.T, scene *ringScene) {
 	}
 	if owner, ok := scene.topology.Owner("app", 8192); ok {
 		t.Fatalf("Owner of slot 8192, one past the last: %+v", owner)
+	}
+}
+
+func stepCopies(t *testing.T, scene *ringScene) {
+	var app ring.TopologyDatabase
+	for _, database := range scene.topology.Databases {
+		if database.Name == "app" {
+			app = database
+		}
+	}
+	copies := scene.topology.Copies("app", 0)
+	if len(copies) == 0 || len(copies) > int(app.RF) {
+		t.Fatalf("Copies of app slot 0: %+v; want 1 to %d names, the database's replication factor", copies, app.RF)
+	}
+	first, found := ring.Member{}, false
+	for _, copy := range copies {
+		if copy.State != "down" {
+			first, found = copy, true
+			break
+		}
+	}
+	if owner, ok := scene.topology.Owner("app", 0); ok != found || owner.ID != first.ID {
+		t.Fatalf("Copies of app slot 0: %+v; its first member not down is %+v/%v and Owner gives %+v/%v; want them equal",
+			copies, first, found, owner, ok)
 	}
 }
 

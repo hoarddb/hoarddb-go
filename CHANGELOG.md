@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased
+
+Package `ring` stops being one connection to one node: a `Client` keeps a small pool of connections per member
+and sends a keyed request to the node that owns the document.
+
+### Changed
+
+- **A `ring.Client` keeps up to 8 connections per member instead of one.** It still opens one at `Dial`; it opens
+  another only while every open one has a request waiting. A program that relied on all its requests travelling
+  on one connection, in the order they were sent, sets `Options.PoolSize: 1`.
+- **A server admits 64 connections per source address by default, so eight Clients at the default on one host can
+  fill it.** Lower `Options.PoolSize`, share one `Client`, or raise `HOARDDB_TCP_MAX_CONNS_PER_IP`.
+- At that limit a `Client` keeps serving on the connections it has: the connection it could not add is not asked
+  for again for 30 seconds, and one warning per `Client` names the limit and the fix. A call fails with
+  `ErrTooManyConnections` only when the `Client` has no connection to that node, and then at once instead of
+  waiting out its deadline.
+- A connection that ended before the server answered any request on it is redialled after a wait (10 ms doubling
+  to 1 s). An accepted login no longer resets that wait; only an answered request does. Before, a node that
+  accepted logins and dropped the connection was dialled in a loop without a pause.
+- A caller's deadline no longer ends a connection. The socket write is given the later of the caller's deadline
+  and one second, so one caller giving up does not fail every other request on that connection. A call can return
+  up to one second after its deadline when the server has stopped reading.
+- A dial made by a call, not by `Dial`, gives up after 5 seconds (or `Options.DialTimeout` when that is shorter).
+- **A `GetMany` of 2 keys or more is split by owner**: one frame per owning node, in parallel, on a connection to
+  that node, answers in request order. Keys sent with `Key.Local` are grouped by copy holder. A smaller call is
+  one frame to the dialled node, as before.
+- **A lone keyed call goes to the node that owns the document** instead of the dialled node. Admin calls,
+  describes, `List`, `Count` and batches still go to the dialled node.
+- A node the `Client` cannot reach is routed around: the next node of the copy set, then the dialled node. Before,
+  only the dialled node was ever used.
+- The first routed call fetches the topology and starts one background goroutine per `Client`: a topology request
+  every 2 minutes (at once after `NOT_OWNER` or `STALE_EPOCH`) and a dial every 5 seconds per unreachable node.
+- **To be routed to, each member's fingerprint must be in `Options.Fingerprints`** (or the known-servers file). A
+  `Client` that pins only the dialled node keeps working through that node and logs one warning.
+- **`NO_QUORUM`, `LEASE_LAPSED` and `DECL_UNAVAILABLE` are sent again by the driver** on lone keyed calls, under the
+  same request ID: a read and a write that repeats to the same effect until the deadline, a push, pop, take, claim
+  or increment once. They used to be returned at once. `Options.NoResend` keeps the old behaviour.
+- **Admin reads, `CreateDatabase`, `CreateBucket`, `List` and `Count` also wait out `NO_QUORUM`, `LEASE_LAPSED` and
+  `DECL_UNAVAILABLE`**, under the same request ID until the deadline. Every other admin call is still sent once.
+  `Options.NoResend` keeps the old behaviour. A `CreateDatabase` refused `NO_QUORUM` may still have committed, so when the repeat answers `CONFLICT` after a wait the database may be your own create: run `describe database` to check.
+- **New: `Options.OnRetry` and `RetryNotice`.** `OnRetry` is called once after the first refusal of a call that is
+  being sent again, then at most every five seconds, so a program can say what it is waiting for.
+- `Options.RequestTimeout` now bounds the whole of a lone keyed call, an admin read or create, a `List` and a
+  `Count` whose context has no deadline, the driver's
+  waits and resends included, instead of each send.
+- A lone read, and a get-many frame, whose connection ended is sent once more to another node. A lone keyed write whose
+  connection ended after it was sent is sent once more at once, to the same node, under the same request ID,
+  while the call's deadline has not passed: the owner remembers the last 8,192 request IDs per slot and database,
+  so it is applied at most once. When that resend is lost too, the error names the request ID and
+  `WithRequestID`. A batch whose connection ended is never sent again. `Options.NoResend` turns the resend off.
+
+### Added
+
+- `ring.Options.PoolSize`: the most connections the `Client` keeps to one member; 0 means 8.
+
 ## v0.1.2
 
 Package `ring` gains what the `hoarddb` command line tool needs to drop its private ring client: users and

@@ -157,27 +157,100 @@ is what builds.
 - `WithRequestID` makes a retried write safe: the server answers a request ID it has already
   applied from its dedupe window instead of applying the write twice.
 
-### One Client is one connection
+### One Client, a small pool of connections
 
-A `ring.Client` holds one connection and is safe for use by many goroutines: requests are
-pipelined on it, so share one `Client` instead of dialling one per request or per worker.
+A `ring.Client` is safe for use by many goroutines, so share one `Client` instead of dialling one
+per request or per worker. It keeps up to `Options.PoolSize` connections to each member of the
+cluster it talks to, 8 by default, and opens them as they are needed: one at `Dial`, another only
+while every open one has a request waiting. An idle `Client` holds one connection. Requests are
+pipelined on a connection and matched to their replies by request ID. Set `PoolSize: 1` when you
+need every request of the `Client` on one connection per member, in the order it was sent.
 
 The server admits 64 connections per source address by default (`HOARDDB_TCP_MAX_CONNS_PER_IP`,
-config `tcp.max_conns_per_ip`), shared by every process on the machine. Past it `Dial` fails with
-an error that wraps `ring.ErrTooManyConnections` and names the fix: share one `Client`, or raise
-the cap.
+config `tcp.max_conns_per_ip`), shared by every process on the machine, so eight Clients at the
+default on one host can fill it. At that limit a `Client` keeps working on the connections it
+has: a connection it could not add is not asked for again for 30 seconds, and it logs one warning
+that names the limit and the fix. Only when it has no connection to a node at all (at `Dial`, or
+after its last one ended) does a call fail, at once, with an error that wraps
+`ring.ErrTooManyConnections` and names the fix: lower `Options.PoolSize`, share one `Client`, or
+raise the limit on the server.
 
-When the connection ends (the node restarted, the idle timeout, a network cut) the calls in
-flight fail, and the next call on the same `Client` dials again with the same `Options`: same
-address, pin and login. The driver never sends the failed call again, so a write whose outcome is
-unknown is retried by you with `WithRequestID`. After a failed redial the next waits 10 ms,
-doubling to 1 s with jitter; the first redial after a connection ends is immediate. A login the
-server rejects on a redial is final: every later call returns that error. `Close` stops a redial
-in flight, and a closed `Client` never dials.
+When a connection ends (the node restarted, the idle timeout, a network cut) the calls in flight
+on it fail, and the next call that needs it dials again with the same `Options`: same pin and
+login. A connection the server had answered on is redialled at once. One that ended before any
+answer waits first, 10 ms doubling to 1 s with jitter, so a node that accepts logins and then
+drops them is not dialled in a loop. A login the server rejects on a redial is final: every later
+call returns that error. `Close` stops a redial in flight, and a closed `Client` never dials.
 
-What it does not have yet: a connection URI, a connection pool, tokens, user
-administration (use the `hoarddb` command line), a push to a `heapStore` field, and
-routing by the ring (it talks to the node it dialled, which forwards). The package
+Your deadline never ends a connection. A request that could not be written before its deadline
+fails alone; the other requests on that connection go on. The one exception is a server that
+takes no bytes for a full second: the connection is then ended, because a TLS connection cannot
+continue after a write that timed out. So a call can return up to one second after its deadline
+when the server has stopped reading.
+
+### A get-many goes to the nodes that hold the documents
+
+A `GetMany` of 2 keys or more is split by owner. The `Client` learns the cluster's layout from
+the node it was dialled at, sends each owner one frame with that owner's keys, in parallel, and
+gives you the answers in the order you asked. Every key is then read on the node that
+holds the documents instead of being forwarded there one by one. A smaller call is one frame to the dialled
+node, as before.
+
+- **`Key.Local`** lets any copy answer, at the staleness a lone local read has. Keys sent with it
+  are grouped by copy holder, so fewer frames cover them (on five nodes at RF 3, three).
+- **A node that cannot be reached is routed around.** Its keys go to the next node of their copy
+  set, and to the dialled node when there is none. The server stays the authority: a node that
+  is not the owner forwards the request or refuses it, and never answers wrongly. A frame whose
+  connection ended is sent once more, to another node.
+- **Each node has its own certificate.** To be routed to, a member's fingerprint must be in
+  `Options.Fingerprints` (or its key in the known-servers file). With only the dialled node's
+  `Fingerprint` everything still works, through that node, and the `Client` logs once that a
+  member is not pinned.
+- **One background goroutine per `Client`** starts at the first routed call. Every 2 minutes it
+  asks whether the layout changed (and at once after a `NOT_OWNER` or `STALE_EPOCH` refusal), and
+  every 5 seconds it dials the nodes it could not reach. `Close` stops it.
+
+### A read or a write goes to the node that owns the document
+
+A lone keyed call (`Get`, `Insert`, `Update`, `Push`, and every other method of a `Bucket` that
+names one document) is sent to the node that owns the document. When that node cannot be
+reached, it goes to the next node of the copy set, then to the dialled node.
+
+What the driver sends a second time by itself, always under the call's one request ID:
+
+| The first send ended as | A read | A write |
+| --- | --- | --- |
+| It was never sent (the node could not be dialled) | sent to the next node | sent to the next node: nothing can have been applied |
+| The connection ended after it was sent | sent once more, to another node | sent once more at once, to the same node, while your deadline has not passed (the owner remembers the last 8,192 request IDs per slot and database, so it is applied at most once). When that is lost too the outcome is unknown: the error names the request ID, and you retry with `WithRequestID` |
+| No answer before your deadline | returned | returned; retry with `WithRequestID` |
+| `NO_QUORUM`, `LEASE_LAPSED` or `DECL_UNAVAILABLE` | sent again until your deadline | sent again until your deadline; a push, pop, take, claim or increment, once |
+| Any other refusal | returned | returned |
+
+`NO_QUORUM`, `LEASE_LAPSED` and `DECL_UNAVAILABLE` are brief (an election, a lease round that ran
+late, a declaration read that was slow) and are decided before anything is written, so the driver
+waits a moment (below 100 ms at first, doubling to 5 s) and sends again. When your deadline ends
+the waiting you get the server's last refusal, which names the fix, not a bare timeout. A call
+with no deadline gets `Options.RequestTimeout` (30 seconds) for the whole call, waits included.
+`OWNER_DOWN` is never retried for you: its message says whether to wait or to replace the node.
+`Options.NoResend` turns all of this off: every request frame goes out at most once.
+
+Admin calls, describes, `List`, `Count` and batches (`NewBatch`) still go to the dialled node. Of
+those, the catalog reads (`ShowDatabases`, `DescribeDatabase`, `ShowBuckets`, `DescribeBucket`,
+`DescribeNode`, `SeedingStatus`, `ShowUsers`, `DescribeUser`), `CreateDatabase`, `CreateBucket`, `List` and
+`Count` wait out the same three refusals the same way, until your deadline. Every call that changes the
+cluster, an account or a declaration (`AlterBucket`, `DropBucket`, `AlterDatabase`, `Join`, `Promote`,
+`Leave`, `RemoveNode`, `ReplaceNode`, `SeedingRetry`, `SeedingForget` and the user commands) is sent once,
+and a batch is too: the refusal comes back at once. A `CreateDatabase` refused `NO_QUORUM` may still have committed, so when the repeat answers `CONFLICT` after a wait the database may be your own create: run `describe database` to check.
+
+A wait of seconds looks like a hang from outside. `Options.OnRetry`, when set, is called as
+`func(ring.RetryNotice)` once after the first refusal and then at most every five seconds, with the code
+being waited out, the number of refused sends, the time spent and the limit, so a program can print that it
+is waiting and why. It is not called when nothing is sent again. It may run from many goroutines at once, so
+it must be safe for concurrent use and return quickly.
+
+What it does not have yet: a connection URI, tokens, user
+administration (use the `hoarddb` command line), a push to a `heapStore` field, and routing of
+batches and lists by the ring (they go to the node it dialled, which forwards). The package
 documentation (`go doc github.com/hoarddb/hoarddb-go/ring`) and `handbook/api-go.md` have
 the whole API; `handbook/` describes the protocol.
 

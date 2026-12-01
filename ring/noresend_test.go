@@ -22,6 +22,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,7 @@ func dialNoResend(t *testing.T, server *fakeServer) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 	return client
 }
 
@@ -403,5 +404,50 @@ func TestNoResendSendsOneKeyedFrameAfterRelearningAnUndeclaredField(t *testing.T
 	}
 	if got := describes.Load(); got != 2 {
 		t.Fatalf("%d describe(s) went out, want 2: the one that cached the old header and the relearn", got)
+	}
+}
+
+// TestNoResendDoesNotSendAGetManyFrameAgain: with NoResend a frame goes out at most once, so a
+// get-many frame whose connection ended fails the call instead of being sent to another member.
+func TestNoResendDoesNotSendAGetManyFrameAgain(t *testing.T) {
+	scene := newRouteSceneWith(t, func(_ *routeScene, opts *Options) { opts.NoResend = true })
+	dropped := scene.members["node-c"].dropConnectionOnGetMany(100)
+	ofA, ofC := scene.keysOwnedBy("app", "node-a", 10), scene.keysOwnedBy("app", "node-c", 10)
+	if _, err := scene.bucket("app").GetMany(testContext(t), interleave(ofA, ofC), nil); err == nil {
+		t.Fatal("with NoResend, a get-many one of whose frames lost its connection reported success")
+	}
+	if got := dropped.Load(); got != 1 {
+		t.Fatalf("node-c saw the frame %d times, want 1", got)
+	}
+	for _, id := range scene.idsAt("node-a") {
+		if slices.Contains(ofC, id) {
+			t.Fatalf("with NoResend, %q of the frame that lost its connection was sent again, to node-a", id)
+		}
+	}
+}
+
+// TestNoResendSendsALoneReadOnce: with NoResend a lone read whose connection ended is not sent to
+// another node: a request frame goes out at most once.
+func TestNoResendSendsALoneReadOnce(t *testing.T) {
+	scene := newRouteSceneWith(t, func(_ *routeScene, opts *Options) { opts.NoResend = true })
+	closeOnKeyed(scene.members["node-c"])
+	id := scene.keysOwnedBy("app", "node-c", 1)[0]
+	if _, err := scene.bucket("app").Get(testContext(t), id); err == nil {
+		t.Fatal("with NoResend, a read whose connection ended reported success")
+	}
+	if got := scene.loneTotal(); got != 1 {
+		t.Fatalf("with NoResend the members received the read %d times between them, want 1", got)
+	}
+}
+
+// TestNoResendNeverSendsARefusedCallAgain: with NoResend the driver does not send a call again
+// after NO_QUORUM either: a request frame goes out at most once.
+func TestNoResendNeverSendsARefusedCallAgain(t *testing.T) {
+	scene := newRouteSceneWith(t, func(_ *routeScene, opts *Options) { opts.NoResend = true })
+	scene.refuseKeyed("node-c", ringwire.CodeNoQuorum, 1)
+	_, err := scene.bucket("app").Get(testContext(t), scene.keysOwnedBy("app", "node-c", 1)[0])
+	wantRefusal(t, err, ringwire.CodeNoQuorum)
+	if got := scene.loneTotal(); got != 1 {
+		t.Fatalf("with NoResend the members received the read %d times between them, want 1", got)
 	}
 }

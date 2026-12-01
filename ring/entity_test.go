@@ -113,7 +113,7 @@ func entityClient(t *testing.T) (*Client, *frameLog) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 	return client, log
 }
 

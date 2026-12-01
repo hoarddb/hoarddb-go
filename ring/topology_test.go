@@ -70,7 +70,7 @@ func TestTopologyDecodesTheMembersAndRoutesAsTheServerDoes(t *testing.T) {
 	fixture, unchanged := topologyFixtureBytes(t, "topology-three-members.bin"), topologyFixtureBytes(t, "topology-unchanged.bin")
 	owners := topologyFixtureBytes(t, "topology-three-members-owners.bin")
 	var asked []hoarddbwire.RingTopologyRequest
-	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+	server := startTopologyFake(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
 		request, ok := topologyRequestOf(t, frame.Payload)
 		if !ok {
 			return
@@ -127,7 +127,7 @@ func TestTopologyDecodesTheMembersAndRoutesAsTheServerDoes(t *testing.T) {
 
 // TestTopologyRefusalsAreTypedErrors: [GUARD an OpError becomes the typed *Error the other calls return].
 func TestTopologyRefusalsAreTypedErrors(t *testing.T) {
-	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+	server := startTopologyFake(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
 		conn.refuse(frame, ringwire.CodePermissionDenied, "this session cannot read the topology")
 	})
 	client, err := Dial(testContext(t), server.options())
@@ -139,5 +139,64 @@ func TestTopologyRefusalsAreTypedErrors(t *testing.T) {
 	var refusal *Error
 	if !errors.As(err, &refusal) || refusal.Code != ringwire.CodePermissionDenied {
 		t.Fatalf("a refused topology call returned %v, want a PERMISSION_DENIED *Error", err)
+	}
+}
+
+// TestCopiesAreTheFirstRFNamesDownIncluded: [GUARD Topology.Copies is the copy set the split by copy holder,
+// the fallback and the measurement tool route over: the first RF names of the slot's ranking, best first,
+// down members included so the caller reads Member.State].
+func TestCopiesAreTheFirstRFNamesDownIncluded(t *testing.T) {
+	fixture := topologyFixtureBytes(t, "topology-three-members.bin")
+	server := startTopologyFake(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+		conn.reply(frame, fixture)
+	})
+	client, err := Dial(testContext(t), server.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	topology, err := client.Topology(testContext(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sawDown := false
+	for slot := range uint16(8192) {
+		for _, want := range []struct {
+			database string
+			copies   int
+		}{{"app", 2}, {"logs", 1}} {
+			copies := topology.Copies(want.database, slot)
+			if len(copies) != want.copies {
+				t.Fatalf("%s slot %d: %d copies %+v, want the first %d names of the ranking",
+					want.database, slot, len(copies), copies, want.copies)
+			}
+			for _, copy := range copies {
+				if copy.ID == "node-b" {
+					sawDown = true
+				}
+			}
+			first, found := Member{}, false
+			for _, copy := range copies {
+				if copy.State != "down" {
+					first, found = copy, true
+					break
+				}
+			}
+			owner, ok := topology.Owner(want.database, slot)
+			if ok != found || owner.ID != first.ID {
+				t.Fatalf("%s slot %d: owner %+v/%v and the first copy set member not down %+v/%v; Owner must be the first such copy, and only then",
+					want.database, slot, owner, ok, first, found)
+			}
+		}
+	}
+	if !sawDown {
+		t.Error("no slot's copies include node-b, which is down: the copies must include a down member")
+	}
+	if copies := topology.Copies("missing", 0); copies != nil {
+		t.Errorf("a database the topology does not list has copies %+v, want nil", copies)
+	}
+	if copies := topology.Copies("app", 8192); copies != nil {
+		t.Errorf("slot 8192, one past the last, has copies %+v, want nil", copies)
 	}
 }

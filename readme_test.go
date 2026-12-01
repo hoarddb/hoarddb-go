@@ -175,6 +175,12 @@ func TestReadmeStatesWhatADeveloperMustKnow(t *testing.T) {
 		"AcceptFirstSight",                     // the trust order, local development
 		"WithWriteConcern",                     // write concern
 		"go get github.com/hoarddb/hoarddb-go", // the install line
+		"Options.PoolSize",                     // the connections a ring Client keeps per member
+		"eight Clients",                        // what the default pool means at the server's cap
+		"holds the documents",                  // a get-many is split by owner
+		"owns the document",                    // a lone read or write goes to its owner
+		"LEASE_LAPSED",                         // the refusals the ring driver sends again by itself
+		"Options.Fingerprints",                 // what routing to the other members needs
 	} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README.md should contain %q", want)

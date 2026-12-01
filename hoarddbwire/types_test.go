@@ -163,8 +163,10 @@ func TestDecodersTolerateUnknownFieldsAndWidths(t *testing.T) {
 			decoded++
 		}
 	}
-	if decoded < 4*100 {
-		t.Fatalf("only %d decodings ran; the vectors hold more than 100 answers", decoded)
+	// The single-engine answers were retired from the corpus on 2026-11-28; seven answers
+	// this test can vary are left, each in four variants.
+	if decoded < 4*7 {
+		t.Fatalf("only %d decodings ran; the vectors hold 7 answers this test varies", decoded)
 	}
 }
 

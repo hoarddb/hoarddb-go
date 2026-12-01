@@ -23,14 +23,14 @@ import (
 func c16Topology(t *testing.T) *Topology {
 	t.Helper()
 	fixture := topologyFixtureBytes(t, "topology-client-addr-witness.bin")
-	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+	server := startTopologyFake(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
 		conn.reply(frame, fixture)
 	})
 	client, err := Dial(testContext(t), server.options())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 	topology, err := client.Topology(testContext(t), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestC5AWitnessIsListedAndNeverAnOwner(t *testing.T) {
 // voter on neither list, and a matching view held keeps it].
 func TestC5TheTopologyCarriesTheVoterCount(t *testing.T) {
 	fixture, unchanged := topologyFixtureBytes(t, "topology-voters.bin"), topologyFixtureBytes(t, "topology-unchanged.bin")
-	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+	server := startTopologyFake(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
 		request, ok := topologyRequestOf(t, frame.Payload)
 		if !ok {
 			return
@@ -133,7 +133,7 @@ func TestC5TheTopologyCarriesTheVoterCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close() })
+	closeAtCleanup(t, client)
 	topology, err := client.Topology(testContext(t), nil)
 	if err != nil || topology.Voters != 3 {
 		t.Fatalf("voters %d, %v", topology.Voters, err)

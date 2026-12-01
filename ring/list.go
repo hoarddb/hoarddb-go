@@ -45,7 +45,7 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 	if err != nil {
 		return EntryPage{}, fmt.Errorf("ring: encoding the list of %s: %w", b.where(), err)
 	}
-	payload, err := b.client.call(ctx, hoarddbwire.OpRingList, b.client.NextRequestID(), body)
+	payload, err := b.client.callRepeating(ctx, hoarddbwire.OpRingList, b.client.NextRequestID(), body)
 	if err != nil {
 		return EntryPage{}, err
 	}
@@ -77,7 +77,7 @@ func (b *Bucket) Count(ctx context.Context, filter any) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("ring: encoding the count of %s: %w", b.where(), err)
 	}
-	payload, err := b.client.call(ctx, hoarddbwire.OpRingCount, b.client.NextRequestID(), body)
+	payload, err := b.client.callRepeating(ctx, hoarddbwire.OpRingCount, b.client.NextRequestID(), body)
 	if err != nil {
 		return 0, err
 	}

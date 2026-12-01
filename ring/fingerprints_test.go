@@ -170,7 +170,7 @@ func TestInsecureWarnsOncePerClientAcrossRedials(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = client.Close() })
+		closeAtCleanup(t, client)
 		return client
 	}
 	first := dial()

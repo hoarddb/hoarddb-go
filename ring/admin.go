@@ -37,7 +37,12 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 	if err != nil {
 		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding %s: %w", request.Cmd, err)
 	}
-	payload, err := c.call(ctx, hoarddbwire.OpRingAdmin, id, body)
+	var payload []byte
+	if adminRepeats(request.Cmd) {
+		payload, err = c.callRepeating(ctx, hoarddbwire.OpRingAdmin, id, body)
+	} else {
+		payload, err = c.call(ctx, hoarddbwire.OpRingAdmin, id, body)
+	}
 	if request.User != nil && request.User.Credential != nil {
 		// The write is synchronous, so the encoded request is no longer needed once call returns, and it
 		// holds the derived key and the salt.

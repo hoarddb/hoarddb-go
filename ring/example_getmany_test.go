@@ -49,6 +49,8 @@ func ExampleBucket_GetMany() {
 		ids[i] = entry.Lookup("post").StringValue()
 	}
 
+	// From 16 ids up the Client sends each owning node its own ids, in parallel; the answers
+	// come back in the order of ids either way.
 	answers, err := client.Bucket("scenarios_social", "Post").GetMany(ctx, ids, nil)
 	if err != nil {
 		log.Fatal(err) // the whole call failed: the connection, or a refusal that names no key

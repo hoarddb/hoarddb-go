@@ -22,7 +22,7 @@ import (
 // TestRingErrorRowsDecodeAsTheVectorsSay holds the ring's ERROR answers to their
 // vectors. The three ring rows pass as whole exchanges, read with hoarddb-wire,
 // and the legacy client's error decoder reads the same payloads to the same
-// code; the two insert refusals are legacy exchanges.
+// code.
 func TestRingErrorRowsDecodeAsTheVectorsSay(t *testing.T) {
 	file := loadVectors(t)
 	for _, name := range []string{
@@ -39,14 +39,6 @@ func TestRingErrorRowsDecodeAsTheVectorsSay(t *testing.T) {
 			t.Fatalf("%s: payload_hex: %v", name, err)
 		}
 		if err := checkErrorAnswer(vector, payload); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	for _, name := range []string{
-		"insert of an existing id is refused",
-		"btree insert of an existing key is refused",
-	} {
-		if err := checkExchange(vectorNamed(t, file, name)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hoarddb/hoarddb-bson/bson"
+	ringwire "github.com/hoarddb/hoarddb-wire"
 )
 
 // Options says where to connect, who to be and whom to trust.
@@ -41,8 +42,31 @@ type Options struct {
 	Insecure bool
 	// DialTimeout bounds the TCP and TLS connect and the AUTH round trip; 0 means 10 seconds.
 	DialTimeout time.Duration
-	// RequestTimeout bounds a request whose context has no deadline; 0 means 30 seconds.
+	// RequestTimeout bounds a request whose context has no deadline; 0 means 30 seconds. For a
+	// lone keyed call, an admin read or create, a List and a Count it bounds the whole call: the
+	// waits and the resends after NO_QUORUM, LEASE_LAPSED and DECL_UNAVAILABLE included.
 	RequestTimeout time.Duration
+	// OnRetry, when set, is called when a call the driver sends again by itself (a lone keyed call,
+	// an admin read or create, a List, a Count) was refused NO_QUORUM, LEASE_LAPSED or
+	// DECL_UNAVAILABLE and is about to be sent again: once after the first refusal, then at most
+	// every five seconds while the refusals go on. A front end uses it to say what it is waiting
+	// for, because the waiting is otherwise silent for up to RequestTimeout. It is not called when
+	// nothing is sent again (another refusal, NoResend, a write already sent the one time it may
+	// be). A batch is not sent again by the driver and never calls it.
+	//
+	// A Client serves many goroutines, and each call keeps its own clock, so OnRetry may run
+	// concurrently from every call that is waiting, each at most every five seconds: it must be safe
+	// for concurrent use. It runs in the goroutine of the call and must return quickly, because its
+	// time counts against the call's deadline. A panic in it unwinds the driver call.
+	OnRetry func(RetryNotice)
+	// PoolSize is the most connections the Client keeps to one member of the cluster. 0 means
+	// 8. Connections open as they are needed: one at Dial, another only when every open one
+	// has a request waiting. 1 keeps every request of the Client on one connection per
+	// member, in the order it was sent. A server admits 64 connections from one source
+	// address by default (HOARDDB_TCP_MAX_CONNS_PER_IP), so eight Clients at the default on
+	// one host can fill it; lower PoolSize or raise the server's limit when more Clients
+	// share a host.
+	PoolSize int
 	// KnownServers is the path of a known-servers file, used when Fingerprint and Fingerprints are empty: one
 	// server per line, its host:port and the hex of its ed25519 public key. It is the file
 	// the hoardDB command line tool writes at ~/.hoarddb/known_servers when you answer y to
@@ -65,9 +89,28 @@ type Options struct {
 	// and a keyed call whose cached header does not declare a field of its request learns the
 	// header again once before it sends its one keyed frame. With NoResend a stale-header
 	// refusal is returned as it came and the cached header is forgotten, so the next call on
-	// that bucket describes it again and then succeeds. It is for benchmarks and for callers
-	// that count or schedule every request frame themselves; leave it false otherwise.
+	// that bucket describes it again and then succeeds.
+	//
+	// It also turns off the driver's other second sends, so a request frame goes out at most
+	// once: a lone read or a get-many frame whose connection ended is not sent to another node,
+	// and a lone keyed call refused NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE gets that refusal
+	// back at once. A request that was never sent (its node could not be dialled) still goes to
+	// the next node. It is for benchmarks and for callers that count or schedule every request
+	// frame themselves; leave it false otherwise.
 	NoResend bool
+}
+
+// RetryNotice is what Options.OnRetry is told about a call that is waiting out a refusal.
+type RetryNotice struct {
+	// Code is the refusal being waited out: NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE.
+	Code ringwire.Code
+	// Attempt is how many sends of the call were refused so far.
+	Attempt int
+	// Elapsed is the time since the call began.
+	Elapsed time.Duration
+	// Limit is how long the call will keep trying in all, counted from when it began: the time
+	// until its deadline, or RequestTimeout when the caller's context has none.
+	Limit time.Duration
 }
 
 // Doc is the scalar fields of a document by declared field name. A value is marshalled as
