@@ -128,20 +128,17 @@ const (
 // late answer would otherwise be taken for the next request's.
 //
 // NOT_AUTHENTICATED is the one answer handled here, because its remedy needs
-// the connection it came on (handbook/errors.md section 6): the connection is
-// logged in again, once per call, and a read is sent again on it.
+// the connection it came on (handbook/errors.md section 6). A connection runs
+// one login exchange, so it is discarded; once per call, a read is sent again
+// on a new connection in its place, which logs in with a fresh exchange from
+// the keys the client holds (GAP-50 spec section 17 item 3). A write is not
+// resent; the next call dials.
 func (c *Client) attempt(ctx context.Context, request call, payload []byte, budget *retryBudget) (sentStage, error) {
 	lease, err := c.poolFor(request.lane).Acquire(ctx)
 	if err != nil {
 		return notSent, c.notSentError(request, err)
 	}
 	conn := lease.Conn()
-	if c.session.NeedsRefresh() {
-		if err := c.session.Refresh(ctx, conn); err != nil {
-			lease.Discard()
-			return notSent, c.notSentError(request, err)
-		}
-	}
 	for {
 		reply, err := conn.RoundTrip(ctx, hoarddbwire.Frame{Op: request.opcode, Payload: payload})
 		if err != nil {
@@ -166,7 +163,7 @@ func (c *Client) attempt(ctx context.Context, request call, payload []byte, budg
 				// sent again. A stamp from the server is left as it is.
 				failure = unreportedIsUnknown(request, failure)
 			}
-			if retryRule(answered, failure, request.readOnly()) != reauthenticate || budget.reauthenticated {
+			if retryRule(answered, failure, request.readOnly()) != logInAgain || budget.loggedInAgain {
 				if keepsConnection(failure.Code) {
 					lease.Release()
 				} else {
@@ -174,15 +171,15 @@ func (c *Client) attempt(ctx context.Context, request call, payload []byte, budg
 				}
 				return answered, answeredFailure(request, failure)
 			}
-			budget.reauthenticated = true
-			if err := c.reauthenticate(ctx, conn); err != nil {
-				lease.Discard()
-				return answered, err
-			}
+			budget.loggedInAgain = true
 			if !request.readOnly() {
-				lease.Release()
+				lease.Discard()
 				return answered, answeredFailure(request, failure)
 			}
+			if lease, err = lease.Redial(ctx); err != nil {
+				return answered, c.notSentError(request, err)
+			}
+			conn = lease.Conn()
 			c.retries.Add(1)
 		case request.answer:
 			if request.response != nil {
@@ -200,20 +197,6 @@ func (c *Client) attempt(ctx context.Context, request call, payload []byte, budg
 				"the server answered %s with %s instead of %s; is this a hoardDB driver port?", request.opcode, reply.Op, request.answer)}
 		}
 	}
-}
-
-// reauthenticate logs conn in again after the server answered
-// NOT_AUTHENTICATED on it. A refusal is reported as a login refusal is at
-// connect, with the reason and what to do.
-func (c *Client) reauthenticate(ctx context.Context, conn *hoarddbwire.Conn) error {
-	greeting, err := c.session.Reauthenticate(ctx, conn)
-	if err != nil {
-		return c.dialer.classify(conn.RemoteAddr().String(), err, false)
-	}
-	c.serverMu.Lock()
-	c.server = ServerInfo{Version: greeting.ServerVersion, ProtocolVersion: greeting.ProtocolVersion, Capabilities: greeting.Capabilities}
-	c.serverMu.Unlock()
-	return nil
 }
 
 // notSentError is the error of an attempt that failed before any byte of the

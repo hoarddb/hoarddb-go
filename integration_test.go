@@ -74,8 +74,8 @@ func TestIntegrationConnectWithFingerprintAuthenticatesAndPings(t *testing.T) {
 	if info.Version == "" || info.ProtocolVersion != 1 {
 		t.Fatalf("ServerInfo = %+v; AUTH should have reported a version and protocol 1", info)
 	}
-	if !info.Has("auth_token") {
-		t.Fatalf("the server advertised %v; the driver relies on auth_token", info.Capabilities)
+	if info.Has("auth_token") {
+		t.Fatalf("the server advertised %v; a server of the login exchange mints no tokens", info.Capabilities)
 	}
 	if stats := client.PoolStats(); stats.Open != 1 || stats.Dials != 1 || stats.InUse != 0 {
 		t.Fatalf("PoolStats = %+v; Connect should leave exactly the one connection that proved the credentials", stats)

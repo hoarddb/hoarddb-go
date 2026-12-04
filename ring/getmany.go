@@ -44,7 +44,7 @@ type Key struct {
 	// Fields names the scalar fields to return (a get_fields); nil returns the whole document, as Get does.
 	Fields []string
 	// Local lets a ready copy on the node answer this key; its answer then says ServedFrom "local".
-	// In a call of 16 keys or more, the keys sent with Local are grouped by copy holder, so fewer
+	// In a call of 2 keys or more, the keys sent with Local are grouped by copy holder, so fewer
 	// frames cover them.
 	Local bool
 }
@@ -71,7 +71,7 @@ type GetAnswer struct {
 // down) is that key's Err while the rest are answered. The returned error is for a failure of a
 // whole frame (the connection, a refusal that names no key); then the answers are nil.
 //
-// A call of 16 keys or more is split by owner: the Client learns the cluster's layout from the node
+// A call of 2 keys or more is split by owner: the Client learns the cluster's layout from the node
 // it was dialled at, sends one frame per owner in parallel, each on a connection to that owner, and
 // rejoins the answers in order, so every key is read where it lives instead of being forwarded. A
 // key whose owner the driver cannot route to (it published no client address, or its database is

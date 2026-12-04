@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Package `ring` logs in with the scram-argon2id challenge-response exchange, and no password reaches the
+  server.** A `Login` (`ring.NewLogin(user, password)`, passed as the new `Options.Login`) derives the account's
+  keys with Argon2id once per process, wipes its copy of the password, and checks each node's proof before it
+  uses a connection. A `Client` given `User` and `Password` makes a `Login` of its own and keeps no password;
+  setting `Login` and `Password` together is refused. A `Login` ends when a server refuses its credentials,
+  when a node cannot prove it holds the account's credential (`ErrServerProofFailed`), or when the password
+  changed (`ErrPasswordChanged`: two nodes, or one node for longer than 5 s, challenged with another salt);
+  every later dial then fails at once without a round trip. Create a new `Login` with the new password.
+- **A request refused NOT_AUTHENTICATED is sent once more on a new connection.** The node revoked the
+  connection's login (the account was dropped, disabled or given a new password); the driver discards the
+  connection, logs in again from the kept keys and resends the request under its own id.
+- **User administration sends StoredKey and ServerKey, never the Argon2id output.** `CreateUser` and a
+  password change through `AlterUser` send the credential as `{algo: "scram-argon2id", salt, stored_key,
+  server_key, memory, iterations, parallelism}`. `UserInfo.Epoch` is now `UserInfo.LoginGeneration`, read from
+  the user row's `login_generation`; there is no alias.
+- **An `authToken` in a connection URI is refused by name.** Login tokens no longer exist; the refusal does not
+  echo the value.
+- **The reasons 2 to 4 of an AUTH_FAIL read as `UNKNOWN(n)`.** They were the token refusals.
+
+- **The README describes v0.1.3 and no longer names a version in its status line.** The support table
+  names the driver v0.1.3 and the servers hoardDB v1.1.1 and v1.2.0; the dependency paragraph names
+  `golang.org/x/crypto` (BSD-3-Clause), which package `ring` uses for Argon2id; and the list of what
+  package `ring` has includes the heap push, the many-element store calls, user administration and a
+  `GetMany` of any number of keys.
+- **The list of what package `ring` does not have yet is down to a connection URI, tokens, and routing
+  of batches and lists by the ring.** User administration and a push to a `heapStore` field shipped
+  in v0.1.2.
+
+- **Package `ring`'s newer calls carry runnable godoc examples.** `Options.PoolSize` and `Options.OnRetry`, `Client.Topology`, `Store.PushMany`, `Store.PutMany`, `Store.IncAfter`, `Client.NewBatch`, `Client.AlterDatabase`, `WithRequestID` and `ErrTooManyConnections` now show in godoc, and every example logs in as `admin`, the ring's administrator.
+
+### Fixed
+
+- **A refused admin request names its command once.** The codec's refusal already names it, so a refusal to encode a create_bucket with a 256-byte field name reads `ring: encoding: create_bucket: field 0 has a name of 256 bytes and a field name is 1 to 255. Send a name in that range` instead of naming `create_bucket` twice.
+- **The `GetMany` documentation gives the split point as 2 keys.** It said 16 in two comments while the
+  driver splits from 2 (`getManySplitMin`, v0.1.3).
+
 ## v0.1.3
 
 Package `ring` stops being one connection to one node: a `Client` keeps a small pool of connections per member

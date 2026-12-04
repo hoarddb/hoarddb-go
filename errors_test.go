@@ -206,11 +206,11 @@ func TestLoggerReceivesNoSecretsAtDebug(t *testing.T) {
 	server := startFake(t, serveAuthThen(nil))
 	var logs strings.Builder
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	client := mustConnect(t, "hoarddb://admin:p4ssw0rd-xyz@"+server.address+"/?fingerprint="+server.fingerprint, hoarddb.WithLogger(logger))
+	client := mustConnect(t, server.uri(), hoarddb.WithLogger(logger))
 	if err := client.Ping(testContext(t)); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(logs.String(), "p4ssw0rd-xyz") || strings.Contains(logs.String(), "token-from") {
+	if strings.Contains(logs.String(), "fake-password") {
 		t.Fatalf("secret in log:\n%s", logs.String())
 	}
 }

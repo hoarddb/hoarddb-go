@@ -30,7 +30,7 @@ import (
 
 type authLog struct {
 	mu       sync.Mutex
-	attempts []string // "password" or "token", one per AUTH frame
+	attempts []string // "exchange", one per login exchange
 }
 
 func (log *authLog) add(method string) {
@@ -51,33 +51,25 @@ func (log *authLog) snapshot() []string {
 const pastPoolBackoff = 500 * time.Millisecond
 
 // A dropped user's connections are closed by the server (handbook/wire.md
-// section 8). The next call dials, the server refuses the token and then the
-// password, and the call reports that refusal. Later calls report it again
-// without sending the password a second time.
+// section 8). The next call dials, the server refuses the exchange with
+// CREDENTIALS, and the call reports that refusal. Later calls report it again
+// without running another exchange.
 func TestDroppedUserPooledConnectionsCloseAndTheNextCallReportsTheRefusal(t *testing.T) {
 	var log authLog
 	dropped := make(chan struct{})
 	server := startFake(t, func(c *fakeConn) {
-		first, request, ok := c.authRequest()
+		first, _, ok := c.authRequest()
 		if !ok {
 			return
 		}
-		method := "password"
-		if request.Token != "" {
-			method = "token"
-		}
-		log.add(method)
+		log.add("exchange")
 		select {
 		case <-dropped:
-			if method == "token" {
-				c.authFail(first, int32(hoarddbwire.AuthFailTokenInvalid), "AUTH token is invalid; authenticate again with a password")
-			} else {
-				c.authFail(first, int32(hoarddbwire.AuthFailCredentials), "invalid username or password")
-			}
+			c.authFail(first, int32(hoarddbwire.AuthFailCredentials), "invalid username or password")
 			return
 		default:
 		}
-		c.authOK(first, "minted", time.Hour)
+		c.authOK(first)
 		<-dropped // the user is dropped: the server closes the connection
 	})
 	client := mustConnect(t, server.uri())
@@ -91,19 +83,19 @@ func TestDroppedUserPooledConnectionsCloseAndTheNextCallReportsTheRefusal(t *tes
 	if !strings.Contains(err.Error(), "invalid username or password") {
 		t.Errorf("the server's sentence is missing: %v", err)
 	}
-	if got := log.snapshot(); strings.Join(got, ",") != "password,token,password" {
-		t.Fatalf("AUTH frames = %v; want the login, then the token on a new connection, then the password once", got)
+	if got := log.snapshot(); strings.Join(got, ",") != "exchange,exchange" {
+		t.Fatalf("exchanges = %v; want the login, then one refused exchange on a new connection", got)
 	}
 
 	for range 3 {
 		time.Sleep(pastPoolBackoff)
 		err = client.Ping(testContext(t))
 		if !errors.Is(err, hoarddb.ErrAuthFailed) || !strings.Contains(err.Error(), "not sent again") {
-			t.Fatalf("a later call: err = %v; want the recorded refusal, saying the password is not sent again", err)
+			t.Fatalf("a later call: err = %v; want the recorded refusal, saying the login is not sent again", err)
 		}
 	}
-	if got := log.snapshot(); len(got) != 3 || server.connections.Load() != 3 {
-		t.Fatalf("later calls sent %v over %d connections; a refused password is never sent again", got, server.connections.Load())
+	if got := log.snapshot(); len(got) != 2 || server.connections.Load() != 2 {
+		t.Fatalf("later calls ran %v over %d connections; a refused login is never run again", got, server.connections.Load())
 	}
 }
 
@@ -113,22 +105,18 @@ func TestRateLimitedHoldsOffTheNextDial(t *testing.T) {
 	var log authLog
 	limited := make(chan struct{})
 	server := startFake(t, func(c *fakeConn) {
-		first, request, ok := c.authRequest()
+		first, _, ok := c.authRequest()
 		if !ok {
 			return
 		}
-		method := "password"
-		if request.Token != "" {
-			method = "token"
-		}
-		log.add(method)
+		log.add("exchange")
 		select {
 		case <-limited:
 			c.authFail(first, int32(hoarddbwire.AuthFailRateLimited), "too many failed logins from this address")
 			return
 		default:
 		}
-		c.authOK(first, "minted", time.Hour)
+		c.authOK(first)
 		<-limited
 	})
 	client := mustConnect(t, server.uri())
@@ -148,7 +136,7 @@ func TestRateLimitedHoldsOffTheNextDial(t *testing.T) {
 		}
 	}
 	if after := server.connections.Load(); after != before {
-		t.Fatalf("%d more connection(s) during the back-off (AUTH frames %v); RATE_LIMITED is not retried in a loop", after-before, log.snapshot())
+		t.Fatalf("%d more connection(s) during the back-off (exchanges %v); RATE_LIMITED is not retried in a loop", after-before, log.snapshot())
 	}
 }
 
@@ -167,7 +155,7 @@ func TestProtocolMismatchIsNotRetriedByLaterCalls(t *testing.T) {
 			return
 		default:
 		}
-		c.authOK(first, "", time.Hour) // no token: every dial uses the password
+		c.authOK(first)
 		<-mismatch
 	})
 	client := mustConnect(t, server.uri())

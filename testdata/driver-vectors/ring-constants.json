@@ -565,6 +565,10 @@
       "value": 64
     },
     {
+      "name": "ScramKeyLen",
+      "value": 32
+    },
+    {
       "name": "MaxRingErrorPayload",
       "value": 69632
     },
@@ -740,6 +744,12 @@
       {
         "name": "BatchPartial",
         "value": "partial"
+      }
+    ],
+    "credential_algo": [
+      {
+        "name": "CredentialAlgo",
+        "value": "scram-argon2id"
       }
     ],
     "not_applied_reason": [

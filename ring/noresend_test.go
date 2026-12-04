@@ -294,7 +294,7 @@ func TestKnownServersPinsTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := func(known string) Options {
-		return Options{Addr: server.addr(), User: "root", Password: "pw", KnownServers: known}
+		return Options{Addr: server.addr(), User: "root", Password: fakePassword, KnownServers: known}
 	}
 
 	t.Run("a recorded server is trusted", func(t *testing.T) {
@@ -352,7 +352,7 @@ func TestKnownServersPinsTheServer(t *testing.T) {
 		_ = client.Close()
 	})
 	t.Run("the refusal of no trust at all names the option", func(t *testing.T) {
-		_, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: "pw"})
+		_, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: fakePassword})
 		if err == nil || !strings.Contains(err.Error(), "KnownServers") {
 			t.Fatalf("Dial returned %v, want a refusal that names KnownServers beside Fingerprint and Insecure", err)
 		}

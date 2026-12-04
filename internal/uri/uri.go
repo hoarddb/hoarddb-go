@@ -65,7 +65,6 @@ type URI struct {
 	// Fingerprints are canonical (see trust.ParseFingerprint). There are none,
 	// one for every host, or one per host in written order.
 	Fingerprints  []string
-	AuthToken     string
 	ClientName    string
 	DialTimeoutMs int
 }
@@ -88,7 +87,7 @@ const unencodedCredentialAdvice = "the user name or password contains an unencod
 	"percent-encode '@' as %40, '/' as %2F and '?' as %3F (and ':' as %3A) in the user name and password"
 
 // acceptedParameters is quoted in the error for an unknown parameter.
-const acceptedParameters = "fingerprint, authToken, clientName, dialTimeoutMs"
+const acceptedParameters = "fingerprint, clientName, dialTimeoutMs"
 
 // refusedParameters maps a lower-cased name a developer is likely to try, for
 // something hoardDB does not have, to the sentence that explains why.
@@ -103,7 +102,8 @@ var refusedParameters = map[string]string{
 	"w":                "write concern is not part of the URI; set it per client or per call in the driver's options",
 	"journal":          "hoardDB has no journal setting; write concern is set in the driver's options",
 	"authsource":       "hoardDB has one user store; there is no authentication source to choose",
-	"authmechanism":    "hoardDB has one authentication mechanism, a password or a token (authToken=...)",
+	"authmechanism":    "hoardDB has one authentication mechanism, a challenge-response login with the password; give it as user:password@host",
+	"authtoken":        "hoardDB has no login tokens; the driver logs in with the password, which it never sends: give it as user:password@host or with hoarddb.WithCredentials",
 	"retrywrites":      "the driver never retries a write on its own, because a retried push or increment applies twice",
 	"directconnection": "there is no topology discovery to switch off; the host list is tried in order",
 }
@@ -325,7 +325,7 @@ func (parsed *URI) parseQuery(query string) error {
 			}
 			parsed.Fingerprints = append(parsed.Fingerprints, canonical)
 			continue
-		case "authtoken", "clientname", "dialtimeoutms":
+		case "clientname", "dialtimeoutms":
 			if seen[key] {
 				return refuse("parameter %q is given twice; only fingerprint may repeat", shown)
 			}
@@ -334,8 +334,6 @@ func (parsed *URI) parseQuery(query string) error {
 			return refuse("an unknown parameter was given; the accepted parameters are %s", acceptedParameters)
 		}
 		switch key {
-		case "authtoken":
-			parsed.AuthToken = value
 		case "clientname":
 			parsed.ClientName = value
 		case "dialtimeoutms":
@@ -389,12 +387,12 @@ func (parsed URI) String() string { return parsed.Redacted() }
 func (parsed URI) GoString() string { return parsed.Redacted() }
 
 // Format is Redacted under every verb: %d, %x or %+v would otherwise print
-// the Password and AuthToken fields. A short write to the fmt.State has no one
+// the Password field. A short write to the fmt.State has no one
 // to report to, so its error is not checked.
 func (parsed URI) Format(state fmt.State, _ rune) { _, _ = fmt.Fprint(state, parsed.Redacted()) }
 
 // Redacted renders the URI for a log line or an error message with the
-// password and token replaced, so a connection string is safe to print.
+// password replaced, so a connection string is safe to print.
 func (parsed *URI) Redacted() string {
 	var out strings.Builder
 	out.WriteString("hoarddb://")
@@ -420,8 +418,8 @@ func (parsed *URI) Redacted() string {
 	return out.String()
 }
 
-// unescape percent-decodes one component. A '+' is a plus: tokens are base64
-// and this is not a form encoding.
+// unescape percent-decodes one component. A '+' is a plus: this is not a form
+// encoding.
 func unescape(what, text string) (string, error) {
 	decoded, err := url.PathUnescape(text)
 	if err != nil {

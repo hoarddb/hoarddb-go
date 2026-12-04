@@ -103,6 +103,27 @@ func TestStartServesPing(t *testing.T) {
 	}
 }
 
+// TestStartIsDialableAtOnce dials the moment Start returns, which is what every
+// caller does. In cluster mode the server writes its first administrator a few
+// milliseconds after the line Start waits for, so a dial right after Start was
+// refused with "this cluster has no users yet" (BUG-0986). Ten starts, because
+// the window is short and one start can fall outside it by luck.
+func TestStartIsDialableAtOnce(t *testing.T) {
+	for i := range 10 {
+		t.Run(fmt.Sprintf("start%d", i+1), func(t *testing.T) {
+			server := servertest.Start(t, servertest.Options{Env: map[string]string{
+				"HOARDDB_CLUSTER_ENABLED": "1",
+				"HOARDDB_NODE_ID":         fmt.Sprintf("dial-at-once-%d", i+1),
+			}})
+			conn, err := server.Dial(context30(t))
+			if err != nil {
+				t.Fatalf("dialing %s right after Start: %v", server.Address, err)
+			}
+			_ = conn.Close()
+		})
+	}
+}
+
 func TestTwoServersStartSideBySide(t *testing.T) {
 	// With metrics on, a shared default port is the collision this guards
 	// against: the second server would log "address already in use".

@@ -14,30 +14,12 @@
 
 package hoarddbwire
 
-// AuthRequest is the payload of an OpAuth frame, the first frame on every
-// connection. A non-empty Token makes the server ignore Password in the same
-// frame entirely; there is no in-frame fallback.
-type AuthRequest struct {
-	Username        string   `bson:"username"`
-	Password        string   `bson:"password"`
-	ProtocolVersion uint32   `bson:"protocol_version"`
-	Capabilities    []string `bson:"capabilities"`
-	Client          string   `bson:"client"`
-	Token           string   `bson:"token,omitempty"`
-}
-
-// AuthResponse is the payload of an OpAuthOK frame. It is not the client-side
-// login type: that one has no success field.
+// AuthResponse is the payload of an OpAuthOK frame, the server's answer to a
+// client-final that proved the account. It is not the client-side login type:
+// that one has no success field.
 type AuthResponse struct {
-	Success bool   `bson:"success"`
-	Token   string `bson:"token"`
-	Message string `bson:"message"`
-	// TokenExpiresAt is this token's own expiry, Unix seconds. A client
-	// refreshes at half of it.
-	TokenExpiresAt int64 `bson:"token_expires_at"`
-	// TokenDeadline is the absolute end of the refresh chain, Unix seconds,
-	// inherited and never extended. When it passes, only the password works.
-	TokenDeadline   int64    `bson:"token_deadline"`
+	Success         bool     `bson:"success"`
+	Message         string   `bson:"message"`
 	ProtocolVersion uint32   `bson:"protocol_version"`
 	ServerVersion   string   `bson:"server_version"`
 	Capabilities    []string `bson:"capabilities"`
@@ -46,12 +28,28 @@ type AuthResponse struct {
 	// reported none. ring.Client.PasswordMinLength returns it, so a caller that
 	// takes a new password for CreateUser or AlterUser can check its length.
 	PasswordMinLength int32 `bson:"password_min_length,omitempty"`
+	// ServerFinal is "v=" and the base64 ServerSignature of a login exchange.
+	// A client checks it before it reads any other field.
+	ServerFinal string `bson:"server_final,omitempty"`
 }
 
-// Capability strings a server advertises in AuthResponse.Capabilities that
-// this driver acts on. Unknown strings are ignored in both directions.
-const (
-	// CapabilityAuthToken means the server mints resumption tokens. Without it
-	// a client replays the password and offers no token.
-	CapabilityAuthToken = "auth_token"
-)
+// MechanismScramArgon2id is the login mechanism of the challenge-response
+// exchange: RFC 5802's messages with Argon2id as the derivation.
+const MechanismScramArgon2id = "scram-argon2id"
+
+// AuthExchangeRequest is the payload of an OpAuth frame, the first frame on
+// every connection, which opens the login exchange. Message is the
+// client-first message; no password or token is ever sent.
+type AuthExchangeRequest struct {
+	Mechanism       string   `bson:"mechanism"`
+	Message         string   `bson:"message"`
+	ProtocolVersion uint32   `bson:"protocol_version"`
+	Capabilities    []string `bson:"capabilities"`
+	Client          string   `bson:"client"`
+}
+
+// AuthExchangeMessage is the payload of OpAuthChallenge (the server-first
+// message) and of OpAuthProof (the client-final message).
+type AuthExchangeMessage struct {
+	Message string `bson:"message"`
+}

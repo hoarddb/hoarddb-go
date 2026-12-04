@@ -116,8 +116,8 @@ _, err = client.CreateBucket(ctx, "app", "User", []ring.FieldDecl{
   a lower factor, and the other rules, are the server's refusals, passed through. `DescribeDatabase` carries the
   same pair on a cluster node.
 - **User administration** (`auth.md` sections 6 and 7): `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`,
-  `RevokeRole`, `ShowUsers` and `DescribeUser`. The password is turned into an Argon2id credential in your
-  process and never sent; `PasswordMinLength` reports the shortest password the server accepts.
+  `RevokeRole`, `ShowUsers` and `DescribeUser`. The password is turned into a salt and the two SCRAM keys in
+  your process and never sent; `PasswordMinLength` reports the shortest password the server accepts.
 - `ShowBuckets` and `ShowDatabases` return one page; loop while `More` is true, passing `Cursor` back.
   There is no bucket count per database.
 - `BucketInfo` is the declaration in force: `ID`, `State`, `DeclVersion`, `SchemaVersionSeen`, and

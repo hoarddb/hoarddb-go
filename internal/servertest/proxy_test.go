@@ -21,62 +21,48 @@ import (
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
+	"github.com/hoarddb/hoarddb-go/internal/auth"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
 )
 
-func dialProxy(t *testing.T, ctx context.Context, proxy *servertest.Proxy) *hoarddbwire.Conn {
-	t.Helper()
-	config, err := trust.NewTLSConfig(proxy.Address, trust.Policy{Pin: proxy.Fingerprint})
-	if err != nil {
-		t.Fatal(err)
+// proxyDial is a dial function for a Login that goes through the proxy.
+func proxyDial(proxy *servertest.Proxy) func(context.Context) (*hoarddbwire.Conn, error) {
+	return func(ctx context.Context) (*hoarddbwire.Conn, error) {
+		config, err := trust.NewTLSConfig(proxy.Address, trust.Policy{Pin: proxy.Fingerprint})
+		if err != nil {
+			return nil, err
+		}
+		return hoarddbwire.Dial(ctx, proxy.Address, config, hoarddbwire.DialOptions{})
 	}
-	conn, err := hoarddbwire.Dial(ctx, proxy.Address, config, hoarddbwire.DialOptions{})
-	if err != nil {
-		t.Fatalf("dialling the proxy: %v", err)
-	}
-	return conn
 }
 
 // The auth leg counts what a driver puts on the wire through this proxy, so the
-// proxy's own record has to be right: each connection, each AUTH with its
-// method, the server's real answer, and who closed the connection.
+// proxy's own record has to be right: each connection, each login exchange
+// with its proofs, the server's real answer, and who closed the connection.
 func TestProxyRecordsEveryAuthAndTheServersAnswer(t *testing.T) {
 	server := servertest.Start(t, servertest.Options{})
 	proxy := servertest.StartProxy(t, server)
 	ctx := context30(t)
 
-	login := func(conn *hoarddbwire.Conn, password, token string) hoarddbwire.Frame {
-		t.Helper()
-		reply, err := conn.Do(ctx, hoarddbwire.OpAuth, hoarddbwire.AuthRequest{
-			Username: server.User, Password: password, Token: token, ProtocolVersion: 1,
-			Capabilities: []string{}, Client: "hoarddb-go/proxy-test",
-		}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return reply
+	good, _, err := auth.NewLogin(auth.LoginConfig{Username: server.User, Password: server.Password}).Open(ctx, proxyDial(proxy))
+	if err != nil {
+		t.Fatalf("the login exchange through the proxy: %v", err)
 	}
-
-	good := dialProxy(t, ctx, proxy)
-	var minted hoarddbwire.AuthResponse
-	reply, err := good.Do(ctx, hoarddbwire.OpAuth, hoarddbwire.AuthRequest{
-		Username: server.User, Password: server.Password, ProtocolVersion: 1, Capabilities: []string{}, Client: "hoarddb-go/proxy-test",
-	}, &minted)
-	if err != nil || reply.Op != hoarddbwire.OpAuthOK || minted.Token == "" {
-		t.Fatalf("password AUTH through the proxy: op %v, token %q, err %v", reply.Op, minted.Token, err)
-	}
-	if reply := login(good, "", minted.Token); reply.Op != hoarddbwire.OpAuthOK {
-		t.Fatalf("token refresh through the proxy answered %v", reply.Op)
+	// A second exchange on a logged-in connection is refused ALREADY_AUTHED.
+	reply, err := good.Do(ctx, hoarddbwire.OpAuth, hoarddbwire.AuthExchangeRequest{
+		Mechanism: hoarddbwire.MechanismScramArgon2id, Message: "n,,n=" + server.User + ",r=abcdefghijklmnopqrstuvwxyz012345",
+		ProtocolVersion: 1, Capabilities: []string{}, Client: "hoarddb-go/proxy-test",
+	}, nil)
+	if err != nil || reply.Op != hoarddbwire.OpAuthFail {
+		t.Fatalf("a second exchange through the proxy: op %v, err %v", reply.Op, err)
 	}
 	if reply, err := good.Do(ctx, hoarddbwire.OpPing, nil, nil); err != nil || reply.Op != hoarddbwire.OpPong {
 		t.Fatalf("PING through the proxy: %v %v", reply.Op, err)
 	}
 
-	bad := dialProxy(t, ctx, proxy)
-	if reply := login(bad, "not-the-password", ""); reply.Op != hoarddbwire.OpAuthFail {
-		t.Fatalf("a wrong password answered %v", reply.Op)
+	if _, _, err := auth.NewLogin(auth.LoginConfig{Username: server.User, Password: "not-the-password"}).Open(ctx, proxyDial(proxy)); err == nil {
+		t.Fatal("a wrong password logged in")
 	}
-	_ = bad.Close()
 	closed := proxy.AwaitClosed(t, 1, 5*time.Second)
 	if closed.ClosedBy != "driver" {
 		t.Errorf("the client closed connection 2, but the proxy says %q", closed.ClosedBy)
@@ -88,18 +74,18 @@ func TestProxyRecordsEveryAuthAndTheServersAnswer(t *testing.T) {
 	}
 	first, second := seen[0], seen[1]
 	want := []servertest.AuthAttempt{
-		{Method: "password", OnFreshConnection: true, Answer: hoarddbwire.OpAuthOK},
-		{Method: "token", OnFreshConnection: false, Answer: hoarddbwire.OpAuthOK},
+		{Method: "exchange", OnFreshConnection: true, Proofs: 1, Answer: hoarddbwire.OpAuthOK},
+		{Method: "exchange", OnFreshConnection: false, Answer: hoarddbwire.OpAuthFail, Reason: hoarddbwire.AuthFailAlreadyAuthed},
 	}
-	if len(first.Auths) != 2 || first.Auths[0] != want[0] || first.Auths[1] != want[1] || first.Frames != 3 {
+	if len(first.Auths) != 2 || first.Auths[0] != want[0] || first.Auths[1] != want[1] || first.Frames != 4 {
 		t.Errorf("connection 1: %s", servertest.Describe(seen[:1]))
 	}
-	wantFail := servertest.AuthAttempt{Method: "password", OnFreshConnection: true, Answer: hoarddbwire.OpAuthFail, Reason: hoarddbwire.AuthFailCredentials}
+	wantFail := servertest.AuthAttempt{Method: "exchange", OnFreshConnection: true, Proofs: 1, Answer: hoarddbwire.OpAuthFail, Reason: hoarddbwire.AuthFailCredentials}
 	if len(second.Auths) != 1 || second.Auths[0] != wantFail {
 		t.Errorf("connection 2: %s", servertest.Describe(seen[1:]))
 	}
-	if most := servertest.PasswordAuthsPerConnection(seen); most != 1 {
-		t.Errorf("PasswordAuthsPerConnection = %d, want 1", most)
+	if most := servertest.ExchangesPerConnection(seen[1:]); most != 1 {
+		t.Errorf("ExchangesPerConnection = %d, want 1", most)
 	}
 
 	proxy.DropAll()
@@ -121,11 +107,9 @@ func TestProxyRecordsEveryDataExchange(t *testing.T) {
 	proxy := servertest.StartProxy(t, server)
 	ctx := context30(t)
 
-	conn := dialProxy(t, ctx, proxy)
-	if reply, err := conn.Do(ctx, hoarddbwire.OpAuth, hoarddbwire.AuthRequest{
-		Username: server.User, Password: server.Password, ProtocolVersion: 1, Capabilities: []string{}, Client: "hoarddb-go/proxy-test",
-	}, nil); err != nil || reply.Op != hoarddbwire.OpAuthOK {
-		t.Fatalf("AUTH: %v %v", reply.Op, err)
+	conn, _, err := auth.NewLogin(auth.LoginConfig{Username: server.User, Password: server.Password}).Open(ctx, proxyDial(proxy))
+	if err != nil {
+		t.Fatalf("the login exchange: %v", err)
 	}
 	if got := proxy.Exchanges(); len(got) != 0 {
 		t.Fatalf("an AUTH is not a data exchange, but the proxy recorded %+v", got)

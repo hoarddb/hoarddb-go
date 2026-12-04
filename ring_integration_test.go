@@ -102,6 +102,9 @@ func releaseRefuses(t *testing.T, what string, err error) {
 func ringSteps() []ringStep {
 	return []ringStep{
 		{"Dial", stepDial},
+		{"NewLogin", stepNewLogin},
+		{"Login.User", stepLoginUser},
+		{"Login.String", stepLoginString},
 		{"Client.NextRequestID", stepNextRequestID},
 		{"Client.CreateDatabase", stepCreateDatabase},
 		{"Client.CreateDatabaseWithStorage", stepCreateDatabaseWithStorage},
@@ -434,6 +437,31 @@ func stepDial(t *testing.T, scene *ringScene) {
 		t.Fatalf("a second Dial: %v", err)
 	}
 	scene.client, scene.stale = client, stale
+}
+
+// stepNewLogin dials with a Login of root's: the Options carry no password.
+func stepNewLogin(t *testing.T, scene *ringScene) {
+	client, err := ring.Dial(scene.ctx, ring.Options{Addr: scene.server.Address, Login: ring.NewLogin(scene.server.User, scene.server.Password),
+		Fingerprint: scene.server.Fingerprint})
+	if err != nil {
+		t.Fatalf("Dial with Options.Login: %v", err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func stepLoginUser(t *testing.T, scene *ringScene) {
+	if got := ring.NewLogin("ada", "a password").User(); got != "ada" {
+		t.Fatalf("Login.User = %q, want ada", got)
+	}
+}
+
+func stepLoginString(t *testing.T, scene *ringScene) {
+	text := ring.NewLogin("ada", "a password").String()
+	if !strings.Contains(text, "ada") || strings.Contains(text, "a password") {
+		t.Fatalf("Login.String = %q; want the user and never the password", text)
+	}
 }
 
 func stepNextRequestID(t *testing.T, scene *ringScene) {

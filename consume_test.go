@@ -146,8 +146,12 @@ func TestConsumeHandlerDeadlineLeavesAMarginBeforeTheLease(t *testing.T) {
 	fake := newConsumeFake(t, oneEntryClaim(t, 2000), nil)
 	var cut atomic.Int64
 	handled := make(chan struct{}, 1)
+	// Connect before the clock starts: the login exchange's derivation is not
+	// part of the lease, and under the race detector it takes a large part of
+	// the margin.
+	bucket := fake.bucket(t)
 	start := time.Now()
-	_ = runUntil(t, fake.bucket(t), func() bool { return len(handled) > 0 }, func(ctx context.Context, _ hoarddb.Delivery) error {
+	_ = runUntil(t, bucket, func() bool { return len(handled) > 0 }, func(ctx context.Context, _ hoarddb.Delivery) error {
 		<-ctx.Done()
 		cut.CompareAndSwap(0, int64(time.Since(start)))
 		select {

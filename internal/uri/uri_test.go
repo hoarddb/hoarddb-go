@@ -73,7 +73,6 @@ type validCase struct {
 		Bucket   *string `json:"bucket"`
 		Params   struct {
 			Fingerprints  []string `json:"fingerprints"`
-			AuthToken     *string  `json:"authToken"`
 			ClientName    *string  `json:"clientName"`
 			DialTimeoutMs int      `json:"dialTimeoutMs"`
 		} `json:"params"`
@@ -120,8 +119,8 @@ func orEmpty(value *string) string {
 
 func TestURIVectorsValid(t *testing.T) {
 	vectors := loadVectors(t)
-	if len(vectors.Cases) < 19 {
-		t.Fatalf("only %d valid vectors loaded; the file carries 19", len(vectors.Cases))
+	if len(vectors.Cases) < 18 {
+		t.Fatalf("only %d valid vectors loaded; the file carries 18", len(vectors.Cases))
 	}
 	for _, vector := range vectors.Cases {
 		t.Run(vector.Name, func(t *testing.T) {
@@ -155,8 +154,8 @@ func TestURIVectorsValid(t *testing.T) {
 			if !reflect.DeepEqual(got.Fingerprints, wantFingerprints) {
 				t.Errorf("fingerprints = %v, want %v", got.Fingerprints, wantFingerprints)
 			}
-			if got.AuthToken != orEmpty(expect.Params.AuthToken) || got.ClientName != orEmpty(expect.Params.ClientName) {
-				t.Errorf("authToken/clientName = %q/%q", got.AuthToken, got.ClientName)
+			if got.ClientName != orEmpty(expect.Params.ClientName) {
+				t.Errorf("clientName = %q", got.ClientName)
 			}
 			if got.DialTimeoutMs != expect.Params.DialTimeoutMs {
 				t.Errorf("dialTimeoutMs = %d, want %d", got.DialTimeoutMs, expect.Params.DialTimeoutMs)
@@ -174,8 +173,8 @@ func TestURIVectorsValid(t *testing.T) {
 
 func TestURIVectorsInvalid(t *testing.T) {
 	vectors := loadVectors(t)
-	if len(vectors.Invalid) < 29 {
-		t.Fatalf("only %d invalid vectors loaded; the file carries 29", len(vectors.Invalid))
+	if len(vectors.Invalid) < 30 {
+		t.Fatalf("only %d invalid vectors loaded; the file carries 30", len(vectors.Invalid))
 	}
 	for _, vector := range vectors.Invalid {
 		t.Run(vector.Name, func(t *testing.T) {
@@ -259,7 +258,7 @@ func TestURIUnknownParameterRefusedNamingTheAcceptedSet(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown parameter must be an error, not ignored")
 	}
-	for _, accepted := range []string{"fingerprint", "authToken", "clientName", "dialTimeoutMs"} {
+	for _, accepted := range []string{"fingerprint", "clientName", "dialTimeoutMs"} {
 		if !strings.Contains(err.Error(), accepted) {
 			t.Errorf("error %q does not name the accepted parameter %q", err, accepted)
 		}
@@ -297,7 +296,7 @@ func TestURISchemeIsCaseInsensitiveButNothingElseIsAccepted(t *testing.T) {
 }
 
 func TestURIPasswordRedacted(t *testing.T) {
-	parsed, err := Parse("hoarddb://root:p%40ssw0rd-secret@h1:7433,h2/app/Users?authToken=tok-secret&clientName=etl")
+	parsed, err := Parse("hoarddb://root:p%40ssw0rd-secret@h1:7433,h2/app/Users?clientName=etl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +337,7 @@ func TestURIDetails(t *testing.T) {
 		wantErr string
 	}{
 		{name: "empty password is present and empty", input: "hoarddb://root:@h", check: func(u *URI) bool { return u.HasPassword && u.Password == "" }},
-		{name: "plus in a token stays a plus", input: "hoarddb://h?authToken=a+b/c=", check: func(u *URI) bool { return u.AuthToken == "a+b/c=" }},
+		{name: "plus in a value stays a plus", input: "hoarddb://h?clientName=a+b/c=", check: func(u *URI) bool { return u.ClientName == "a+b/c=" }},
 		{name: "query without path", input: "hoarddb://h:1?clientName=x", check: func(u *URI) bool { return u.ClientName == "x" && u.Database == "" }},
 		{name: "empty user name", input: "hoarddb://:pw@h", wantErr: "user name"},
 		{name: "empty database", input: "hoarddb://h//bucket", wantErr: "database"},
@@ -475,7 +474,7 @@ func TestParseErrorsNeverRepeatQueryOrHostText(t *testing.T) {
 		"hoarddb://db.example/app?fingerprint=" + token,
 		"hoarddb://db.example/app?fingerprint=SHA256:" + token,
 		"hoarddb://db.example/app?fingerprint=SHA256:" + strings.Repeat(token, 6)[:64],
-		"hoarddb://db.example/app?authToken=a&authToken=" + token,
+		"hoarddb://db.example/app?clientName=a&clientName=" + token,
 		"hoarddb://db.example/app?" + token + "%zz=1",
 		"hoarddb://db.example/app?clientName=%zz" + token,
 		"hoarddb://db.example:" + token + "/app",
@@ -507,11 +506,12 @@ func TestParseErrorsNeverRepeatQueryOrHostText(t *testing.T) {
 // refusal may name it.
 func TestParseErrorsNameKnownParameters(t *testing.T) {
 	for text, want := range map[string]string{
-		"hoarddb://h/app?dialTimeoutMs=soon":      "dialTimeoutMs",
-		"hoarddb://h/app?authToken":               "authToken",
-		"hoarddb://h/app?authToken=a&authtoken=b": "authToken",
-		"hoarddb://h/app?replicaSet=rs0":          "replicaset",
-		"hoarddb://h/app?nonsense=1":              "fingerprint, authToken, clientName, dialTimeoutMs",
+		"hoarddb://h/app?dialTimeoutMs=soon":        "dialTimeoutMs",
+		"hoarddb://h/app?clientName":                "clientName",
+		"hoarddb://h/app?clientName=a&clientname=b": "clientName",
+		"hoarddb://h/app?authToken=a":               "authToken",
+		"hoarddb://h/app?replicaSet=rs0":            "replicaset",
+		"hoarddb://h/app?nonsense=1":                "fingerprint, clientName, dialTimeoutMs",
 	} {
 		_, err := Parse(text)
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -553,14 +553,14 @@ func TestParseRefusesMoreThanOneAtSign(t *testing.T) {
 }
 
 func TestURIRedactsUnderEveryFormatVerb(t *testing.T) {
-	parsed, err := Parse("hoarddb://alice:Zq7xK9Wm3pL@db.example/app?authToken=Hy6cDRt5nB")
+	parsed, err := Parse("hoarddb://alice:Zq7xK9Wm3pL@db.example/app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []any{parsed, *parsed} {
 		for _, verb := range []string{"%s", "%v", "%+v", "%#v", "%q", "%x", "%d"} {
 			text := fmt.Sprintf(verb, value)
-			if strings.Contains(text, "Zq7xK9Wm3pL") || strings.Contains(text, "Hy6cDRt5nB") {
+			if strings.Contains(text, "Zq7xK9Wm3pL") {
 				t.Errorf("%T formatted with %s repeats a credential: %s", value, verb, text)
 			}
 		}
@@ -569,8 +569,8 @@ func TestURIRedactsUnderEveryFormatVerb(t *testing.T) {
 
 func TestParseEscapeAndLeftoverRefusals(t *testing.T) {
 	for text, want := range map[string]string{
-		"hoarddb://h/?Zq7xK9=%zz":    "the parameter value contains an invalid percent-escape; write a literal '%' as %25",
-		"hoarddb://h/?authToken=%zz": "the parameter authToken contains an invalid percent-escape; write a literal '%' as %25",
+		"hoarddb://h/?Zq7xK9=%zz":     "the parameter value contains an invalid percent-escape; write a literal '%' as %25",
+		"hoarddb://h/?clientName=%zz": "the parameter clientName contains an invalid percent-escape; write a literal '%' as %25",
 	} {
 		if _, err := Parse(text); err == nil || err.Error() != want {
 			t.Errorf("Parse(%q) error = %v, want %q", text, err, want)
@@ -580,5 +580,23 @@ func TestParseEscapeAndLeftoverRefusals(t *testing.T) {
 	_, err := Parse("hoarddb://alice:123/456@db.example/app")
 	if err == nil || !strings.Contains(err.Error(), "%40") || !strings.Contains(err.Error(), "%2F") {
 		t.Errorf("error = %v, want the percent-encoding advice", err)
+	}
+}
+
+// TestURIAuthTokenIsRefused: resumption tokens are gone (GAP-50), so authToken
+// is refused by name with what to write instead, and is no longer listed among
+// the accepted parameters.
+func TestURIAuthTokenIsRefused(t *testing.T) {
+	_, err := Parse("hoarddb://admin:pw@h/app?authToken=abc")
+	if err == nil || !strings.Contains(err.Error(), `"authToken" is refused`) || !strings.Contains(err.Error(), "password") {
+		t.Fatalf("err = %v; want authToken refused by name, saying to give the password", err)
+	}
+	_, err = Parse("hoarddb://h/app?madeUpOption=1")
+	if err == nil || strings.Contains(err.Error(), "authToken") {
+		t.Fatalf("err = %v; the accepted parameters must not list authToken", err)
+	}
+	_, err = Parse("hoarddb://h/app?authMechanism=x")
+	if err == nil || strings.Contains(strings.ToLower(err.Error()), "token") {
+		t.Fatalf("err = %v; the authMechanism refusal must not offer a token", err)
 	}
 }

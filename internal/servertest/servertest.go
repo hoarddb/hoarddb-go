@@ -32,12 +32,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
+	"github.com/hoarddb/hoarddb-go/internal/auth"
 )
 
 const (
@@ -92,6 +94,10 @@ type Server struct {
 	// DataDir is the server's data directory; its key and certificate are in
 	// keys/ (handbook/trust.md section 1).
 	DataDir string
+
+	// login is the root user's, made by the first Dial.
+	login     *auth.Login
+	loginOnce sync.Once
 
 	executable string
 	directory  string
@@ -205,8 +211,12 @@ func (server *Server) prepare(t testing.TB, directory string, opts Options) {
 	t.Cleanup(func() { server.Stop() })
 }
 
-// run starts the process and waits for the log line that carries its
-// fingerprint, which is "ready" and is the pin (handbook/trust.md section 1).
+// run starts the process and waits until it both prints the fingerprint (the
+// pin, handbook/trust.md section 1) and answers a login as the root user.
+//
+// Both, because the fingerprint line comes before the store is usable: a
+// cluster-enabled node writes its first administrator a few milliseconds
+// later, and a dial in that window is refused (BUG-0986).
 func (server *Server) run(t testing.TB) {
 	t.Helper()
 	logFile, err := os.OpenFile(server.LogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -249,12 +259,47 @@ func (server *Server) run(t testing.TB) {
 			case server.Fingerprint != logged:
 				t.Fatalf("the server started with key %s, not %s", logged, server.Fingerprint)
 			}
+			server.awaitLogin(t, deadline, offset)
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	log, _ := os.ReadFile(server.LogPath)
 	t.Fatalf("the server did not print its fingerprint within %v:\n%s", startTimeout, log[offset:])
+}
+
+// awaitLogin retries the root login until the server takes it or the deadline
+// passes, so that a returned Server is one a caller may dial at once. The
+// window it covers is the first administrator's creation, a few milliseconds
+// after the fingerprint line (BUG-0986); one loopback attempt per 50 ms leaves
+// far fewer failures than the server's per-IP ledger allows. A failure names
+// the last refusal and the log, which is where the reason is written.
+func (server *Server) awaitLogin(t testing.TB, deadline time.Time, offset int64) {
+	t.Helper()
+	var last error
+	for {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		conn, err := server.Dial(ctx)
+		cancel()
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+		last = err
+		select {
+		case exitErr := <-server.exited:
+			server.command = nil
+			log, _ := os.ReadFile(server.LogPath)
+			t.Fatalf("the server exited while waiting for a login (%v), last login error: %v:\n%s", exitErr, last, log[offset:])
+		default:
+		}
+		if !time.Now().Before(deadline) {
+			log, _ := os.ReadFile(server.LogPath)
+			t.Fatalf("the server printed its fingerprint but took no login within %v, so it is not ready; last login error: %v (its log is %s):\n%s",
+				startTimeout, last, server.LogPath, log[offset:])
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // Stop sends SIGTERM, then SIGKILL after 15 seconds, and waits for the process
@@ -306,21 +351,17 @@ func (server *Server) DialUnauthenticated(ctx context.Context) (*hoarddbwire.Con
 	return hoarddbwire.Dial(ctx, server.Address, config, hoarddbwire.DialOptions{})
 }
 
-// Dial opens a connection pinned to the server's fingerprint and authenticates
-// it as the root user.
+// Dial opens a connection pinned to the server's fingerprint and logs it in as
+// the root user with the driver's own login exchange. The server's Login is
+// made once, so its keys are derived once however many connections a test
+// dials.
 func (server *Server) Dial(ctx context.Context) (*hoarddbwire.Conn, error) {
-	conn, err := server.DialUnauthenticated(ctx)
+	server.loginOnce.Do(func() {
+		server.login = auth.NewLogin(auth.LoginConfig{Username: server.User, Password: server.Password, ClientName: "hoarddb-go/servertest"})
+	})
+	conn, _, err := server.login.Open(ctx, server.DialUnauthenticated)
 	if err != nil {
-		return nil, err
-	}
-	var answer hoarddbwire.AuthResponse
-	reply, err := conn.Do(ctx, hoarddbwire.OpAuth, hoarddbwire.AuthRequest{
-		Username: server.User, Password: server.Password, ProtocolVersion: 1,
-		Capabilities: []string{}, Client: "hoarddb-go/servertest",
-	}, &answer)
-	if err != nil || reply.Op != hoarddbwire.OpAuthOK || !answer.Success {
-		_ = conn.Close()
-		return nil, fmt.Errorf("authenticating to %s: op %v, message %q, error %v", server.Address, reply.Op, answer.Message, err)
+		return nil, fmt.Errorf("logging in to %s as %s: %w", server.Address, server.User, err)
 	}
 	return conn, nil
 }
