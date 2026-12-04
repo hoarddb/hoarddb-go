@@ -151,7 +151,8 @@ func TestTheFirstCallRowDecodesToItsViewOfTheCluster(t *testing.T) {
 		t.Errorf("members = %+v, want %+v", first.Members, wantMembers)
 	}
 	wantWitnesses := []hoarddbwire.RingMember{
-		{ID: "node-w", State: hoarddbwire.RingMemberActive, Votes: true, DataAddr: "192.0.2.4:4433", ClientAddr: "w.example:7434"},
+		// A witness refuses every login, so the server publishes no client address for it.
+		{ID: "node-w", State: hoarddbwire.RingMemberActive, Votes: true, DataAddr: "192.0.2.4:4433"},
 	}
 	if !reflect.DeepEqual(first.Witnesses, wantWitnesses) {
 		t.Errorf("witnesses = %+v, want %+v", first.Witnesses, wantWitnesses)

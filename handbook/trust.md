@@ -271,7 +271,6 @@ param      = name "=" value
   | Name | Repeatable | Sets | Default |
   |---|---|---|---|
   | `fingerprint` | yes | the expected server key (section 3) | none |
-  | `authToken` | no | AUTH's `token` (`auth.md`) | none |
   | `clientName` | no | AUTH's `client` | none |
   | `dialTimeoutMs` | no | dial + TLS handshake + AUTH deadline per host, milliseconds | 10000 |
 
@@ -279,8 +278,9 @@ param      = name "=" value
   count is an error naming both counts. The value `SHA256%3A…` (an encoded colon) is accepted.
 - **Refused by name**, each with a sentence saying why it does not exist here: `tls`, `ssl`, `insecure`,
   `sslVerify`, `srv`, `replicaSet`, `readPreference`, `w`, `journal`, `authSource`, `authMechanism`,
-  `retryWrites`, `directConnection`. Durability (`w`) and trust bypass (`insecure`) are options in code,
-  never URI text.
+  `retryWrites`, `directConnection`, and `authToken`: login tokens no longer exist, the password logs in
+  through the challenge-response exchange. Durability (`w`) and trust bypass (`insecure`) are options in
+  code, never URI text.
 - **Any other parameter is an error** naming the accepted set. A `#fragment` is refused.
 - `HOARDDB_URI` is read when the program passes no URI.
 

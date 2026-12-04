@@ -321,6 +321,98 @@ func TestDiscardClosesAndTheNextCheckoutDials(t *testing.T) {
 	next.Release()
 }
 
+// Redial closes the leased connection and dials its replacement into the same
+// place, ahead of a checkout already waiting for it.
+func TestRedialReplacesTheConnectionAheadOfWaiters(t *testing.T) {
+	d := &dialer{}
+	pool := newPool(d, func(c *Config[*fakeConn]) { c.MaxConns = 1 })
+	defer func() { _ = pool.Close() }()
+	lease, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := lease.Conn()
+	waiterDone := make(chan *Lease[*fakeConn])
+	go func() {
+		waited, err := pool.Acquire(context.Background())
+		if err != nil {
+			t.Error(err)
+		}
+		waiterDone <- waited
+	}()
+	for pool.Stats().Waiting != 1 {
+		runtime.Gosched()
+	}
+	replacement, err := lease.Redial(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !refused.closed.Load() || replacement.Conn() == refused || d.dials() != 2 {
+		t.Fatalf("Redial must close the connection and dial a new one (closed %v, dials %d)", refused.closed.Load(), d.dials())
+	}
+	if stats := pool.Stats(); stats.Open != 1 || stats.Discarded != 1 || stats.Waiting != 1 {
+		t.Fatalf("stats = %+v; want the one place handed to the redial while the waiter waits", stats)
+	}
+	lease.Release() // the redialled lease is spent: a no-op
+	if pool.Stats().Open != 1 {
+		t.Fatal("a Release of the redialled lease changed the pool")
+	}
+	replacement.Release()
+	waited := <-waiterDone
+	if waited.Conn() != replacement.Conn() {
+		t.Fatal("the waiter should be served by the replacement")
+	}
+	waited.Release()
+}
+
+// The backoff a failed dial earned holds back checkouts that would dial, not a
+// Redial: the connection it replaces did not fail to dial.
+func TestRedialIsNotHeldByDialBackoff(t *testing.T) {
+	d := &dialer{}
+	now := newClock()
+	pool := newPool(d, func(c *Config[*fakeConn]) {
+		c.MaxConns = 2
+		c.Now = now.Now
+		c.Jitter = func(limit time.Duration) time.Duration { return limit - 1 }
+	})
+	defer func() { _ = pool.Close() }()
+	lease, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.setFail(errors.New("refused"))
+	if _, err := pool.Acquire(context.Background()); err == nil {
+		t.Fatal("the second dial should fail")
+	}
+	d.setFail(nil)
+	replacement, err := lease.Redial(context.Background())
+	if err != nil {
+		t.Fatalf("Redial inside the backoff window = %v; want a new connection", err)
+	}
+	replacement.Release()
+}
+
+// A lease already given back has no place to hand on: Redial checks out like
+// Acquire, and on a closed pool it fails with ErrClosed.
+func TestRedialOfASpentLeaseAcquires(t *testing.T) {
+	d := &dialer{}
+	pool := newPool(d, nil)
+	lease, _ := pool.Acquire(context.Background())
+	kept := lease.Conn()
+	lease.Release()
+	again, err := lease.Redial(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Conn() != kept || kept.closed.Load() || d.dials() != 1 {
+		t.Fatalf("a spent lease's Redial must check out the pooled connection, not close it (dials %d)", d.dials())
+	}
+	_ = pool.Close()
+	if _, err := again.Redial(context.Background()); !errors.Is(err, ErrClosed) {
+		t.Fatalf("Redial on a closed pool = %v, want ErrClosed", err)
+	}
+}
+
 func TestDeadConnectionIsNeverHandedOut(t *testing.T) {
 	d := &dialer{}
 	pool := newPool(d, nil)

@@ -22,19 +22,17 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
-	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/hoarddb/hoarddb-bson/bson"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
+	"github.com/hoarddb/hoarddb-go/internal/auth"
 )
 
 const (
@@ -91,22 +89,6 @@ func (m *ctxMutex) LockContext(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-// loginRequest is the AUTH body. It is the client-side twin of the server's LoginRequest,
-// declared here so this package does not import the server.
-type loginRequest struct {
-	Username        string   `bson:"username"`
-	Password        string   `bson:"password"`
-	ProtocolVersion uint32   `bson:"protocol_version"`
-	Capabilities    []string `bson:"capabilities"`
-	Client          string   `bson:"client"`
-}
-
-// authFailure is the body of an AUTH_FAIL frame.
-type authFailure struct {
-	Reason  uint8  `bson:"reason"`
-	Message string `bson:"message,omitempty"`
 }
 
 // Client is an authenticated session with a cluster, reached through the node it was dialled at.
@@ -282,6 +264,10 @@ func Dial(ctx context.Context, opts Options) (*Client, error) {
 	if opts.PoolSize == 0 {
 		opts.PoolSize = defaultPoolSize
 	}
+	opts, err := withLogin(opts)
+	if err != nil {
+		return nil, err
+	}
 	insecureNotice := &sync.Once{}
 	conn, reader, minLength, err := connect(ctx, opts, opts.Addr, insecureNotice)
 	if err != nil {
@@ -367,9 +353,32 @@ func (c *Client) release(id [16]byte) {
 	c.state.Unlock()
 }
 
-// connect opens one TLS connection to addr and logs in on it. Dial and a redial both
-// use it, so a redial applies the same server pins and the same login.
+// withLogin is opts with the Login every dial of the Client logs in with: Options.Login, or one
+// made from User and Password. The Client keeps no copy of the password: the Login wipes its
+// own after the one derivation.
+func withLogin(opts Options) (Options, error) {
+	switch {
+	case opts.Login != nil && opts.Password != "":
+		return opts, errors.New("ring: Options.Login and Options.Password are both set, and a Login carries its own password. " +
+			"Set Options.Login alone to share one Login across Clients, or Options.User and Options.Password alone for a Client that logs in by itself")
+	case opts.Login != nil && opts.User != "" && opts.User != opts.Login.User():
+		return opts, fmt.Errorf("ring: Options.User is %q and Options.Login logs in as %q. Leave Options.User empty when you set Options.Login", opts.User, opts.Login.User())
+	case opts.Login != nil:
+		opts.User = opts.Login.User()
+	default:
+		opts.Login = NewLogin(opts.User, opts.Password)
+		opts.Password = ""
+	}
+	return opts, nil
+}
+
+// connect opens one TLS connection to addr and logs in on it with opts.Login. Dial and a
+// redial both use it, so a redial applies the same server pins and the same Login. A Login that
+// will not log in now (it ended, or holds off) fails the dial before anything is dialled.
 func connect(ctx context.Context, opts Options, addr string, insecureNotice *sync.Once) (net.Conn, *bufio.Reader, int32, error) {
+	if err := opts.Login.inner.Ready(); err != nil {
+		return nil, nil, 0, loginFailure(opts.Login, addr, err)
+	}
 	policy, err := trustPolicy(opts, insecureNotice)
 	if err != nil {
 		return nil, nil, 0, err
@@ -393,7 +402,7 @@ func connect(ctx context.Context, opts Options, addr string, insecureNotice *syn
 	// under it; that is how Close and a cancelled call stop a redial.
 	stopWatch := context.AfterFunc(dialCtx, func() { _ = raw.Close() })
 	reader := bufio.NewReader(raw)
-	minLength, err := login(dialCtx, opts, addr, raw, reader)
+	info, err := exchangeOn(dialCtx, opts.Login, addr, raw, reader)
 	if err != nil {
 		stopWatch()
 		_ = raw.Close()
@@ -403,7 +412,23 @@ func connect(ctx context.Context, opts Options, addr string, insecureNotice *syn
 		_ = raw.Close()
 		return nil, nil, 0, fmt.Errorf("ring: the login to %s was cut off: %w", addr, dialCtx.Err())
 	}
-	return raw, reader, minLength, nil
+	return raw, reader, info.PasswordMinLength, nil
+}
+
+// exchangeOn runs the login exchange on a connection whose reader has not started, so the
+// exchange reads its replies itself, under the context's deadline.
+func exchangeOn(ctx context.Context, login *Login, addr string, conn net.Conn, reader *bufio.Reader) (auth.Info, error) {
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			return auth.Info{}, fmt.Errorf("ring: setting the login deadline: %w", err)
+		}
+		defer func() { _ = conn.SetDeadline(time.Time{}) }()
+	}
+	info, err := login.inner.Exchange(ctx, &frameConn{conn: conn, reader: reader, addr: addr, user: login.User()}, addr)
+	if err != nil {
+		return auth.Info{}, loginFailure(login, addr, err)
+	}
+	return info, nil
 }
 
 // capRefusal reads the server's "connection limit reached" refusal, which is an error frame
@@ -417,61 +442,6 @@ func capRefusal(payload []byte) (string, bool) {
 		return "", false
 	}
 	return refusal.Message, true
-}
-
-// login runs AUTH before the reader goroutine starts, so it reads the reply itself. It returns the shortest new
-// password the server reported in AUTH_OK, 0 when it reported none.
-func login(ctx context.Context, opts Options, addr string, conn net.Conn, reader *bufio.Reader) (passwordMinLength int32, err error) {
-	body, err := bson.Marshal(loginRequest{Username: opts.User, Password: opts.Password, Client: clientName})
-	if err != nil {
-		return 0, fmt.Errorf("ring: encoding the login: %w", err)
-	}
-	if deadline, ok := ctx.Deadline(); ok {
-		if err := conn.SetDeadline(deadline); err != nil {
-			return 0, fmt.Errorf("ring: setting the login deadline: %w", err)
-		}
-		defer func() { _ = conn.SetDeadline(time.Time{}) }()
-	}
-	id, err := hoarddbwire.NewRequestID()
-	if err != nil {
-		return 0, fmt.Errorf("ring: making the login's request id: %w", err)
-	}
-	if err := hoarddbwire.WriteFrame(conn, hoarddbwire.Frame{Op: hoarddbwire.OpAuth, ID: id, Payload: body}); err != nil {
-		return 0, fmt.Errorf("ring: sending the login to %s: %w", addr, err)
-	}
-	reply, err := hoarddbwire.ReadFrame(reader)
-	if err != nil {
-		hint := ""
-		if errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) {
-			hint = ". If the server closed the connection without a word it may be refusing connections from this host past its limit " +
-				"(HOARDDB_TCP_MAX_CONNS_PER_IP, 64 by default): " + capFix
-		}
-		return 0, fmt.Errorf("ring: reading the login reply from %s: %w%s", addr, err, hint)
-	}
-	switch reply.Op {
-	case hoarddbwire.OpAuthOK:
-		if len(reply.Payload) == 0 {
-			return 0, nil
-		}
-		var accepted hoarddbwire.AuthResponse
-		if err := bson.Unmarshal(reply.Payload, &accepted); err != nil {
-			return 0, fmt.Errorf("ring: decoding the login reply from %s: %w. Check that the server is a hoarddb server of this version", addr, err)
-		}
-		return accepted.PasswordMinLength, nil
-	case hoarddbwire.OpAuthFail:
-		var failure authFailure
-		detail := "wrong user or password"
-		if len(reply.Payload) > 0 && bson.Unmarshal(reply.Payload, &failure) == nil && failure.Message != "" {
-			detail = failure.Message
-		}
-		return 0, fmt.Errorf("ring: %s rejected the login of user %q: %s. Check the user name and the password in Options: %w", addr, opts.User, detail, errAuthRejected)
-	case hoarddbwire.OpError:
-		if message, ok := capRefusal(reply.Payload); ok {
-			return 0, fmt.Errorf("ring: %s refused this connection (%w): %s. %s", addr, ErrTooManyConnections, strings.TrimSuffix(message, "; retry shortly"), capFix)
-		}
-		return 0, fmt.Errorf("ring: %s refused the login of user %q: %w", addr, opts.User, refusalError(reply.Payload))
-	}
-	return 0, fmt.Errorf("ring: %s answered the login with opcode %s", addr, reply.Op)
 }
 
 // capFix is the fix that goes with a connection refused for the per-source limit.

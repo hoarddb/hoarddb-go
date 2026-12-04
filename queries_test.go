@@ -29,7 +29,7 @@ import (
 
 func TestConsistentGetNeedsTheCapability(t *testing.T) {
 	var frames atomic.Int32
-	server := startFake(t, serveFramesWith([]string{"auth_token", "get_fast"}, func(c *fakeConn, request hoarddbwire.Frame, _ int) bool {
+	server := startFake(t, serveFramesWith([]string{"get_fast"}, func(c *fakeConn, request hoarddbwire.Frame, _ int) bool {
 		frames.Add(1)
 		c.errorFrame(request, int32(hoarddbwire.CodeInternal), "the driver should not have sent this")
 		return true

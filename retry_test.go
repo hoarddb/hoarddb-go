@@ -387,30 +387,39 @@ func TestCancelledCallDoesNotPoisonThePool(t *testing.T) {
 	}
 }
 
-// NOT_AUTHENTICATED: log that connection in again, once, and resend the request
-// once if it is a read; a write is not resent.
-func TestNotAuthenticatedReauthenticatesOnce(t *testing.T) {
-	script := func(log *frameLog, refusals int) func(*fakeConn) {
+// NOT_AUTHENTICATED ends that connection's login, and a connection runs one
+// exchange: the driver discards it and opens a new one, which runs a fresh
+// exchange from the keys the client holds (the password is wiped after the
+// first one, so it cannot derive again), and sends a read once more on it; a
+// write is not resent. Once per call (GAP-50 spec section 17 item 3).
+func TestNotAuthenticatedRedialsWithAFreshExchange(t *testing.T) {
+	type served struct {
+		log      frameLog
+		logins   atomic.Int32
+		refused  atomic.Int32
+		getsOnTo sync.Map // connection index to GET count
+	}
+	script := func(state *served, refusals int32) func(*fakeConn) {
 		return func(c *fakeConn) {
-			first, _, ok := c.authRequest()
+			proof, _, ok := c.authRequest()
 			if !ok {
 				return
 			}
-			c.authOK(first, "token-1", time.Hour)
-			refused := 0
+			state.logins.Add(1)
+			c.authOK(proof)
 			for {
 				frame, err := c.read()
 				if err != nil {
 					return
 				}
-				log.add(frame.Op)
+				state.log.add(frame.Op)
 				switch {
-				case frame.Op == hoarddbwire.OpAuth:
-					c.authOK(frame, "token-2", time.Hour)
-				case refused < refusals:
-					refused++
-					c.errorFrame(frame, 12, "connection not authenticated; send AUTH first")
+				case state.refused.Load() < refusals:
+					state.refused.Add(1)
+					c.errorFrame(frame, int32(hoarddbwire.CodeNotAuthenticated), "connection not authenticated; log in again")
 				case frame.Op == hoarddbwire.OpGet:
+					count, _ := state.getsOnTo.LoadOrStore(c.index, new(atomic.Int32))
+					count.(*atomic.Int32).Add(1)
 					c.send(frame, hoarddbwire.OpGetResponse, hoarddbwire.GetResponse{Found: true, Data: adaDocument(t)})
 				default:
 					c.send(frame, frame.Op, hoarddbwire.InsertResponse{ID: "ada", Success: true})
@@ -418,48 +427,63 @@ func TestNotAuthenticatedReauthenticatesOnce(t *testing.T) {
 			}
 		}
 	}
-	t.Run("a read is resent on the same connection", func(t *testing.T) {
-		var log frameLog
-		server := startFake(t, script(&log, 1))
+	t.Run("a read is resent once on a new connection", func(t *testing.T) {
+		var state served
+		server := startFake(t, script(&state, 1))
 		client := mustConnect(t, server.uri())
 		if _, err := client.Database("app").Bucket("users").Get(testContext(t), "ada"); err != nil {
 			t.Fatalf("Get: %v", err)
 		}
-		if log.count(hoarddbwire.OpAuth) != 1 || log.count(hoarddbwire.OpGet) != 2 || server.connections.Load() != 1 {
-			t.Fatalf("AUTH %d, GET %d, connections %d; want 1 AUTH and 2 GETs on the one connection",
-				log.count(hoarddbwire.OpAuth), log.count(hoarddbwire.OpGet), server.connections.Load())
+		if got := state.log.count(hoarddbwire.OpGet); got != 2 {
+			t.Fatalf("GET sent %d times, want 2: the refused one and one resend", got)
+		}
+		if state.logins.Load() != 2 || server.connections.Load() != 2 {
+			t.Fatalf("%d exchanges on %d connections; want a new connection with its own exchange", state.logins.Load(), server.connections.Load())
+		}
+		if count, found := state.getsOnTo.Load(2); !found || count.(*atomic.Int32).Load() != 1 {
+			t.Fatal("the resent GET was not answered on the new connection")
 		}
 		if retries := client.PoolStats().Retries; retries != 1 {
 			t.Fatalf("PoolStats().Retries = %d, want 1", retries)
 		}
+		if stats := client.PoolStats(); stats.Discarded != 1 {
+			t.Errorf("PoolStats = %+v; the refused connection must be discarded", stats)
+		}
 	})
 	t.Run("a write is not resent", func(t *testing.T) {
-		var log frameLog
-		server := startFake(t, script(&log, 1))
+		var state served
+		server := startFake(t, script(&state, 1))
 		client := mustConnect(t, server.uri())
 		_, err := client.Database("app").Bucket("users").Put(testContext(t), "ada", hoarddb.Map{"Name": "Ada"})
-		if !errors.Is(err, hoarddb.ErrNotAuthenticated) || !strings.Contains(err.Error(), "send AUTH first") {
+		if !errors.Is(err, hoarddb.ErrNotAuthenticated) || !strings.Contains(err.Error(), "log in again") {
 			t.Fatalf("err = %v, want ErrNotAuthenticated with the server's sentence", err)
 		}
-		if log.count(hoarddbwire.OpAuth) != 1 || log.count(hoarddbwire.OpPut) != 1 {
-			t.Fatalf("AUTH %d, PUT %d; want the connection logged in again and the write not resent",
-				log.count(hoarddbwire.OpAuth), log.count(hoarddbwire.OpPut))
+		if got := state.log.count(hoarddbwire.OpPut); got != 1 {
+			t.Fatalf("PUT sent %d times; a write is not resent", got)
 		}
-		// The connection was logged in again, so the next call uses it.
-		if _, err := client.Database("app").Bucket("users").Get(testContext(t), "ada"); err != nil || server.connections.Load() != 1 {
-			t.Fatalf("Get after re-authentication = %v on %d connections; want success on the same connection", err, server.connections.Load())
+		if stats := client.PoolStats(); stats.Discarded != 1 {
+			t.Errorf("PoolStats = %+v; the refused connection must be discarded, not kept", stats)
+		}
+		if _, err := client.Database("app").Bucket("users").Get(testContext(t), "ada"); err != nil {
+			t.Fatalf("Get after the refused write: %v", err)
+		}
+		if state.logins.Load() != 2 || server.connections.Load() != 2 {
+			t.Fatalf("%d exchanges on %d connections; the next call must log a new connection in", state.logins.Load(), server.connections.Load())
 		}
 	})
 	t.Run("only once per call", func(t *testing.T) {
-		var log frameLog
-		server := startFake(t, script(&log, 2))
+		var state served
+		server := startFake(t, script(&state, 2))
 		client := mustConnect(t, server.uri())
 		_, err := client.Database("app").Bucket("users").Get(testContext(t), "ada")
 		if !errors.Is(err, hoarddb.ErrNotAuthenticated) {
-			t.Fatalf("err = %v, want ErrNotAuthenticated after one re-authentication", err)
+			t.Fatalf("err = %v, want ErrNotAuthenticated after one redial", err)
 		}
-		if log.count(hoarddbwire.OpAuth) != 1 || log.count(hoarddbwire.OpGet) != 2 {
-			t.Fatalf("AUTH %d, GET %d; want exactly 1 and 2", log.count(hoarddbwire.OpAuth), log.count(hoarddbwire.OpGet))
+		if got := state.log.count(hoarddbwire.OpGet); got != 2 {
+			t.Fatalf("GET sent %d times, want exactly 2", got)
+		}
+		if state.logins.Load() != 2 || server.connections.Load() != 2 {
+			t.Fatalf("%d exchanges on %d connections; want exactly one redial", state.logins.Load(), server.connections.Load())
 		}
 	})
 }

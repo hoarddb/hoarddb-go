@@ -50,7 +50,7 @@ type hostEntry struct {
 // fallback for an unreachable node, not a load-balancing policy.
 type dialer struct {
 	settings    *config
-	session     *auth.Session
+	session     *auth.Login
 	known       *trust.KnownServers
 	dialTimeout time.Duration
 	now         func() time.Time
@@ -195,19 +195,34 @@ func (d *dialer) pin(index int) string     { return d.hosts[index].pin }
 // deadline, not the caller's context, ended the attempt.
 func (d *dialer) classify(address string, err error, timedOut bool) error {
 	var (
-		unknown     *trust.UnknownServerError
-		changed     *trust.KeyChangedError
-		mismatch    *trust.MismatchError
-		unsupported *trust.UnsupportedKeyError
-		unsafeFile  *trust.UnsafeFileError
-		conflicting *trust.ConflictingEntriesError
-		ended       *auth.EndedError
-		holding     *auth.HoldingOffError
-		rejection   *auth.Rejection
-		unexpected  *auth.UnexpectedReplyError
-		refused     *hoarddbwire.RefusedError
+		unknown         *trust.UnknownServerError
+		changed         *trust.KeyChangedError
+		mismatch        *trust.MismatchError
+		unsupported     *trust.UnsupportedKeyError
+		unsafeFile      *trust.UnsafeFileError
+		conflicting     *trust.ConflictingEntriesError
+		ended           *auth.EndedError
+		holding         *auth.HoldingOffError
+		rejection       *auth.Rejection
+		unexpected      *auth.UnexpectedReplyError
+		refused         *hoarddbwire.RefusedError
+		passwordChanged *auth.PasswordChangedError
+		proof           *auth.ServerProofError
+		lagging         *auth.LaggingNodeError
+		challenge       *auth.ChallengeRefusedError
 	)
 	switch {
+	case errors.As(err, &passwordChanged):
+		return &Error{Code: CodePasswordChanged, Op: "connect", Target: address, Err: err, Message: passwordChanged.Error() +
+			". The driver keeps no password after its first login, so it cannot log in again by itself."}
+	case errors.As(err, &proof):
+		return &Error{Code: CodeServerProofFailed, Op: "connect", Target: address, Err: err, Message: proof.Error() +
+			". This client will not log in again; check that the address is your hoardDB node before you create a new one."}
+	case errors.As(err, &lagging):
+		return &Error{Code: CodeUnavailable, Op: "connect", Target: address, Err: err, Message: lagging.Error() + "."}
+	case errors.As(err, &challenge):
+		return &Error{Code: CodeInternal, Op: "connect", Target: address, Err: err, Message: challenge.Error() +
+			". This may not be a hoardDB driver port, or the server is a different version; check the address."}
 	case errors.As(err, &unknown):
 		return d.untrusted(address, unknown)
 	case errors.As(err, &changed):
@@ -346,13 +361,16 @@ func (d *dialer) authFailed(address string, rejection *auth.Rejection) *Error {
 	case hoarddbwire.AuthFailInternal:
 		failure.Message = fmt.Sprintf("the node at %s cannot authenticate anyone yet; it has no user configuration (it may be starting up or cut off from the cluster)."+
 			" The next host is tried, or retry shortly.%s", address, verbatim)
-	case hoarddbwire.AuthFailTokenExpired, hoarddbwire.AuthFailTokenInvalid, hoarddbwire.AuthFailTokenUnsupported:
-		failure.Message = fmt.Sprintf("authentication as %q failed: the server rejected the token (%s) and there is no password to fall back to. "+
-			"Connect with a password (WithCredentials, or user:password@ in the connection string).%s", user, rejection.Reason, verbatim)
-	default:
+	case hoarddbwire.AuthFailExchange:
+		failure.Message = fmt.Sprintf("the server refused the login exchange of %q.%s This driver and the server disagree about how to log in; "+
+			"upgrade whichever is older. The driver does not retry it.", user, verbatim)
+	case hoarddbwire.AuthFailCredentials, 0:
 		failure.Message = fmt.Sprintf("authentication as %q failed: the server rejected the credentials. This driver does not retry a failed login. "+
 			"The root password is whatever %s was when the server first started, or the contents of <data dir>/root.password if the server generated one.%s",
 			user, envRootPassword, verbatim)
+	default:
+		failure.Message = fmt.Sprintf("the server refused the login of %q for a reason this driver does not know (%s); it is not reported as a credential failure.%s "+
+			"The driver and the server may be different versions; upgrade whichever is older.", user, rejection.Reason, verbatim)
 	}
 	return failure
 }

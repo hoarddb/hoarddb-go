@@ -6,100 +6,152 @@ The first frame on every connection. Language-neutral; binds every driver.
 
 ## 1. The exchange
 
-After TLS, the driver sends `AUTH` (`0x01`) with this BSON payload:
+A login is a **challenge-response exchange** (mechanism `scram-argon2id`: the message grammar of RFC 5802
+with Argon2id as the derivation). The password never crosses the wire, and the server stores nothing that
+can log in. After TLS there are four frames, each answer echoing the request ID of the frame it answers:
 
-| Field | Type | Meaning |
+| # | Frame | From | Payload (BSON) |
+|---|---|---|---|
+| 1 | `AUTH` (`0x01`) | client | `{mechanism: "scram-argon2id", message: <client-first>, protocol_version, capabilities, client}` |
+| 2 | `AUTH_CHALLENGE` (`0x05`) | server | `{message: <server-first>}` |
+| 3 | `AUTH_PROOF` (`0x06`) | client | `{message: <client-final>}` |
+| 4 | `AUTH_OK` (`0x02`) or `AUTH_FAIL` (`0x03`) | server | see below |
+
+The three messages are text:
+
+```
+client-first = "n,,n=" saslname ",r=" client-nonce
+server-first = "r=" client-nonce server-nonce ",s=" base64(salt) ",i=" passes ",k=" memory-KiB ",l=" lanes
+client-final = "c=biws,r=" client-nonce server-nonce ",p=" base64(ClientProof)
+server-final = "v=" base64(ServerSignature)
+```
+
+`saslname` is the username with `,` written `=2C` and `=` written `=3D` (upper-case hex only). The client
+nonce is 24 random bytes as standard base64; the server draws its own 24 bytes per connection. Base64 is
+standard, padded and canonical. The `AUTH` frame's `username` and `password` members are **not used**: a
+frame that carries a `password` or a `token` is refused `EXCHANGE`.
+
+| `AUTH` member | Type | Meaning |
 |---|---|---|
-| `username` | string | the user |
-| `password` | string | the password; ignored when `token` is non-empty |
+| `mechanism` | string | exactly `scram-argon2id` |
+| `message` | string | client-first |
 | `protocol_version` | integer | `1`, the protocol major (the ALPN `hoarddb/1`); `0` means the client did not say, and the Go ring client sends `0` |
 | `capabilities` | array of strings | what the client supports; send `[]` today. **Never send `pipeline_window=<n>`**: it was never implemented. Unknown strings are ignored by the server |
 | `client` | string | the driver's name and version, for the server's logs (the Go ring client sends `hoarddb-go`); a program may append its own name (the URI's `clientName`) |
-| `token` | string, optional | a resumption token (section 3); when present, the password in the same frame is ignored |
+
+**The derivation.** With the password's UTF-8 bytes as given (no normalisation), the salt `s` and the work
+factor `t` passes, `m` KiB and `p` lanes from server-first:
+
+```
+SaltedPassword  = Argon2id(password, s, t, m, p, 32)     version 0x13
+ClientKey       = HMAC-SHA256(SaltedPassword, "Client Key")
+StoredKey       = SHA-256(ClientKey)
+ServerKey       = HMAC-SHA256(SaltedPassword, "Server Key")
+AuthMessage     = client-first-bare "," server-first "," "c=biws,r=" client-nonce server-nonce
+ClientProof     = ClientKey XOR HMAC-SHA256(StoredKey, AuthMessage)
+ServerSignature = HMAC-SHA256(ServerKey, AuthMessage)
+```
+
+`client-first-bare` is client-first without its `n,,`. The server holds `s`, the work factor, `StoredKey`
+and `ServerKey` (the last two masked under a key of its own), so a copy of its store cannot produce a
+`ClientProof`, and it runs no Argon2 at login. A proof is bound to the server nonce of one connection, and
+the first proof consumes it.
+
+**What a driver checks.**
+
+1. **The challenge, before it derives.** The combined nonce starts with the client's own nonce and
+   carries a server nonce of at least 24 characters; the attributes are exactly `r`, `s`, `i`, `k`, `l`
+   in that order; and the work factor lies in the window below. Anything else ends the login, so a
+   hostile node cannot make a client allocate gigabytes or spin for minutes.
+2. **`server_final`, first.** The `AUTH_OK` carries `server_final` (`v=<ServerSignature>`). The driver
+   verifies it before it adopts any other field of the reply (protocol version, capabilities,
+   `password_min_length`, server version) and before it marks the connection usable. A reply that does
+   not verify, or an `AUTH_OK` without `server_final`, ends the session: the peer holds no credential for
+   this user, so it is not the node it claims to be, or its user store is damaged. Nothing is sent after
+   the login. The exchange is not bound to the TLS session, so it does not tell the client that the TLS
+   peer is that node; pin the server's key (`trust.md`).
+
+| Credential window | Range |
+|---|---|
+| memory `m` | 65,536 to 131,072 KiB |
+| passes `t` | 3 to 6 |
+| lanes `p` | 1 to 16 |
+| salt | 16 to 64 bytes |
 
 **Success** is `AUTH_OK` (`0x02`):
 
 | Field | Type | Meaning |
 |---|---|---|
 | `success` | bool | `true` |
-| `token` | string | a resumption token, when the server has the `auth_token` capability |
+| `server_final` | string | `v=<base64 ServerSignature>`; verified first (above) |
 | `message` | string | human text |
-| `token_expires_at` | integer, Unix seconds | when this token expires |
-| `token_deadline` | integer, Unix seconds | when the chain of refreshed tokens ends; never extended by a refresh |
 | `protocol_version` | integer | the server's protocol major |
 | `server_version` | string | the server's version |
 | `capabilities` | array of strings | `wire.md` section 6 |
 | `password_min_length` | integer | the server's shortest accepted new password, in characters (section 5) |
 
-**Failure** is `AUTH_FAIL` (`0x03`) with `{reason (integer), message (string, optional)}`. An **empty**
-`AUTH_FAIL` payload, which older servers send, is read as `CREDENTIALS`; zero is not a valid reason.
+**Failure** is `AUTH_FAIL` (`0x03`) with `{reason (integer), message (string, optional)}`, at either server
+step. An **empty** `AUTH_FAIL` payload is read as `CREDENTIALS`; zero is not a valid reason.
 
 | `reason` | Name | What the driver does |
 |---|---|---|
 | 1 | `CREDENTIALS` | stop. Never retry the same password. The error says which user and that the driver does not retry |
-| 2 | `TOKEN_EXPIRED` | fall back to the password, **once**, on a **new** connection |
-| 3 | `TOKEN_INVALID` | same as 2 |
-| 4 | `TOKEN_UNSUPPORTED` | the server has no tokens: discard tokens and use the password |
+| 2, 3, 4 | retired | named the login tokens that no longer exist (`TOKEN_EXPIRED`, `TOKEN_INVALID`, `TOKEN_UNSUPPORTED`). The server never sends them and they are never reassigned; a driver that receives one reports a refusal with its number, and never treats it as a credential failure or a prompt to retry |
 | 5 | `PROTOCOL_MISMATCH` | stop; the message names both versions; the error names the upgrade to do |
 | 6 | `RATE_LIMITED` | back off; **no credential was checked**; do not loop (section 4) |
-| 7 | `ALREADY_AUTHED` | a second password AUTH on a connection that used its one (section 2): a driver bug, or a retry on the same connection |
-| 8 | `INTERNAL` | a server-side failure, or a node that has not yet received its user configuration, or a cluster follower whose copy of it is too old. Not a credential failure: retryable on another node or after a short wait |
+| 7 | `ALREADY_AUTHED` | a second login on a connection that is logged in or already used its one exchange (section 2): a driver bug, or a retry on the same connection |
+| 8 | `INTERNAL` | a server-side failure, or a node that cannot answer a login yet: it has not received its user configuration, it has no cluster password key, or it cannot reach the cluster's majority to confirm that its users are current. Not a credential failure: retryable on another node or after a short wait |
+| 9 | `EXCHANGE` | the exchange broke its grammar or its order, or carried a `password` or a `token`. Ends the login: the same frames would break the same rule again |
 
 The message is passed to the caller verbatim; the driver adds what happened and what to do, and never
-a password or token.
+a password.
 
-## 2. One password attempt per connection
+## 2. One login per connection
 
-The server claims a connection's single password AUTH **before** it checks the password, so a failed
-password AUTH spends it: a second password AUTH on the same connection is refused `ALREADY_AUTHED`.
-**After any failed password AUTH, a driver closes the connection and dials a new one** if it tries
-again at all. The one exception is the busy refusal that checked no credential (`RATE_LIMITED` issued
-by the server's derivation gate), which gives the claim back.
+The server claims a connection's single exchange **when it receives client-first**, before it checks
+anything, so a failed login spends it, and a second `AUTH` on the same connection is refused
+`ALREADY_AUTHED`, whether the connection is logged in (for its own name or another) or its exchange failed.
+**After any failed login, a driver closes the connection and dials a new one** if it tries again at all. A
+`RATE_LIMITED` refusal is a new dial after the hold (section 4). A connection is logged in as one user for
+its whole life; there is no refresh and no second login on it.
 
-A token AUTH is exempt: it may be sent on an already authenticated connection, which is how a
-connection refreshes its token.
+## 3. One derivation per session
 
-## 3. Tokens
-
-A token is a **resumption credential**: minted by a successful password AUTH, presented only in
-`AUTH.token` (never per request), and accepted on another connection to the same server. A token a
-node does not accept (for example after failing over to another host) is answered `TOKEN_INVALID`,
-which the fallback below handles. Integers here, as everywhere, are decoded at any width (`wire.md` section 3). Two lifetimes:
-
-- `token_expires_at`: the token's own expiry (900 s by default).
-- `token_deadline`: the end of the refresh chain (12 hours by default, jittered ±10 % per chain). A
-  refresh returns a new token with a new `token_expires_at` and the **same** `token_deadline`.
-
+Derivation is the slow step (about 33 ms and 64 MiB at the defaults), and it happens in the **client**.
 A driver:
 
-1. keeps the password in memory only as long as it may need it again (it will, at `token_deadline`);
-2. after the first password AUTH, presents the **token**, not the password, on every new connection, so
-   the server does not repeat a deliberately slow password verification for each connection a pool opens;
-3. refreshes at **half** of the token's lifetime, with **one refresh in flight per client**
-   (single-flight), by sending a token AUTH on a connection it already holds;
-4. when `token_deadline` has passed, or the server answers `TOKEN_EXPIRED` / `TOKEN_INVALID`, falls back
-   to the password **once**, staggering the fallback with jitter so a pool of connections does not
-   stampede (see "What 'once' is scoped to" below);
-5. ignores the token entirely when `capabilities` lacks `auth_token`.
+1. copies the password into a byte slice it owns and keeps no string of it;
+2. takes the session's **one derivation slot** when the first connection reads server-first: it derives
+   once, keeps `{salt, work factor, ClientKey, ServerKey}`, and **wipes and drops the password bytes**.
+   Connections that arrive meanwhile wait on the slot and then use the keys. A pool of any size, to any
+   number of nodes, derives once (every node holds the same row);
+3. answers every later connection's challenge from the keys, with no Argon2;
+4. verifies `server_final` on every connection (section 1).
 
-**What "once" is scoped to.** One password login is in flight **per client, per host** at a time, not
-one per connection. A pool that loses its token does not send a password AUTH on each of its
-connections: the first connection that needs to re-authenticate takes the client's single login slot,
-and every other connection waits for the token that login returns and resumes with it. The token is
-accepted on another connection to the same server, which is what makes the wait work. The password
-AUTH frame itself is unchanged: this is the driver's own serialisation, not a wire rule.
+**When the keys no longer fit.** A server-first whose salt or work factor differs from the cached ones
+means the account's password changed, or the account was dropped and made again. The driver sends **no
+proof** (the password is gone, so it could not derive anyway). A node that has not yet applied a change a
+moment old can also show an old salt, so the mismatch fails that one dial with a retryable error and
+records the foreign salt; the session ends when the same foreign salt is seen again after 5 seconds or
+from a second node, with the error `the password for user "<user>" changed; reconnect with the new
+password (create a new Client with it)`. No Argon2 runs on either path. A driver discards a salt sighting
+when a login on the current salt succeeds. **A node that answers a login has caught up with the cluster's
+leader on users first**, so a first login right after a create or a password change succeeds at any node
+(a login at a lagging node waits for it, and a node that cannot reach the majority refuses with `INTERNAL`).
 
-Why it matters: the server derives Argon2 under a process-wide slot budget (its `auth_max_derivations`,
-`GOMAXPROCS` by default) and a login that cannot get a slot within five seconds is refused
-`RATE_LIMITED`; every password AUTH also spends one of the connection's single attempts (section 2). A
-pool of eight connections logging in at once spends eight derivations and can trip the per-address
-failed-login limiter on one wrong password. The one exception is a `RATE_LIMITED` refusal that checked
-no credential: the connection may retry the same AUTH after a backoff, which is what section 4's
-figure is for.
+**The session ends** on `CREDENTIALS` (fresh keys: a wrong password; cached keys: a re-created or
+re-peppered account), `EXCHANGE`, `PROTOCOL_MISMATCH`, a `server_final` that does not verify, an `AUTH_OK`
+without `server_final`, or the changed-password case above. After it ends, every later dial of the pool
+returns the same error at once with no round trip: 64 sockets produce one error, not 64 exchanges.
+`RATE_LIMITED` holds off as section 4 says. **A `NOT_AUTHENTICATED` answer on a pooled connection** (for
+example after the user was disabled and enabled again) discards that connection, opens a new one with a
+fresh exchange from the cached keys, and retries the call once under the retry rules of `errors.md`.
 
-A token is not an API key: it expires and is minted by a password. A driver offers no "API key"
-option. A token supplied by the program (the URI's `authToken`, or an option) is used for the first
-connection and refreshed like any other.
+**There is no resume credential and no API key.** A driver offers none: a connection string with an
+`authToken` parameter is refused naming the parameter (`trust.md`).
+
+**Limit, stated plainly.** A driver cannot wipe the string the caller passed it, nor Argon2's own
+buffers. It holds no copy of its own after the first derivation.
 
 ## 4. The failed-login limiter
 
@@ -108,20 +160,24 @@ The server counts consecutive authentication failures **per source address**:
 - from the 5th failure, the next attempt is delayed 1 s, doubling per failure to a cap of 30 s;
 - at 20 failures (operator-tunable; 0 disables the limiter) the address is refused outright for 60 s with
   `RATE_LIMITED`, and the connection is closed (the refusal's message says so: `The server is closing
-  this connection; wait out the window, then reconnect and retry with the correct password.`; the busy
-  refusal, which keeps the connection open, does not);
-- the count is forgotten after 15 minutes without a failure, and cleared by a successful password AUTH;
-- wrong passwords, unknown users and rejected tokens count; a `RATE_LIMITED` refusal does not.
+  this connection; wait out the window, then reconnect and retry with the correct password.`);
+- the count is forgotten after 15 minutes without a failure, and **a successful login does not clear it**,
+  so guesses cannot be hidden between logins to an account of one's own. An IPv6 address is counted
+  together with the others in its /64; an IPv4 address is counted alone. The count is per node, so a cluster
+  of N nodes allows up to N times the limit before every node refuses the address;
+- a failed proof (a wrong password, or an account that is unknown or disabled) counts; a `client-first`
+  frame counts nothing, since it checks no credential, but a locked-out address is refused before it is
+  given a salt; a `RATE_LIMITED` refusal does not count.
 
 A driver's own hold after a `RATE_LIMITED` refusal is **5 seconds, with jitter**, before it tries again
-(at all). That is the handbook's rule for every driver, so two of them behave
+(at all). That is the handbook's rule for every driver (owner ruling, 2026-10-19), so two of them behave
 alike against one server. The server names no figure and will not: its refusal says only "a jittered
 backoff".
 The refusal already says which refusal it is: the ledger's text names the failure count and the 60 s
-window, and the derivation gate's text says the password was not checked and lists what ends the storm
-(pooled connections, a session token, or a higher `HOARDDB_AUTH_MAX_DERIVATIONS`). A driver reports
-that message and waits out the hold; it does not shorten the hold because its own deadline is shorter
-— it reports the refusal when the deadline expires instead.
+window, and the other, which closes the connection too, says that too many logins from the address were
+being checked at once, that this one was not checked and that it counts toward no limit. A driver
+reports that message and waits out the hold; it does not shorten the hold because its own deadline is
+shorter — it reports the refusal when the deadline expires instead.
 
 **A driver never retries a failed AUTH in a loop**, and never retries `CREDENTIALS`, `RATE_LIMITED` or
 `PROTOCOL_MISMATCH` at all. A failed login in a loop is the credential-stuffing pattern the limiter
@@ -137,12 +193,13 @@ tear its pool down because one AUTH was refused.
   credential and answers one sentence, `invalid username or password`, for a wrong password, an unknown
   user and a disabled user, and it answers the same way when the account's stored credential names key
   material this node no longer holds (the server-side reason stays in its log). A follower whose copy of
-  the user configuration lags does **not** answer `CREDENTIALS` for a password the master already
-  replaced: it either verifies against the copy it has (and refuses the old password exactly as the
-  master would) or, past the staleness bound, answers `INTERNAL` (below). So a driver never re-sends a
+  the user configuration lags does **not** answer `CREDENTIALS` for a password the cluster already
+  replaced: before it answers a login, a node confirms with the leader that its users are current and
+  waits until it has applied them, so it either offers the current salt or, when it cannot reach the
+  majority, answers `INTERNAL` (below). So a driver never re-sends a
   password it was told is wrong: not on this host, not on another, not after a wait. The one password
-  this must not block is a **new** one: after the program changes a password, the client discards the
-  old token and authenticates with the new password on a fresh connection.
+  this must not block is a **new** one: after the program changes a password, it makes a new client
+  with the new password (section 3), which derives again on a fresh connection.
 - **`PROTOCOL_MISMATCH` is per host and per attempt, not per client.** The server names both versions
   (`server speaks protocol N, client sent M`) before any credential work. A driver fails **that host**
   with an error naming the upgrade, and keeps serving the other hosts of the pool: during a rolling
@@ -150,20 +207,19 @@ tear its pool down because one AUTH was refused.
   nothing left to talk to, and then the error the caller sees is that host's. A driver never retries
   the same host with the same protocol major, because the answer cannot change until one side is
   upgraded.
-- **`RATE_LIMITED` is a wait, not a failure.** It asserts that no credential was checked. The per-address
-  ledger's refusal (20 consecutive failures, tunable by `HOARDDB_TCP_AUTH_MAX_FAILS`) closes the
-  connection, so the retry is a new dial after the back-off above; the derivation-gate refusal
-  (`password was not checked: the server waited … for a free password-hashing slot`) leaves the
-  connection open and gives back the connection's one password attempt, so the same connection may
-  re-send the same AUTH. Neither is a credential failure and neither is retried in a loop.
+- **`RATE_LIMITED` is a wait, not a failure.** It asserts that no credential was checked. Both of the
+  per-address refusals (20 consecutive failures, tunable by `HOARDDB_TCP_AUTH_MAX_FAILS`) close the
+  connection, so the retry is a new dial after the back-off above. Neither is a credential failure and
+  neither is retried in a loop.
 - **`INTERNAL` is the one retryable refusal**, and only on another node or after a wait: it covers a
-  node that has not yet received its user configuration and a follower past
-  `auth_config_max_staleness_seconds` (300 s by default), both of which carry a message saying so. A
-  driver may retry it, bounded by the caller's deadline, preferably on another host; it never retries it
-  against the same host in a tight loop.
-- **`TOKEN_EXPIRED` / `TOKEN_INVALID` / `TOKEN_UNSUPPORTED`** are the fallback of section 3, not a retry
-  of a failed login: they are answered once, by falling back to the password on a new connection, and
-  a second refusal of that password is `CREDENTIALS`, which ends it.
+  node that has not yet received its user configuration or its cluster password key, and a node that
+  cannot reach the cluster's majority to confirm that its users are current, each with a message saying
+  so. A driver may retry it, bounded by the caller's deadline, preferably on another host; it never
+  retries it against the same host in a tight loop.
+- **Reasons 2 to 4 are retired.** A driver that receives one reports it with its number; it is not a
+  fallback and not a retry.
+- **`EXCHANGE` and `ALREADY_AUTHED` are never retried on the same connection.** They mean the driver
+  broke the exchange; a new connection with a fresh exchange is the only way on.
 
 ## 5. Users and roles
 
@@ -177,7 +233,7 @@ never that every user is an administrator.
 The root user exists from the first start: `admin` by default (`HOARDDB_ROOT_USER`), with the password
 from `HOARDDB_ROOT_PASSWORD` (or the file named by `HOARDDB_ROOT_PASSWORD_FILE`); when neither is set on
 a first start from a terminal the server asks for one, and a first start with no terminal refuses,
-writes nothing and says to set one. Only the password's hash is stored; the password is never written to disk,
+writes nothing and says to set one. Only a salted record that cannot log in by itself is stored; the password is never written to disk,
 so a driver's tests supply `HOARDDB_ROOT_PASSWORD` rather than read it back.
 
 When a user is dropped or disabled, the server closes that user's live connections (`wire.md`
@@ -185,7 +241,9 @@ section 8).
 
 A driver that offers user administration derives the Argon2id credential itself and sends only that, so
 the server never sees the new password and cannot measure it; section 6.2 gives the derivation, the
-payloads and the policy the driver applies.
+payloads and the policy the driver applies. (The credential of section 6.2 is the salt and the two keys
+of section 1: the driver sends `StoredKey` and `ServerKey`, never `SaltedPassword` or `ClientKey`, and the
+server masks the two keys under a key of its own and keeps those.)
 
 ## 6. User administration: the seven `RING_ADMIN` commands
 
@@ -223,21 +281,26 @@ and applied once (the server remembers an ID for ten minutes). The reads need no
 
 ### 6.2 The credential the driver derives
 
-`credential` is `{algo, salt, hash, memory, iterations, parallelism}`, members in that order:
+`credential` is `{algo, salt, stored_key, server_key, memory, iterations, parallelism}`, members in that
+order:
 
 | Member | Type | Value |
 |---|---|---|
-| `algo` | string | exactly `argon2id` |
+| `algo` | string | exactly `scram-argon2id` |
 | `salt` | binary | 16 to 64 bytes, fresh and random; a salt another account already stores is refused |
-| `hash` | binary | exactly 32 bytes, the Argon2id output |
-| `memory` | int64 | KiB, 1 to 2^32-1 |
-| `iterations` | int64 | 1 to 2^32-1 |
-| `parallelism` | int32 | 1 to 255 |
+| `stored_key` | binary | exactly 32 bytes, `SHA-256(ClientKey)` |
+| `server_key` | binary | exactly 32 bytes, `HMAC-SHA256(SaltedPassword, "Server Key")` |
+| `memory` | int64 | KiB, 65,536 to 131,072 |
+| `iterations` | int64 | 3 to 6 |
+| `parallelism` | int32 | 1 to 16 |
 
-Derive with **Argon2id version `0x13`** and the password. The wire checks the shape only: the work-factor
-window an account may use is the server's (`auth.argon2_memory` and `auth.argon2_iterations`), and a value
-outside it is refused `INVALID_ARGUMENT` with a message naming the permitted range. The salt and the hash
-are binary, not base64.
+Derive with **Argon2id version `0x13`** and the password, exactly as section 1 does, and send the salt
+and the two keys the derivation leaves. A client derives at the floor of the window above — 64 MiB, 3
+passes, 4 lanes, a 16-byte salt — which is what the Go ring client sends. **Only the two keys go on the
+wire**: never the password, and never the Argon2id output (`SaltedPassword`), which logs in by itself; a
+credential member named `hash` is refused by name for that reason. The window is fixed by the cluster,
+not by a setting: a value outside it is refused `INVALID_ARGUMENT` with a message naming the permitted
+range. The salt and the keys are binary, not base64.
 
 A driver does not send the password, so **the server cannot measure it**: the driver applies the password
 policy itself, before deriving. It refuses a password shorter than `AUTH_OK`'s `password_min_length`,
@@ -254,9 +317,12 @@ rather than guess.
 | `show_users` | `revision`, `user_drop_seq`, `users` |
 | `describe_user` | `user_drop_seq`, `user` |
 
-A `user` is `{name, roles, enabled, epoch, created_ms, password_changed_ms, revision}`; the times are Unix
-milliseconds. `revision` is what a later change of that account sends as `expect_seq`. **No reply carries a
-salt, a hash or a key.** `describe_user`, or a change, of a user that does not exist is `NOT_FOUND`.
+A `user` is `{name, roles, enabled, login_generation, created_ms, password_changed_ms, revision}`; the
+times are Unix milliseconds. `login_generation` counts how often the account's login changed and nothing
+else: a new password, or a disable, moves it, and it is not carried in any login frame. `revision` is what
+a later change of that account sends as `expect_seq`. **No reply carries a salt, a key or anything else a
+login proof could be built from.** `describe_user`, or a change, of a user that does not exist is
+`NOT_FOUND`.
 
 ## 7. User-administration refusals
 
@@ -280,42 +346,32 @@ it, and an `alter_user` or `revoke_role` that leaves it without those roles are 
 
 **Retry.** Resend a change under the same request ID (section 6.1) after a lost answer or `UNAVAILABLE`:
 a repeat of an applied change is answered success and is not applied twice. Every other code in the table
-is `never` in `errors.md` section 6. In a cluster, users are the cluster's and the limitations page of the server's user
-documentation lists the limits of this build (a member cut off from the others keeps serving the users it last applied).
+is `never` in `errors.md` section 6. In a cluster, users are the cluster's and `limitations.md` lists the
+limits of this build (a member cut off from the majority refuses logins).
 
 ## 8. What a user change does to a live session
 
-A user change reaches a live session at its next AUTH or token refresh, never in the middle of a
-request, and the refusal a driver sees depends on which kind of change it was. This is the part a
-driver's session handling depends on, so it is stated rather than left to the server's internals.
+A user change reaches a live session at its next login, never in the middle of a request, and the refusal
+a driver sees depends on which kind of change it was. This is the part a driver's session handling depends
+on, so it is stated rather than left to the server's internals.
 
-| The change | A token minted before it | Why |
+| The change | A connection logged in before it | A login after it |
 |---|---|---|
-| a **password** change (`alter_user` with `credential`) | `TOKEN_INVALID` (`3`) on the next AUTH or refresh | the server bumps the account's revocation counter, and a token whose counter is stale is invalid |
-| the account **disabled** (`alter_user` with `enabled: false`) | `TOKEN_INVALID` (`3`) on the next refresh; the server also **closes that user's live connections** | the counter is bumped, and a disabled account's sessions are closed |
-| the account **dropped** | `TOKEN_INVALID` (`3`) on the next refresh; live connections are closed | the token's subject no longer exists |
-| a **role set replaced** by `alter_user` with `roles` and neither `credential` nor `enabled: false` | still accepted, and the refreshed token carries only the roles both the record and the presented token hold: a removed role is gone, and an added one is not picked up | the counter is not bumped; a refresh narrows to the intersection of the record and the presented token, never widens |
-| one grant **added or removed** by `grant_role` / `revoke_role` (that changed something: granting a grant the user holds, or revoking one it lacks, is a no-op that bumps nothing) | `TOKEN_INVALID` (`3`) on the next AUTH or refresh | each of these bumps the revocation counter; the live connection is not closed, and the password fallback of section 3 mints a token with the new roles |
+| a **password** change (`alter_user` with `credential`) | the server closes that user's live connections | a new salt is challenged, so keys derived from the old password no longer fit (section 3); the old password is refused `CREDENTIALS` |
+| the account **disabled** (`alter_user` with `enabled: false`) | the server closes that user's live connections | refused `CREDENTIALS` |
+| the account **dropped** | the server closes that user's live connections | refused `CREDENTIALS`; an account created again under the same name has a new salt, so old keys fail against it |
+| a **role set replaced** by `alter_user` with `roles` and neither `credential` nor `enabled: false` | not closed; it keeps the roles it logged in with | the new roles |
+| one grant **added or removed** by `grant_role` / `revoke_role` | not closed; it keeps the roles it logged in with | the new roles |
 
-**A revoked token is `TOKEN_INVALID`, never `CREDENTIALS`.** That distinction is what a session handler
-is built on: `TOKEN_INVALID` is the fallback of section 3 (authenticate again with the password, once,
-on a new connection), and `CREDENTIALS` means the password itself is wrong and is never retried. A driver
-therefore must not treat `TOKEN_INVALID` as the end of the session: the password may still be right and
-the user may simply have changed it elsewhere.
-
-`TOKEN_EXPIRED` (`2`) is the other half of the same rule: it means a signature-valid token that is past
-its own expiry or past `token_deadline`, which is the ordinary refresh boundary, not a revocation. A
-driver tells them apart by the `reason` and handles both the same way (section 3 item 4).
+A closed connection answers its next request `NOT_AUTHENTICATED` and is closed; the driver opens a new one
+with a fresh exchange (section 3). On a node without a cluster the sessions a user holds on other nodes are
+not touched; in a cluster every member ends its own sessions of that user when it applies the change.
 
 Two consequences a driver states in its own documentation:
 
-- a password change made by another process ends this client's session at its next refresh, and the
-  client's next call authenticates with the password it holds — which is now the old one, so it fails
-  `CREDENTIALS`. That is not a driver bug; the program must supply the new password.
-- a role change takes effect at the next AUTH or refresh, not immediately: a call made in the seconds
-  after a revoke may still be authorized with the old grants of the live connection. After `grant_role`
-  or `revoke_role` the next refresh is refused `TOKEN_INVALID` and the password fallback of section 3
-  authenticates with the new roles. After a role set replaced by `alter_user` the refresh succeeds and
-  only narrows: a role newly added appears only on a **new password login**, because a refresh keeps
-  what the presented token already carried. A driver that needs new authority now authenticates with
-  the password again.
+- a password change made by another process ends this client's session: its keys no longer fit and the
+  password is gone, so the client reports that the password changed and the program must make a new client
+  with the new one. That is not a driver bug.
+- a role change takes effect at the next login, not immediately: a call made in the seconds after a revoke
+  may still be authorized with the old grants of the live connection. A program that needs the new
+  authority now changes the password, or disables the user, to end the session, or opens a new connection.

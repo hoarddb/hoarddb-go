@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hoarddb/hoarddb-bson/bson"
+
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 )
 
@@ -105,10 +107,36 @@ func (l *link) readLoop(conn net.Conn, reader *bufio.Reader) {
 		waiter, ok := l.pending[frame.ID]
 		delete(l.pending, frame.ID)
 		l.state.Unlock()
+		if loginRevoked(frame) {
+			// The server closes a connection whose login it revoked. It is ended here, before the
+			// caller sees the refusal, so the caller's one resend (memberPool.roundtrip) dials a
+			// new connection instead of meeting this one.
+			l.fail(conn, fmt.Errorf("ring: %s revoked the login of this connection: %w", l.addr, refusalError(frame.Payload)))
+			if ok {
+				waiter <- frame
+			}
+			return
+		}
 		if ok {
 			waiter <- frame // buffered, and this goroutine is its only sender
 		}
 	}
+}
+
+// notAuthenticatedCode is the transport's refusal of a request on a connection whose login the
+// server revoked: the account was dropped, disabled or given a new password. Like the cap
+// refusal it is a code of the transport's error frame, not a ring error.
+const notAuthenticatedCode = 0x0C
+
+// loginRevoked reports whether frame is the server's NOT_AUTHENTICATED refusal.
+func loginRevoked(frame hoarddbwire.Frame) bool {
+	if frame.Op != hoarddbwire.OpError {
+		return false
+	}
+	var refusal struct {
+		Code int32 `bson:"code"`
+	}
+	return bson.Unmarshal(frame.Payload, &refusal) == nil && refusal.Code == notAuthenticatedCode
 }
 
 // fail records why conn ended and wakes every waiter. Only the first reason is kept. A
@@ -331,7 +359,7 @@ func (l *link) dialOnce(ctx context.Context, patient bool) error {
 			// slot is held for capHold. A full server is asked again then; a key that is not
 			// pinned stays refused until the options change, and asking sooner is noise.
 			l.holdSlot(err)
-		case dialFailed:
+		case dialFailed, dialLoginWaits:
 			l.noteDialFailure(err)
 			l.noteRedialFailure()
 		case dialCallerGaveUp: // the caller's own deadline or cancel is not the server's fault

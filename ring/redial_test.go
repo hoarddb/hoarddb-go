@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
+	"github.com/hoarddb/hoarddb-go/internal/fakelogin"
 )
 
 // pingServer answers every request with "ok", except one whose payload is "die": the server
@@ -205,7 +206,7 @@ func TestRedialAuthFailureIsFinal(t *testing.T) {
 		if logins.Add(1) == 1 {
 			return false
 		}
-		conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthFail, ID: frame.ID})
+		conn.authFail(frame, hoarddbwire.AuthFailCredentials, fakelogin.CredentialsText)
 		return true
 	}
 	client := dialFake(t, server)

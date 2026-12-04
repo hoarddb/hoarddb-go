@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/hoarddb/hoarddb-bson v0.8.4
-	github.com/hoarddb/hoarddb-wire v0.2.0
+	github.com/hoarddb/hoarddb-wire v0.3.0
 )
 
 require (

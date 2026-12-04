@@ -87,7 +87,8 @@ func TestDecodeAuthFail(t *testing.T) {
 	}{
 		{"empty payload from an older server is CREDENTIALS", nil, AuthFailCredentials, ""},
 		{"int32 reason", mustMarshal(t, map[string]any{"reason": int32(6), "message": "slow down"}), AuthFailRateLimited, "slow down"},
-		{"every named reason", mustMarshal(t, map[string]any{"reason": int64(2)}), AuthFailTokenExpired, ""},
+		{"an int64 reason", mustMarshal(t, map[string]any{"reason": int64(9)}), AuthFailExchange, ""},
+		{"a retired reason keeps its number", mustMarshal(t, map[string]any{"reason": int32(2)}), AuthFailReason(2), ""},
 		{"reason zero is not valid, so CREDENTIALS", mustMarshal(t, map[string]any{"reason": int32(0)}), AuthFailCredentials, ""},
 		{"absent reason", mustMarshal(t, map[string]any{"message": "no"}), AuthFailCredentials, "no"},
 		{"reason from a newer server", mustMarshal(t, map[string]any{"reason": int32(99)}), AuthFailReason(99), ""},
@@ -123,8 +124,8 @@ func TestErrorCodeNamesAndValues(t *testing.T) {
 		t.Errorf("unknown code String = %q", got)
 	}
 	reasons := map[AuthFailReason]string{
-		1: "CREDENTIALS", 2: "TOKEN_EXPIRED", 3: "TOKEN_INVALID", 4: "TOKEN_UNSUPPORTED",
-		5: "PROTOCOL_MISMATCH", 6: "RATE_LIMITED", 7: "ALREADY_AUTHED", 8: "INTERNAL",
+		1: "CREDENTIALS", 2: "UNKNOWN(2)", 3: "UNKNOWN(3)", 4: "UNKNOWN(4)",
+		5: "PROTOCOL_MISMATCH", 6: "RATE_LIMITED", 7: "ALREADY_AUTHED", 8: "INTERNAL", 9: "EXCHANGE",
 	}
 	for reason, name := range reasons {
 		if reason.String() != name {
@@ -133,9 +134,9 @@ func TestErrorCodeNamesAndValues(t *testing.T) {
 	}
 }
 
-func TestAuthRequestWireNames(t *testing.T) {
-	encoded, err := codec.Marshal(AuthRequest{
-		Username: "root", Password: "pw", ProtocolVersion: 1, Capabilities: []string{"x"}, Client: "hoarddb-go/0.0.0",
+func TestAuthExchangeRequestWireNames(t *testing.T) {
+	encoded, err := codec.Marshal(AuthExchangeRequest{
+		Mechanism: MechanismScramArgon2id, Message: "n,,n=root,r=abc", ProtocolVersion: 1, Capabilities: []string{"x"}, Client: "hoarddb-go/0.0.0",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -144,38 +145,27 @@ func TestAuthRequestWireNames(t *testing.T) {
 	if err := codec.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"username", "password", "protocol_version", "capabilities", "client"} {
+	for _, name := range []string{"mechanism", "message", "protocol_version", "capabilities", "client"} {
 		if _, present := fields[name]; !present {
-			t.Errorf("AuthRequest has no wire field %q; fields are %v", name, fields)
+			t.Errorf("AuthExchangeRequest has no wire field %q; fields are %v", name, fields)
 		}
 	}
-	if _, present := fields["token"]; present {
-		t.Error("an empty token must be omitted so a password AUTH frame stays byte-identical")
-	}
-	withToken, err := codec.Marshal(AuthRequest{Username: "root", Token: "abc"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tokenFields map[string]any
-	if err := codec.Unmarshal(withToken, &tokenFields); err != nil {
-		t.Fatal(err)
-	}
-	if tokenFields["token"] != "abc" {
-		t.Errorf("token field = %v, want abc", tokenFields["token"])
+	if len(fields) != 5 {
+		t.Errorf("AuthExchangeRequest encodes %v; want exactly the five members of spec section 4.1", fields)
 	}
 }
 
 func TestAuthResponseDecodesAnyIntegerWidth(t *testing.T) {
 	payload := mustMarshal(t, map[string]any{
-		"success": true, "token": "tok", "token_expires_at": int32(1000), "token_deadline": int64(5000),
-		"protocol_version": int32(1), "server_version": "v9", "capabilities": []string{"auth_token", "get_fast"},
+		"success": true, "protocol_version": int32(1), "server_version": "v9", "capabilities": []string{"get_fast"},
+		"server_final": "v=abc", "password_min_length": int64(12),
 	})
 	var response AuthResponse
 	if err := codec.Unmarshal(payload, &response); err != nil {
 		t.Fatal(err)
 	}
-	if !response.Success || response.Token != "tok" || response.TokenExpiresAt != 1000 || response.TokenDeadline != 5000 ||
-		response.ServerVersion != "v9" || len(response.Capabilities) != 2 {
+	if !response.Success || response.ProtocolVersion != 1 || response.ServerVersion != "v9" || len(response.Capabilities) != 1 ||
+		response.ServerFinal != "v=abc" || response.PasswordMinLength != 12 {
 		t.Fatalf("decoded %+v", response)
 	}
 }
@@ -273,4 +263,15 @@ func sameInt64(got, want *int64) bool {
 		return got == want
 	}
 	return *got == *want
+}
+
+// TestRetiredAuthReasonsAreUnknown: reasons 2 to 4 were the resumption-token
+// refusals, retired with tokens and never reassigned; the wire vectors decode
+// them as UNKNOWN(n) ("auth refused: unknown reason 2" to 4).
+func TestRetiredAuthReasonsAreUnknown(t *testing.T) {
+	for reason, want := range map[AuthFailReason]string{2: "UNKNOWN(2)", 3: "UNKNOWN(3)", 4: "UNKNOWN(4)", 9: "EXCHANGE"} {
+		if got := reason.String(); got != want {
+			t.Errorf("AuthFailReason(%d) = %q, want %q", uint8(reason), got, want)
+		}
+	}
 }

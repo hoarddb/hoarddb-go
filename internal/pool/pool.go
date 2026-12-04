@@ -173,6 +173,40 @@ func (lease *Lease[C]) Discard() {
 	lease.once.Do(func() { lease.pool.release(lease.entry, true) })
 }
 
+// Redial closes the leased connection and dials a new one in its place, for a
+// connection the server stopped serving (NOT_AUTHENTICATED) when the call goes
+// on a new one. The new connection takes the closed one's place under MaxConns
+// ahead of waiting checkouts, and the backoff of earlier dial failures does not
+// hold it back: the closed connection did not fail to dial. A lease already
+// released or discarded, or whose connection another lease discarded, has no
+// place to hand on, and Redial checks out as [Pool.Acquire] does.
+func (lease *Lease[C]) Redial(ctx context.Context) (*Lease[C], error) {
+	pool := lease.pool
+	handedOn := false
+	var closing []C
+	lease.once.Do(func() {
+		pool.mu.Lock()
+		lease.entry.inFlight--
+		if pool.removeLocked(lease.entry) {
+			pool.stats.Discarded++
+			closing = append(closing, lease.entry.conn)
+			if !pool.closed {
+				pool.dialing++
+				handedOn = true
+			}
+		}
+		if !handedOn {
+			pool.broadcast()
+		}
+		pool.mu.Unlock()
+	})
+	closeAll(closing)
+	if !handedOn {
+		return pool.Acquire(ctx)
+	}
+	return pool.dial(ctx)
+}
+
 // Adopt puts an already authenticated connection into the pool, idle. It
 // reports false, and closes the connection, if the pool is closed or full.
 func (pool *Pool[C]) Adopt(conn C) bool {

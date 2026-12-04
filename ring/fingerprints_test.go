@@ -51,7 +51,7 @@ func TestDialAcceptsAnyOfFingerprints(t *testing.T) {
 		"an empty entry is skipped":  func(o *Options) { o.Fingerprint, o.Fingerprints = "", []string{"", server.fingerprint} },
 	} {
 		t.Run(name, func(t *testing.T) {
-			options := Options{Addr: server.addr(), User: "root", Password: "pw"}
+			options := Options{Addr: server.addr(), User: "root", Password: fakePassword}
 			mutate(&options)
 			client, err := Dial(testContext(t), options)
 			if err != nil {
@@ -71,7 +71,7 @@ func TestDialRefusesAServerThatMatchesNoPinAndNamesThemAll(t *testing.T) {
 	server.onAuth = func(hoarddbwire.Frame) { authFrames.Add(1) }
 	wrongA, wrongB := otherFingerprint(t), otherFingerprint(t)
 	for _, insecure := range []bool{false, true} {
-		options := Options{Addr: server.addr(), User: "root", Password: "pw", Fingerprint: wrongA, Fingerprints: []string{wrongB}, Insecure: insecure}
+		options := Options{Addr: server.addr(), User: "root", Password: fakePassword, Fingerprint: wrongA, Fingerprints: []string{wrongB}, Insecure: insecure}
 		client, err := Dial(testContext(t), options)
 		var mismatch *trust.MismatchError
 		if !errors.As(err, &mismatch) {
@@ -129,7 +129,7 @@ func TestTrustPolicyOrderAndRefusals(t *testing.T) {
 func TestKnownServersAloneStillDials(t *testing.T) {
 	server := startFakeServer(t, func(*fakeConn, hoarddbwire.Frame) {})
 	known := knownServersFile(t, server.addr(), presentedKey(t, server.addr()))
-	client, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: "pw", KnownServers: known})
+	client, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: fakePassword, KnownServers: known})
 	if err != nil {
 		t.Fatalf("Dial with KnownServers alone: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestInsecureIsLoud(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	server := startFakeServer(t, func(*fakeConn, hoarddbwire.Frame) {})
-	client, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: "pw", Insecure: true})
+	client, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: fakePassword, Insecure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestInsecureWarnsOncePerClientAcrossRedials(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	server := pingServer(t)
 	dial := func() *Client {
-		client, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: "pw", Insecure: true})
+		client, err := Dial(testContext(t), Options{Addr: server.addr(), User: "root", Password: fakePassword, Insecure: true})
 		if err != nil {
 			t.Fatal(err)
 		}

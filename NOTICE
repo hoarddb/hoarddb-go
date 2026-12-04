@@ -16,3 +16,8 @@ its own licence, reproduced in that project's source distribution:
     derives from, with their licences.
 
 The Go standard library is used under its BSD-3-Clause licence.
+
+  golang.org/x/crypto (argon2 package)
+    Licence: BSD-3-Clause
+    Copyright 2009 The Go Authors.
+    Used for: password hashing (argon2) in ring/users.go.

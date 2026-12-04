@@ -20,7 +20,7 @@
 // keyed is a method of a [Bucket]:
 //
 //	client, err := ring.Dial(ctx, ring.Options{
-//		Addr: "127.0.0.1:7433", User: "root", Password: pw, Insecure: true, // local development only
+//		Addr: "127.0.0.1:7433", User: "admin", Password: pw, Insecure: true, // local development only
 //	})
 //	if err != nil { ... }
 //	defer client.Close()
@@ -71,6 +71,13 @@
 // whose resend is lost too, and a batch whose connection ended, is never sent again: retry it
 // with [WithRequestID].
 // [Options.NoResend] turns every second send off.
+//
+// The same three refusals send an admin read (a describe, a show, [Client.SeedingStatus],
+// [Client.ShowUsers], [Client.DescribeUser]), [Client.CreateDatabase], [Client.CreateBucket], a
+// [Bucket.List] and a [Bucket.Count] again until the call's deadline. Every other admin call, and a
+// batch, is not sent again after one of them: the refusal comes back. [Options.OnRetry], when set,
+// is called as each wait begins, with the code, the number of refused sends, the elapsed time and
+// the limit.
 //
 // The header of a keyed request (bucket id, declaration version, schema version seen) is
 // learned from the RING_ADMIN reply and cached per bucket. A SCHEMA_NOT_CURRENT refusal

@@ -53,9 +53,10 @@ var writeOpcodes = []string{
 // same request.
 type leg5Case struct {
 	vector string
-	// forgeAuth makes the proxy answer the client's first login itself, so the
-	// server sees an unauthenticated connection.
-	forgeAuth bool
+	// refuseUnauthenticated makes the proxy relay the server's NOT_AUTHENTICATED
+	// to the first data request, as the server answers on a connection whose
+	// login it ended.
+	refuseUnauthenticated bool
 	// write marks a case whose call is a data write although its vector's request
 	// is another opcode: the vector carries no write_outcome, so the driver must
 	// call the outcome unknown and add its advice after the server's sentence.
@@ -73,10 +74,10 @@ var leg5Cases = []leg5Case{
 		_, err := client.Database(request.text("database")).CreateBucket(ctx, request.text("name"), hoarddb.StoreType(request.text("type")))
 		return err
 	}},
-	// The vector's request is a GET; through the public API a read is logged in
-	// again and resent (handbook/errors.md section 6), so the refusal reaches the
-	// caller on a write to the same address.
-	{vector: "request before authentication", forgeAuth: true, write: true, call: func(ctx context.Context, client *hoarddb.Client, request requestOf) error {
+	// The vector's request is a GET; through the public API a read is resent on
+	// a new connection (handbook/errors.md section 6), so the refusal reaches
+	// the caller on a write to the same address.
+	{vector: "request before authentication", refuseUnauthenticated: true, write: true, call: func(ctx context.Context, client *hoarddb.Client, request requestOf) error {
 		_, err := bucketFor(client, request).Put(ctx, request.text("key"), hoarddb.Map{"Name": "Ada"})
 		return err
 	}},
@@ -177,8 +178,8 @@ func replayError(t *testing.T, file *conformance.File, vector conformance.Vector
 		return err
 	}
 	proxy := servertest.StartProxy(t, server)
-	if tc.forgeAuth {
-		proxy.ForgeNextAuth()
+	if tc.refuseUnauthenticated {
+		proxy.RefuseNextRequestUnauthenticated()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -211,13 +212,13 @@ func replayError(t *testing.T, file *conformance.File, vector conformance.Vector
 	} else if failure.Message != want {
 		return fmt.Errorf("message %q; want the server's sentence verbatim: %q", failure.Message, want)
 	}
-	if tc.forgeAuth {
-		// The server refused the first request on the connection the proxy
-		// logged in; the driver logged that same connection in again, once, and
-		// did not resend the write.
+	if tc.refuseUnauthenticated {
+		// The server refused the first request; the driver discarded that
+		// connection, logged a new one in with a fresh exchange, and did not
+		// resend the write.
 		seen := proxy.Connections()
-		if len(seen) != 1 || len(seen[0].Auths) != 2 || seen[0].Auths[1].Answer != hoarddbwire.OpAuthOK || seen[0].Auths[1].OnFreshConnection {
-			return fmt.Errorf("want one connection with the forged login and one real login after the refusal: %s", servertest.Describe(seen))
+		if len(seen) != 2 || len(seen[0].Auths) != 1 || len(seen[1].Auths) != 1 || seen[1].Auths[0].Answer != hoarddbwire.OpAuthOK {
+			return fmt.Errorf("want the refused connection and one new connection with its own exchange: %s", servertest.Describe(seen))
 		}
 		if len(proxy.Exchanges()) != 1 {
 			return fmt.Errorf("the write crossed the wire %d times, want once", len(proxy.Exchanges()))
@@ -225,32 +226,4 @@ func replayError(t *testing.T, file *conformance.File, vector conformance.Vector
 	}
 	t.Logf("%s: %v", vector.Error.Name, got)
 	return nil
-}
-
-// After NOT_AUTHENTICATED a read is resent, once, on the connection the driver
-// logged in again (handbook/errors.md section 6), against a real server.
-func TestReadAfterNotAuthenticatedIsResentOnce(t *testing.T) {
-	server := servertest.Start(t, servertest.Options{})
-	proxy := servertest.StartProxy(t, server)
-	proxy.ForgeNextAuth()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	client, err := hoarddb.Connect(ctx, fmt.Sprintf("hoarddb://%s:%s@%s/?fingerprint=%s",
-		server.User, server.Password, proxy.Address, proxy.Fingerprint))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = client.Close() }()
-
-	_, err = client.Database("app").Bucket("users").Get(ctx, "ada")
-	if !errors.Is(err, hoarddb.ErrNotFound) {
-		t.Fatalf("Get = %v; want the resent read's own answer, NOT_FOUND for a database that does not exist", err)
-	}
-	exchanges := proxy.Exchanges()
-	if len(exchanges) != 2 || hoarddbwire.DecodeError(exchanges[0].Response.Payload).Code != hoarddbwire.CodeNotAuthenticated {
-		t.Fatalf("want the GET refused NOT_AUTHENTICATED, then sent once more: %d exchanges", len(exchanges))
-	}
-	if seen := proxy.Connections(); len(seen) != 1 || len(seen[0].Auths) != 2 {
-		t.Fatalf("want both GETs and the second login on one connection: %s", servertest.Describe(seen))
-	}
 }

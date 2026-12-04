@@ -225,7 +225,7 @@ func newRouteSceneWith(t *testing.T, adjust func(scene *routeScene, opts *Option
 		pins = append(pins, member.server.fingerprint)
 	}
 	home := scene.members["node-a"].server
-	opts := Options{Addr: home.addr(), User: "root", Password: "pw", Fingerprints: pins, PoolSize: 1}
+	opts := Options{Addr: home.addr(), User: "root", Password: fakePassword, Fingerprints: pins, PoolSize: 1}
 	if adjust != nil {
 		adjust(scene, &opts)
 	}

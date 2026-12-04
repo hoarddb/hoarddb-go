@@ -176,6 +176,18 @@ func (p *memberPool) roundtrip(ctx context.Context, op hoarddbwire.Opcode, id [1
 	if err != nil {
 		return hoarddbwire.Frame{}, err
 	}
+	frame, err := chosen.roundtrip(ctx, op, id, payload)
+	if err != nil || !loginRevoked(frame) {
+		return frame, err
+	}
+	// NOT_AUTHENTICATED: the server refused the request unapplied because this connection's
+	// login was revoked, and the reader ended the connection. Sent once more, under the same
+	// id, on a connection that logs in afresh with the Login's keys (GAP-50 spec section 17
+	// item 3). A password change ends the Login at that login, and its error is returned; a
+	// second refusal is returned as it came.
+	if chosen, err = p.acquire(ctx); err != nil {
+		return hoarddbwire.Frame{}, err
+	}
 	return chosen.roundtrip(ctx, op, id, payload)
 }
 

@@ -2,16 +2,16 @@
 
 The Go module for hoardDB. Apache License 2.0.
 
-> **Status: pre-release (v0.1.2).** The API can still change between versions.
+> **Status: pre-release.** The API can still change between versions.
 
     go get github.com/hoarddb/hoarddb-go
 
-Go 1.26 or later. The module requires the `hoarddb-bson` codec and `hoarddb-wire`; nothing
-else beyond the standard library.
+Go 1.26 or later. The module requires the `hoarddb-bson` codec, the `hoarddb-wire` codec and
+`golang.org/x/crypto` (Argon2id, for the login and the user commands); nothing else beyond the standard library.
 
 ## Two packages, and which one to use
 
-A hoardDB v1.1 server is a ring server. A bucket declares fields, and a field can be a
+A hoardDB server (v1.1 or later) is a ring server. A bucket declares fields, and a field can be a
 store (a queue, a table, a heap) that every document carries for itself. The `hoarddb`
 command line, `hoarddb dump` and `hoarddb restore` work on that data. This module holds
 two clients, and only one of them reaches it.
@@ -148,14 +148,60 @@ is what builds.
 - Databases and buckets: `CreateDatabase`, `ShowDatabases`, `DescribeDatabase`,
   `CreateBucket`, `AlterBucket`, `DropBucket`, `DescribeBucket`, `ShowBuckets`.
 - Documents: `Insert`, `Upsert`, `Update`, `Delete`, `Get`, `GetFields`, `List`, `Count`, and
-  `GetMany` for up to 255 reads in one request.
-- A document's stores: `Push`, `Pop`, `PopN`, `Peek`, `Claim`, `Ack`, `Release`, `Extend` on a
-  `fifoStore` or `lifoStore` field; `Put`, `Take`, `Inc`, `StoreGet` on a `hashStore` or
-  `btreeStore` field; `StoreCount` on any, and `StoreList` on any but a `blobStore`, which the
-  server refuses.
+  `GetMany` for any number of keys, sent in frames of up to 255.
+- A document's stores: `Push`, `PushMany`, `Pop`, `PopN` and `Peek` on a `fifoStore` or
+  `lifoStore` field; `PushHeap`, `PopN`, `Peek`, `PeekKeyed` and `StoreGet` on a `heapStore`
+  field; `Claim`, `Ack`, `Release` and `Extend` on a `fifoStore` or `lifoStore` field; `Put`,
+  `PutMany` and `Inc` on a `hashStore` or `btreeStore` field; `Take` and `StoreGet` on a
+  `hashStore` or `btreeStore`; `StoreCount` on any, and `StoreList` on any but a `blobStore`,
+  which the server refuses.
 - `NewBatch` sends up to 255 writes in one request. It is not a transaction.
+- Users: `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers`,
+  `DescribeUser` and `PasswordMinLength`.
 - `WithRequestID` makes a retried write safe: the server answers a request ID it has already
   applied from its dedupe window instead of applying the write twice.
+
+### Logging in: one Login per account
+
+Package `ring` logs in with a challenge-response exchange (scram-argon2id): the password never
+leaves the process. The first login derives the account's keys with Argon2id, which costs about
+100 ms and 64 MiB, and every later connection proves itself with those keys. A `Client` given
+`User` and `Password` does this once for its own pools. When one process opens several Clients as
+one account, make one `Login` and pass it to each, so the keys are derived once:
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"time"
+
+	"github.com/hoarddb/hoarddb-go/ring"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	login := ring.NewLogin("admin", os.Getenv("HOARDDB_ROOT_PASSWORD")) // derives once, for every Client
+	for _, addr := range []string{"localhost:7433", "localhost:7533"} {
+		client, err := ring.Dial(ctx, ring.Options{Addr: addr, Login: login, Fingerprints: []string{
+			os.Getenv("HOARDDB_FINGERPRINT_1"), os.Getenv("HOARDDB_FINGERPRINT_2")}})
+		if err != nil {
+			log.Fatal(err) // the message says what to do next
+		}
+		defer client.Close()
+	}
+}
+```
+
+A `Login` ends when the server refuses its password, when a node cannot prove it holds the
+account's credential (`ring.ErrServerProofFailed`), or when the password was changed
+(`ring.ErrPasswordChanged`); every later call returns that error at once. Make a new `Login` with
+the new password. A request the server refuses because the connection's login was revoked is sent
+once more on a new connection.
 
 ### One Client, a small pool of connections
 
@@ -197,7 +243,7 @@ holds the documents instead of being forwarded there one by one. A smaller call 
 node, as before.
 
 - **`Key.Local`** lets any copy answer, at the staleness a lone local read has. Keys sent with it
-  are grouped by copy holder, so fewer frames cover them (on five nodes at RF 3, three).
+  are grouped by copy holder, so fewer frames cover them.
 - **A node that cannot be reached is routed around.** Its keys go to the next node of their copy
   set, and to the dialled node when there is none. The server stays the authority: a node that
   is not the owner forwards the request or refuses it, and never answers wrongly. A frame whose
@@ -248,9 +294,8 @@ being waited out, the number of refused sends, the time spent and the limit, so 
 is waiting and why. It is not called when nothing is sent again. It may run from many goroutines at once, so
 it must be safe for concurrent use and return quickly.
 
-What it does not have yet: a connection URI, tokens, user
-administration (use the `hoarddb` command line), a push to a `heapStore` field, and routing of
-batches and lists by the ring (they go to the node it dialled, which forwards). The package
+What it does not have yet: a connection URI and routing of batches and lists by the ring
+(they go to the node it dialled, which forwards). The package
 documentation (`go doc github.com/hoarddb/hoarddb-go/ring`) and `handbook/api-go.md` have
 the whole API; `handbook/` describes the protocol.
 
@@ -531,13 +576,13 @@ does not decode into your type is `ErrInvalidArgument`, naming the key and the f
 - **User and password.** From the URI, else `WithCredentials`, else the environment:
   `HOARDDB_ROOT_USER` (default `admin`) and `HOARDDB_ROOT_PASSWORD`. Percent-encode
   `@ : / ? #` inside a user name or password (`p%40ss`: %40, %3A, %2F, %3F, %23);
-  an unencoded one can change which host the credentials go to. The driver never prints a password or
-  token, in an error or a log line.
+  an unencoded one can change which host the credentials go to. The driver never prints a password,
+  in an error or a log line. `authToken` is refused by name: login tokens no longer exist.
 - **Several hosts** are tried in the order written; the first that completes TLS and
   login wins. A host that fails is skipped for a while. **Against a v1.1.0 server, name one
   host:** each node keeps its own store for this package's data, so a second host is a
   different, separate set of buckets and not a fallback.
-- **Parameters:** `fingerprint`, `authToken`, `clientName`, `dialTimeoutMs`
+- **Parameters:** `fingerprint`, `clientName`, `dialTimeoutMs`
   (default 10000, per host). Anything else is an error that names the accepted ones.
   Settings that weaken security, such as `insecure` and `tls`, are refused in a
   URI on purpose: a URI is copied between environments.
@@ -696,11 +741,10 @@ to, and list this package's databases only, never the ring's.
 
 | Client | Server | Wire | What was run |
 |---|---|---|---|
-| package `ring`, v0.1.2 | hoardDB v1.1.1 and a v1.2 server (the CHANGELOG says which call needs which) | protocol 1 (ALPN `hoarddb/1`), the ring opcodes | the live table of every method (`TestRingEveryMethodAgainstAServer`) against a server built from the v1.1.1 tag, with `HOARDDB_SERVER_RELEASE=1`, and against one built from the stack that becomes v1.2 |
+| package `ring`, v0.1.3 | hoardDB v1.1.1 and v1.2.0 (the CHANGELOG says which call needs which) | protocol 1 (ALPN `hoarddb/1`), the ring opcodes | the live table of every method (`TestRingEveryMethodAgainstAServer`) against a server built from the v1.1.1 tag, with `HOARDDB_SERVER_RELEASE=1`, and against one built from the stack that became v1.2.0 |
 | root package `hoarddb`, v0.1.0 | hoardDB v1.1.0, the earlier engine's store only | protocol 1, the earlier engine's opcodes | the second quick start of this file and the thirteen programs under `examples/` other than `gin`, against a v1.1.0 server. The integration and conformance suites were last run against the server commit named in `testing/server.json`, which is older than v1.1.0, and have not been re-run against v1.1.0 |
 
-The root package uses these server capabilities: `auth_token` (tokens instead of passwords
-after login), `write_concern`, `consistent_get` (`Consistent()` reads) and `bucket_rf`
+The root package uses these server capabilities: `write_concern`, `consistent_get` (`Consistent()` reads) and `bucket_rf`
 (`WithReplicationFactor`, `AlterBucket`). A capability the server does not advertise is never
 sent: the call returns `ErrUnsupportedByServer` naming the capability and the server's version,
 and nothing goes on the wire. The root package is lockstep (one request per connection) and
@@ -738,10 +782,11 @@ Open, and not fixed here, all in the root package:
 
 ## Dependencies and licences
 
-The standard library, the BSON codec `github.com/hoarddb/hoarddb-bson` and the ring codec
-`github.com/hoarddb/hoarddb-wire`, both Apache-2.0. The root package uses the BSON codec only
-behind `internal/codec`, and none of its types appear in that package's API; package `ring`
-returns documents as the codec's `bson.Raw`. See `NOTICE`. The module imports nothing from the
+The standard library, the BSON codec `github.com/hoarddb/hoarddb-bson`, the ring codec
+`github.com/hoarddb/hoarddb-wire`, both Apache-2.0, and `golang.org/x/crypto`, BSD-3-Clause,
+whose Argon2id package `ring` derives the login's keys and account credentials with. The root package uses the BSON
+codec only behind `internal/codec`, and none of its types appear in that package's API; package
+`ring` returns documents as the codec's `bson.Raw`. See `NOTICE`. The module imports nothing from the
 server, which has a different licence; `go test` fails if it ever does, and
 `scripts/compliance-check.sh` checks the licence of every package the module builds and that
 no other database product is named in the tree. The Gin example is a separate module and

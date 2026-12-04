@@ -20,17 +20,17 @@ import (
 	"testing"
 )
 
-// The session is the one place a client keeps its password and token
-// (handbook/auth.md section 3, item 1): the parsed connection string and the
-// option settings let go of them once the session has them.
+// The login is the one place a client keeps its password (handbook/auth.md
+// section 3, item 1): the parsed connection string and the option settings let
+// go of it once the login has it.
 func TestClientKeepsCredentialsOnlyInTheSession(t *testing.T) {
 	for name, build := range map[string]func() (*Client, error){
 		"from the connection string": func() (*Client, error) {
-			return newClient("hoarddb://admin:uri-secret@127.0.0.1:1/?authToken=uri-token&fingerprint=SHA256:"+strings.Repeat("ab", 32), nil)
+			return newClient("hoarddb://admin:uri-secret@127.0.0.1:1/?fingerprint=SHA256:"+strings.Repeat("ab", 32), nil)
 		},
 		"from options": func() (*Client, error) {
 			return newClient("hoarddb://127.0.0.1:1/?fingerprint=SHA256:"+strings.Repeat("ab", 32),
-				[]Option{WithCredentials("admin", "option-secret"), WithToken("option-token")})
+				[]Option{WithCredentials("admin", "option-secret")})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -39,13 +39,11 @@ func TestClientKeepsCredentialsOnlyInTheSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = client.Close() }()
-			if client.settings.password != "" || client.settings.token != "" {
-				t.Errorf("the client's settings still hold a credential (password set: %v, token set: %v)",
-					client.settings.password != "", client.settings.token != "")
+			if client.settings.password != "" {
+				t.Error("the client's settings still hold the password")
 			}
-			if client.target.Password != "" || client.target.AuthToken != "" {
-				t.Errorf("the parsed connection string still holds a credential (password set: %v, token set: %v)",
-					client.target.Password != "", client.target.AuthToken != "")
+			if client.target.Password != "" {
+				t.Error("the parsed connection string still holds the password")
 			}
 			if client.dialer.settings != client.settings {
 				t.Error("the dialer holds its own copy of the settings")
@@ -60,12 +58,12 @@ func TestClientKeepsCredentialsOnlyInTheSession(t *testing.T) {
 func TestSecretHoldersRedactUnderEveryFormatVerb(t *testing.T) {
 	const password = "Zq7xK9Wm3pL"
 	client, err := newClient("hoarddb://127.0.0.1:1/?fingerprint=SHA256:"+strings.Repeat("ab", 32),
-		[]Option{WithCredentials("admin", password), WithToken("tok-Hy6cDRt5nB")})
+		[]Option{WithCredentials("admin", password)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = client.Close() }()
-	withSecret := config{username: "admin", password: password, token: "tok-Hy6cDRt5nB", poolSize: 1}
+	withSecret := config{username: "admin", password: password, poolSize: 1}
 	values := map[string]any{
 		"client":         client,
 		"session":        client.session,
@@ -76,7 +74,7 @@ func TestSecretHoldersRedactUnderEveryFormatVerb(t *testing.T) {
 	for name, value := range values {
 		for _, verb := range []string{"%s", "%v", "%+v", "%#v", "%q", "%x", "%d"} {
 			text := fmt.Sprintf(verb, value)
-			if strings.Contains(text, password) || strings.Contains(text, "Hy6cDRt5nB") {
+			if strings.Contains(text, password) {
 				t.Errorf("%s formatted with %s repeats a credential: %s", name, verb, text)
 			}
 		}

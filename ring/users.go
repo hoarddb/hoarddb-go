@@ -21,9 +21,9 @@ import (
 	"fmt"
 	"time"
 
-	"golang.org/x/crypto/argon2"
-
 	ringwire "github.com/hoarddb/hoarddb-wire"
+
+	"github.com/hoarddb/hoarddb-go/internal/auth"
 )
 
 // UserGrant is one role on one database; DB "*" is every database.
@@ -52,8 +52,9 @@ type UserInfo struct {
 	Name    string
 	Roles   []UserGrant
 	Enabled bool
-	// Epoch moves when the password changes or the account is disabled.
-	Epoch           int64
+	// LoginGeneration moves when the password changes or the account is disabled, which ends the
+	// account's sessions.
+	LoginGeneration int64
 	Created         time.Time
 	PasswordChanged time.Time
 	// Revision is what a later change of this account passes as ExpectSeq.
@@ -74,8 +75,9 @@ type UserDescription struct {
 	DropSeq int64
 }
 
-// deriveCredential derives the credential of password with a fresh random salt. Only the result leaves the
-// process, and the copy of the password made here is zeroed before it returns. The caller's own string cannot be
+// deriveCredential derives the credential of password with a fresh random salt: StoredKey and ServerKey of
+// scram-argon2id. Only those two leave the process; the Argon2id output and ClientKey, which would log in, are
+// wiped where they are made, and the copy of the password made here is zeroed before it returns. The caller's own string cannot be
 // zeroed (Go strings are immutable): a caller that holds the password longer than it must should hold it as a
 // byte slice and convert it for this call.
 func deriveCredential(password string) (*ringwire.RingUserCredential, error) {
@@ -88,17 +90,19 @@ func deriveCredential(password string) (*ringwire.RingUserCredential, error) {
 	}
 	secret := []byte(password)
 	defer clear(secret)
-	hash := argon2.IDKey(secret, salt, ringwire.CredentialIterations, ringwire.CredentialMemoryKiB, ringwire.CredentialParallelism, ringwire.Argon2HashLen)
-	return &ringwire.RingUserCredential{Algo: "argon2id", Salt: salt, Hash: hash, Memory: ringwire.CredentialMemoryKiB,
-		Iterations: ringwire.CredentialIterations, Parallelism: ringwire.CredentialParallelism}, nil
+	storedKey, serverKey := auth.CredentialKeys(secret, salt, auth.Params{Iterations: ringwire.CredentialIterations,
+		MemoryKiB: ringwire.CredentialMemoryKiB, Parallelism: ringwire.CredentialParallelism})
+	return &ringwire.RingUserCredential{Algo: ringwire.CredentialAlgo, Salt: salt, StoredKey: storedKey[:], ServerKey: serverKey[:],
+		Memory: ringwire.CredentialMemoryKiB, Iterations: ringwire.CredentialIterations, Parallelism: ringwire.CredentialParallelism}, nil
 }
 
-// wipeCredential zeroes the derived key and the salt of the credential struct once the call that carried them has
+// wipeCredential zeroes the derived keys and the salt of the credential struct once the call that carried them has
 // returned. The encoded request is zeroed there too (adminWithID); copies the connection layer and Argon2 make
 // internally are left to the garbage collector.
 func wipeCredential(credential *ringwire.RingUserCredential) {
 	if credential != nil {
-		clear(credential.Hash)
+		clear(credential.StoredKey)
+		clear(credential.ServerKey)
 		clear(credential.Salt)
 	}
 }
@@ -116,7 +120,7 @@ func userInfoOf(row ringwire.RingUserRow) UserInfo {
 	for i, grant := range row.Roles {
 		roles[i] = UserGrant(grant)
 	}
-	return UserInfo{Name: row.Name, Roles: roles, Enabled: row.Enabled, Epoch: row.Epoch, Created: time.UnixMilli(row.CreatedMs).UTC(),
+	return UserInfo{Name: row.Name, Roles: roles, Enabled: row.Enabled, LoginGeneration: row.LoginGeneration, Created: time.UnixMilli(row.CreatedMs).UTC(),
 		PasswordChanged: time.UnixMilli(row.PasswordChangedMs).UTC(), Revision: row.Revision}
 }
 

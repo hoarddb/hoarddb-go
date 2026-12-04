@@ -17,31 +17,42 @@ package ring
 import (
 	"bufio"
 	"crypto/tls"
+	"io"
 	"net"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
+	"github.com/hoarddb/hoarddb-go/internal/fakelogin"
 )
 
-// fakeServer is a TLS listener that answers AUTH itself and hands every other frame to
-// handle, which replies on the connection whenever it likes.
+// fakeServer is a TLS listener that runs the server half of the login exchange itself
+// (internal/fakelogin, written from the spec and not from the driver's client half) and hands
+// every other frame to handle, which replies on the connection whenever it likes.
 type fakeServer struct {
 	t           *testing.T
 	listener    net.Listener
 	tlsConfig   *tls.Config
 	fingerprint string
-	authFails   bool
-	// onAuth, when set, sees each AUTH frame before the server answers it.
+	// account is the one account the server logs in: root with fakePassword unless a test
+	// changes it (another salt is a node that has or has not applied a password change).
+	account *fakelogin.Account
+	// authFails refuses every opening AUTH with CREDENTIALS.
+	authFails bool
+	// onAuth, when set, sees each opening AUTH frame (client-first) before the server answers it.
 	onAuth func(frame hoarddbwire.Frame)
-	// refuseAuth, when set, may answer an AUTH frame itself; it returns true when it did and
-	// the server then sends nothing more for that frame.
+	// refuseAuth, when set, may answer an opening AUTH frame itself; it returns true when it did
+	// and the server then sends nothing more for that login.
 	refuseAuth func(conn *fakeConn, frame hoarddbwire.Frame) bool
-	handle     func(conn *fakeConn, frame hoarddbwire.Frame)
+	// authOK, when set, edits the AUTH_OK the server answers a proven login with: a test forges
+	// its server_final or adds a field.
+	authOK func(response *hoarddbwire.AuthResponse)
+	handle func(conn *fakeConn, frame hoarddbwire.Frame)
 	// servesTopology says handle answers the topology request itself; otherwise the server
 	// refuses it. Set it before the first Dial.
 	servesTopology bool
@@ -97,7 +108,8 @@ func startFakeServerAt(t *testing.T, addr string, tlsConfig *tls.Config, fingerp
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &fakeServer{t: t, listener: listener, tlsConfig: tlsConfig, fingerprint: fingerprint, handle: handle}
+	server := &fakeServer{t: t, listener: listener, tlsConfig: tlsConfig, fingerprint: fingerprint, handle: handle,
+		account: fakelogin.For("root", fakePassword)}
 	server.wait.Add(1)
 	go server.accept()
 	t.Cleanup(func() {
@@ -150,9 +162,11 @@ func (s *fakeServer) serve(conn *fakeConn) {
 				continue
 			}
 			if s.authFails {
-				conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthFail, ID: frame.ID})
-			} else {
-				conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthOK, ID: frame.ID})
+				conn.authFail(frame, hoarddbwire.AuthFailCredentials, fakelogin.CredentialsText)
+				continue
+			}
+			if !s.login(conn, reader, frame) {
+				return
 			}
 			continue
 		}
@@ -167,9 +181,48 @@ func (s *fakeServer) serve(conn *fakeConn) {
 	}
 }
 
+// login runs the rest of the exchange the opening AUTH frame began and answers a proven login
+// with AUTH_OK. It reports whether the connection is still usable: a refused exchange has been
+// answered and the server stops serving the connection, as a node does.
+func (s *fakeServer) login(conn *fakeConn, reader *bufio.Reader, opening hoarddbwire.Frame) bool {
+	conn.lock.Lock()
+	proven, err := s.account.ServeOpening(struct {
+		io.Reader
+		io.Writer
+	}{reader, conn.raw}, opening)
+	conn.lock.Unlock()
+	if err != nil {
+		return false
+	}
+	response := proven.Response()
+	if s.authOK != nil {
+		s.authOK(&response)
+	}
+	payload, err := bson.Marshal(response)
+	if err != nil {
+		s.t.Error(err)
+		return false
+	}
+	conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthOK, ID: proven.Proof.ID, Payload: payload})
+	return true
+}
+
+// authFail answers request with AUTH_FAIL, reason and the server's sentence.
+func (c *fakeConn) authFail(request hoarddbwire.Frame, reason hoarddbwire.AuthFailReason, message string) {
+	payload, err := bson.Marshal(bson.D{{Key: "reason", Value: int32(reason)}, {Key: "message", Value: message}})
+	if err != nil {
+		panic(err) // test-only: a document this package builds
+	}
+	c.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthFail, ID: request.ID, Payload: payload})
+}
+
+// fakePassword is the root password every fake logs in; a test that changes the account of a
+// fake keeps it, so the client's keys fit or not by the salt alone.
+const fakePassword = "pw-of-the-fake-root"
+
 func (s *fakeServer) options() Options {
 	// The tests of this package are one-connection tests: a pool of one keeps them so.
-	return Options{Addr: s.addr(), User: "root", Password: "pw", Fingerprint: s.fingerprint, PoolSize: 1}
+	return Options{Addr: s.addr(), User: "root", Password: fakePassword, Fingerprint: s.fingerprint, PoolSize: 1}
 }
 
 func adminReplyFrame(t *testing.T, conn *fakeConn, request hoarddbwire.Frame, reply ringwire.RingAdminReply) {

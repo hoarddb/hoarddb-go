@@ -61,7 +61,7 @@ Every message, in both directions, is one frame:
 - **Field names are exact and come from the vectors and `operations.md`, never from a guess.** Many
   carry an underscore: `write_outcome`, `copies_confirmed`, `served_by`, `state_seq`, `bucket_id`,
   `decl_version`, `schema_version_seen`, `database_id`, `guard_field`, `document_truncated`,
-  `protocol_version`, `server_version`, `token_expires_at`, `token_deadline`, `password_min_length`. Each
+  `protocol_version`, `server_version`, `server_final`, `password_min_length`. Each
   is what it is; a driver pins every name in its own request and response types.
 - **Decode any numeric width** for the integer fields of the admin and auth documents. The server sends
   `int32` or `int64` depending on the field and may change width within the range a field holds. For the

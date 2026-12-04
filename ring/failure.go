@@ -40,7 +40,16 @@ package ring
 //	A dial failed the trust check              none     none         held 30 s                    untrusted, if no link of    as above
 //	(trust.MismatchError, UnknownServerError,                                                     the member is up; cleared
 //	KeyChangedError)                                                                              only by a dial that succeeds
-//	The login was rejected (errAuthRejected)   none     none         n/a                          n/a: final for the Client   every later call returns it
+//	The login was rejected or the Login ended  none     none         n/a                          n/a: final for the Client   every later call returns it
+//	(errAuthRejected: CREDENTIALS, EXCHANGE,
+//	PROTOCOL_MISMATCH, ErrServerProofFailed,
+//	ErrPasswordChanged)
+//	The Login waits (errLoginWaits: a node     none     none         advances                     unchanged                   fails, or uses another
+//	with another salt within the grace, or                                                                                    open link
+//	the hold after RATE_LIMITED)
+//	The server revoked the connection's login  all      ended        none                         unchanged                   sent once more on a new
+//	(NOT_AUTHENTICATED, code 0x0C)                                                                                            connection; a second
+//	                                                                                                                          refusal is returned
 //
 // "Ended" changes no status by itself: a member becomes dead only when a dial has failed and no
 // link to it is up. So a connection that drops costs one redial before the member is given up.
@@ -90,6 +99,9 @@ const (
 	dialCapped
 	// dialUntrusted is a server whose key failed the trust check.
 	dialUntrusted
+	// dialLoginWaits is a login the Login failed for a reason that is not the member's: a node
+	// that has not applied the account's latest change yet, or the hold after RATE_LIMITED.
+	dialLoginWaits
 )
 
 // callerGaveUp is the caller's own context error when a dial returns, nil while the caller is
@@ -117,6 +129,8 @@ func classifyDial(err error, callerErr error) dialFailure {
 	switch {
 	case errors.Is(err, errAuthRejected):
 		return dialRejected
+	case errors.Is(err, errLoginWaits):
+		return dialLoginWaits
 	case errors.Is(err, ErrTooManyConnections):
 		return dialCapped
 	case errors.As(err, &mismatch), errors.As(err, &unknown), errors.As(err, &changed):
