@@ -448,8 +448,8 @@ func (l *link) roundtrip(ctx context.Context, op hoarddbwire.Opcode, id [16]byte
 		return frame, nil
 	case <-ctx.Done():
 		l.forget(id)
-		return hoarddbwire.Frame{}, fmt.Errorf("ring: no answer to %s (request id %x) before the deadline, so the server may or may not have applied it. "+
-			"To retry a write safely, pass WithRequestID(%x): %w", op, id, id, ctx.Err())
+		return hoarddbwire.Frame{}, &noAnswerError{cause: fmt.Errorf("ring: no answer to %s (request id %x) before the deadline, so the server may or may not have applied it. "+
+			"To retry a write safely, pass WithRequestID(%x): %w", op, id, id, ctx.Err())}
 	}
 }
 

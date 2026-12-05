@@ -26,16 +26,26 @@ import (
 )
 
 // The refusals a lone keyed call is sent again after, by the driver itself: NO_QUORUM,
-// LEASE_LAPSED and DECL_UNAVAILABLE. The first two are brief and node-wide (a lease round that ran
-// late, an election) and are decided at admission, before the request takes effect. The third is
-// a node that could not read the bucket's declaration in time; its text says "Nothing was
-// written" and to send the write again, so the driver retries it like the other two, bounded by
-// the call's deadline. A read, and a write that repeats to
-// the same effect, is sent again under the same request id until the caller's deadline; a write
-// that would apply again if the owner's dedupe window lost the first send is sent again once; the
-// wait between sends is a random duration below a limit that starts at 100 ms and doubles to 5 s.
-// Every other refusal is returned at once. The names are the ones the server's own ring client
-// uses for the same rule, so the two can be compared line for line.
+// LEASE_LAPSED, DECL_UNAVAILABLE and UNAVAILABLE. The first two are brief and node-wide (a lease
+// round that ran late, an election) and are decided at admission, before the request takes
+// effect. The third is a node that could not read the bucket's declaration in time; its text says
+// "Nothing was written" and to send the write again, so the driver retries it like the other two,
+// bounded by the call's deadline. A read, and a write that repeats to the same effect, is sent
+// again after any of the four under the same request id until the caller's deadline.
+//
+// UNAVAILABLE is the one that does not promise nothing was written: on the ring surface the server
+// also answers it for a write that is already applied or whose apply failed
+// (cluster/wire/ringserve.go:ringRefusalOf, cluster/wire/writepath.go:notSyncedAnswer), and the
+// ring error frame carries no outcome. So the driver sends a request again after it only when the
+// owner dedupes the resend under the same request id, which is repeatUntilDeadline; a write that
+// would apply again if the owner's dedupe window lost the first send is never sent again after it,
+// and keeps resending only after the three refusals decided at admission. The window is the last
+// 8,192 applied records per slot and database (replication.dedupe_window), which a busy pair can
+// use up inside the wait, so a write that ends on an answered UNAVAILABLE is returned declared
+// unknown rather than as a refusal that says a resend is safe. The wait between sends is a random
+// duration below a limit that starts at 100 ms and doubles to 5 s. Every other refusal is returned
+// at once. The names are the ones the server's own ring client uses for the same rule, so the two
+// can be compared line for line.
 
 // repeatKind is how a request may be sent again after a refusal that passes by itself.
 type repeatKind uint8
@@ -88,22 +98,35 @@ func opRepeatKind(op ringwire.Op) repeatKind {
 }
 
 // passingRefusal returns err as a refusal that a later send may not get, or nil when it is not
-// one. A refusal that came after a lost send of a write is not: that write's outcome is unknown,
-// and a later send would be a third.
-func passingRefusal(err error) *Error {
+// one. kind is what a second send of the request may do. A refusal that came after a lost send of
+// a write is not one: that write's outcome is unknown, and a later send would be a third.
+//
+// NO_QUORUM, LEASE_LAPSED and DECL_UNAVAILABLE are decided at admission, before the request takes
+// effect, so a later send is safe for any request. UNAVAILABLE is not: on the ring surface the
+// server also answers it for a write that is already applied or whose apply failed, and its code
+// says the caller cannot know which (cluster/wire/ringserve.go:ringRefusalOf,
+// cluster/wire/writepath.go:notSyncedAnswer). A later send is therefore safe only for a request
+// the owner dedupes under the same request id, which is repeatUntilDeadline: a read, or a write
+// that applies to the same effect.
+func passingRefusal(err error, kind repeatKind) *Error {
 	var refusal *Error
-	if isUnknownOutcome(err) || !errors.As(err, &refusal) {
+	if declaredUnknownOutcome(err) || !errors.As(err, &refusal) {
 		return nil
 	}
 	switch refusal.Code {
 	case ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable:
 		return refusal
+	case ringwire.CodeUnavailable:
+		if kind == repeatUntilDeadline {
+			return refusal
+		}
 	}
 	return nil
 }
 
-// passesByItself reports whether err is a refusal that a later send may not get.
-func passesByItself(err error) bool { return passingRefusal(err) != nil }
+// passesByItself reports whether err is a refusal that a later send of a request that is safe to
+// repeat (a read, or a deduped write) may not get.
+func passesByItself(err error) bool { return passingRefusal(err, repeatUntilDeadline) != nil }
 
 // backoffDelay is the wait before the next send after failures refusals in a row.
 func backoffDelay(failures int) time.Duration {
@@ -142,6 +165,23 @@ func adminRepeats(cmd string) bool {
 	return false
 }
 
+// adminWrites says a RING_ADMIN command changes the cluster's state. An answered UNAVAILABLE that
+// ends one of them is declared unknown (unknownAdminOnUnavailable): the server's own code says
+// that answer does not report whether the change was applied.
+func adminWrites(cmd string) bool {
+	switch cmd {
+	case ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterDatabase,
+		ringwire.AdminAlterBucket, ringwire.AdminDropBucket,
+		ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave,
+		ringwire.AdminRemoveNode, ringwire.AdminReplaceNode,
+		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget,
+		ringwire.AdminCreateUser, ringwire.AdminAlterUser, ringwire.AdminDropUser,
+		ringwire.AdminGrantRole, ringwire.AdminRevokeRole:
+		return true
+	}
+	return false
+}
+
 // boundedCall gives a call whose context has no deadline Options.RequestTimeout (30 s when that
 // is 0) for the whole call, so the waiting between sends is bounded. The cancel function is never
 // nil.
@@ -168,7 +208,7 @@ func (c *Client) callRepeating(ctx context.Context, op hoarddbwire.Opcode, id [1
 	notifier := c.newRetryNotifier(ctx)
 	for resends := 0; ; resends++ {
 		reply, err := c.call(ctx, op, id, payload)
-		refusal := passingRefusal(err)
+		refusal := passingRefusal(err, repeatUntilDeadline)
 		if refusal == nil || c.opts.NoResend {
 			return reply, err
 		}

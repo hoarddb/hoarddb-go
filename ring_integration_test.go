@@ -34,6 +34,7 @@ import (
 	"github.com/hoarddb/hoarddb-bson/bson/primitive"
 	ringwire "github.com/hoarddb/hoarddb-wire"
 
+	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
 	"github.com/hoarddb/hoarddb-go/ring"
 )
@@ -138,6 +139,7 @@ func ringSteps() []ringStep {
 		{"WithWriteDeadline", stepWithWriteDeadline},
 		{"Error.Is", stepErrorIs},
 		{"Error.Error", stepErrorError},
+		{"IsUnknownOutcome", stepIsUnknownOutcome},
 		{"Bucket.Push", stepPush},
 		{"Bucket.StoreCount", stepStoreCount},
 		{"Bucket.Peek", stepPeek},
@@ -999,6 +1001,63 @@ func stepErrorError(t *testing.T, scene *ringScene) {
 	refusal := ringRefusal(t, "DescribeBucket of a bucket nobody declared", err)
 	if refusal.Message == "" || refusal.Error() != fmt.Sprintf("%s: %s", refusal.Code, refusal.Message) {
 		t.Fatalf("Error() = %q; want the code, a colon and the server's message %q", refusal.Error(), refusal.Message)
+	}
+}
+
+// IsUnknownOutcome is the question a caller about to resend asks: false for nothing sent and for
+// an answer, true for a write whose frame went out and whose connection ended before the answer.
+func stepIsUnknownOutcome(t *testing.T, scene *ringScene) {
+	if ring.IsUnknownOutcome(nil) {
+		t.Fatal("IsUnknownOutcome(nil) = true; want false: no request was sent")
+	}
+	_, err := scene.client.DescribeBucket(scene.ctx, "app", "Nobody")
+	refusal := ringRefusal(t, "DescribeBucket of a bucket nobody declared", err)
+	if ring.IsUnknownOutcome(refusal) || ring.IsUnknownOutcome(fmt.Errorf("the describe: %w", refusal)) {
+		t.Fatalf("IsUnknownOutcome(%v) = true; want false: the server answered it", refusal)
+	}
+
+	// NoResend sends the insert once. The proxy ends that connection after forwarding the frame,
+	// so the request was written and no answer came back: the outcome is unknown. The write goes
+	// to a bucket of its own, because the server may apply it and the steps after this one count
+	// app.User's documents.
+	if _, err := scene.client.CreateBucket(scene.ctx, "app", "Lost", []ring.FieldDecl{{Name: "Name", Type: "string"}}); err != nil {
+		t.Fatalf("CreateBucket app.Lost, the bucket of the lost write: %v", err)
+	}
+	proxy := servertest.StartProxy(t, scene.server)
+	lost, err := ring.Dial(scene.ctx, ring.Options{Addr: proxy.Address, User: scene.server.User,
+		Password: scene.server.Password, Fingerprint: proxy.Fingerprint, PoolSize: 1, NoResend: true})
+	if err != nil {
+		t.Fatalf("Dial through the proxy: %v", err)
+	}
+	defer func() { _ = lost.Close() }()
+	lostBucket := lost.Bucket("app", "Lost")
+	// The header is an admin call, not a keyed one, so learning it here leaves the drop for the
+	// insert.
+	if _, err := lostBucket.Info(scene.ctx); err != nil {
+		t.Fatalf("Info of app.Lost, which caches its header: %v", err)
+	}
+	keyed := func() int {
+		count := 0
+		for _, exchange := range proxy.Exchanges() {
+			if exchange.Request.Op == hoarddbwire.OpRingKeyed {
+				count++
+			}
+		}
+		return count
+	}
+	sent := keyed()
+	proxy.AfterEachRequest(func(frame hoarddbwire.Frame) {
+		if frame.Op == hoarddbwire.OpRingKeyed {
+			proxy.DropAll()
+		}
+	})
+	_, err = lostBucket.Insert(scene.ctx, "grace", ring.Doc{"Name": "Grace"})
+	proxy.AfterEachRequest(nil)
+	if err == nil || !ring.IsUnknownOutcome(fmt.Errorf("inserting grace: %w", err)) {
+		t.Fatalf("Insert whose connection ended after the frame went out: %v; want IsUnknownOutcome true, through wrapping", err)
+	}
+	if went := keyed() - sent; went != 1 {
+		t.Fatalf("the insert went out as %d keyed frame(s); want one, dropped with its connection", went)
 	}
 }
 

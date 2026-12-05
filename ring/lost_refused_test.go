@@ -47,7 +47,9 @@ func closeFirstThenRefuse(member *sceneMember, code ringwire.Code) {
 // DECL_UNAVAILABLE says "nothing was written", which is true of the resend only. The call ends at
 // once with the unknown-outcome error (request id, "may have applied"), still wrapping the
 // refusal for errors.As, and sends the write exactly twice: never a third time, whether the
-// refusal is one that passes by itself or not.
+// refusal is one that passes by itself or not. The error is the only path whose true answer comes
+// from the *unknownOutcome term of IsUnknownOutcome alone: neither of its causes is a connection
+// that ended.
 func TestARefusedResendAfterALostSendIsAnUnknownOutcome(t *testing.T) {
 	codes := []ringwire.Code{
 		ringwire.CodeNoQuorum, ringwire.CodeDeclUnavailable, ringwire.CodeLeaseLapsed,
@@ -88,6 +90,9 @@ func TestARefusedResendAfterALostSendIsAnUnknownOutcome(t *testing.T) {
 				var refusal *Error
 				if !errors.As(err, &refusal) || refusal.Code != code {
 					t.Fatalf("the call returned %v, want it to wrap the %s refusal", err, code)
+				}
+				if !IsUnknownOutcome(fmt.Errorf("ingest: %w", err)) {
+					t.Fatalf("IsUnknownOutcome(%v) = false, want true: the first send was lost, so the write may have been applied", err)
 				}
 				if got := len(scene.keyedIDs("node-c")); got != 2 {
 					t.Fatalf("the owner received %d frames, want 2: the lost send and its one resend", got)

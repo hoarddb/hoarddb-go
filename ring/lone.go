@@ -70,15 +70,18 @@ func (c *Client) lonePool(ctx context.Context, database, bucket string, encID []
 
 // callKeyed sends one lone keyed request, already encoded as body, under the call's one request
 // id, and returns the payload of its reply. It is sendKeyed, tried again while the server refuses
-// the request with one of the three refusals that pass by themselves (NO_QUORUM, LEASE_LAPSED,
-// DECL_UNAVAILABLE: repeat.go): a read, and a write that repeats to the same effect, until the
-// caller's deadline; a write that would apply again, once. Before each new attempt it waits a
-// random time below a limit that starts at 100 ms and doubles to 5 s. Every attempt takes the
-// route again, so it goes to the node that refused it, or to the new owner when the view changed
-// meanwhile. Every other refusal, and every failure that is not a refusal, is returned at once. An
-// attempt of a write whose connection ended after it was sent resends it once inside the attempt
-// (sendKeyed) and, when that is lost too, fails with the unknown-outcome error; the refusal retry
-// never follows that failure.
+// the request with a refusal a later send may follow (repeat.go: NO_QUORUM, LEASE_LAPSED and
+// DECL_UNAVAILABLE for any request; UNAVAILABLE only for a read or a write that applies to the
+// same effect, because on the ring that answer does not say the write was not applied): a read,
+// and a write that repeats to the same effect, until the caller's deadline; a write that would
+// apply again, once for the three admission-time refusals and never for UNAVAILABLE. Before each
+// new attempt it waits a random time below a limit that starts at 100 ms and doubles to 5 s. Every
+// attempt takes the route again, so it goes to the node that refused it, or to the new owner when
+// the view changed meanwhile. Every other refusal, and every failure that is not a refusal, is
+// returned at once. An attempt of a write whose connection ended after it was sent resends it once
+// inside the attempt (sendKeyed) and, when that is lost too, fails with the unknown-outcome error;
+// the refusal retry never follows that failure. A write that ends on an answered UNAVAILABLE is
+// returned declared unknown (endKeyedAnswer).
 //
 // A context with no deadline gets Options.RequestTimeout for the whole call, so the waiting is
 // bounded. When the deadline ends the waiting, the last refusal is returned, not the context's
@@ -91,12 +94,12 @@ func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 	var lastRefusal error
 	for resends := 0; ; resends++ {
 		reply, err := c.sendKeyed(ctx, b, request, id, body)
-		refusal := passingRefusal(err)
+		refusal := passingRefusal(err, kind)
 		if refusal == nil || c.opts.NoResend || (kind == repeatOnce && resends >= 1) {
 			if lastRefusal != nil && endedByCallerContext(ctx, err, request) {
-				return nil, lastRefusal
+				return nil, endKeyedAnswer(lastRefusal, request, id)
 			}
-			return reply, err
+			return reply, endKeyedAnswer(err, request, id)
 		}
 		lastRefusal = err
 		if refusal.Code == ringwire.CodeLeaseLapsed {
@@ -109,11 +112,11 @@ func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 		select {
 		case <-ctx.Done():
 			wait.Stop()
-			return nil, err
+			return nil, endKeyedAnswer(err, request, id)
 		case <-wait.C:
 			// Both cases can be ready at once, and select picks one of them at random.
 			if ctx.Err() != nil {
-				return nil, err
+				return nil, endKeyedAnswer(err, request, id)
 			}
 		}
 	}
@@ -125,7 +128,7 @@ func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 // unsure of. A write cut off after it was sent may have been applied by that send, so its
 // unknown-outcome error stands.
 func endedByCallerContext(ctx context.Context, err error, request ringwire.RingKeyedRequest) bool {
-	if ctx.Err() == nil || !errors.Is(err, ctx.Err()) || isUnknownOutcome(err) {
+	if ctx.Err() == nil || !errors.Is(err, ctx.Err()) || declaredUnknownOutcome(err) {
 		return false
 	}
 	return errors.Is(err, errNotSent) || request.Read != nil
@@ -196,11 +199,39 @@ func (c *Client) sendKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 	}
 }
 
+// endKeyedAnswer is the failure a lone keyed call hands back. A write that ends on the server's
+// answered UNAVAILABLE is declared unknown: that answer does not say the write was not applied.
+// A read, which has no effect to be unsure of, and every other failure, come back as they are.
+func endKeyedAnswer(err error, request ringwire.RingKeyedRequest, id [16]byte) error {
+	if request.Read != nil {
+		return err
+	}
+	return unknownOnUnavailable(err, id)
+}
+
 // unknownWriteError is err, the failure of a write that may have been applied, with the way to
 // retry it safely.
 func unknownWriteError(err error, id [16]byte) error {
 	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The write was sent, so the server may or may not have applied it (request id %x). "+
 		"To retry it safely, pass WithRequestID(%x)", err, id, id)}
+}
+
+// unknownOnUnavailable is err, declared unknown when it is the server's answered UNAVAILABLE of a
+// write, and err itself otherwise.
+func unknownOnUnavailable(err error, id [16]byte) error {
+	if declaredUnknownOutcome(err) || !answeredUnavailable(err) {
+		return err
+	}
+	return unknownWriteError(err, id)
+}
+
+// answeredUnavailable reports whether err is the server's UNAVAILABLE refusal, the one ring answer
+// that does not say whether a write was applied (cluster/wire/ringserve.go:ringRefusalOf, whose
+// comment says the caller cannot know, and cluster/wire/writepath.go:notSyncedAnswer, which is an
+// applied write).
+func answeredUnavailable(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Code == ringwire.CodeUnavailable
 }
 
 // unknownOutcome is the error of a write that may have been applied. It wraps the failure that
@@ -215,8 +246,11 @@ func (outcome *unknownOutcome) Error() string { return outcome.message }
 
 func (outcome *unknownOutcome) Unwrap() error { return outcome.cause }
 
-// isUnknownOutcome reports whether err carries the unknown outcome of a write.
-func isUnknownOutcome(err error) bool {
+// declaredUnknownOutcome reports whether err is the unknownOutcome error the driver built for a
+// write, so its outcome is already declared unknown and no further send may follow. It is
+// narrower than IsUnknownOutcome, which also covers a request that was merely sent and not
+// answered.
+func declaredUnknownOutcome(err error) bool {
 	var outcome *unknownOutcome
 	return errors.As(err, &outcome)
 }

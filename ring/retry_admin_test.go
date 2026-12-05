@@ -160,7 +160,7 @@ func TestAnAdminCallIsSentAgainOnTheRefusalsThatPassByThemselves(t *testing.T) {
 		}},
 		{"describe bucket", ringwire.AdminDescribeBucket, func(ctx context.Context, c *Client) error { _, err := c.DescribeBucket(ctx, "app", "User"); return err }},
 	}
-	for _, code := range []ringwire.Code{ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable} {
+	for _, code := range []ringwire.Code{ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable, ringwire.CodeUnavailable} {
 		for _, row := range calls {
 			t.Run(row.name+" refused "+code.String(), func(t *testing.T) {
 				const refusals = 2
@@ -237,10 +237,10 @@ func TestAnAdminChangeIsNotSentAgainOnItsOwn(t *testing.T) {
 	}
 }
 
-// TestAnotherRefusalOfAnAdminReadIsNeverSentAgain: only the three refusals that pass by
+// TestAnotherRefusalOfAnAdminReadIsNeverSentAgain: only the four refusals that pass by
 // themselves are waited out.
 func TestAnotherRefusalOfAnAdminReadIsNeverSentAgain(t *testing.T) {
-	for _, code := range []ringwire.Code{ringwire.CodeOwnerDown, ringwire.CodeUnavailable, ringwire.CodeNotOwner, ringwire.CodeStaleEpoch, ringwire.CodeNotFound, ringwire.CodeInvalidArgument} {
+	for _, code := range []ringwire.Code{ringwire.CodeOwnerDown, ringwire.CodeNotOwner, ringwire.CodeStaleEpoch, ringwire.CodeNotFound, ringwire.CodeInvalidArgument} {
 		t.Run(code.String(), func(t *testing.T) {
 			node := startRefusingServer(t, code, 100)
 			_, err := node.dial(t, nil).ShowDatabases(testContext(t), PageRequest{})

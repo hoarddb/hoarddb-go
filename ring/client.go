@@ -497,5 +497,5 @@ func (c *Client) callAt(ctx context.Context, pool *memberPool, op hoarddbwire.Op
 	case hoarddbwire.OpError:
 		return nil, refusalError(frame.Payload)
 	}
-	return nil, frameError(frame.Op, op.String())
+	return nil, &unreadableReply{cause: frameError(frame.Op, op.String())}
 }

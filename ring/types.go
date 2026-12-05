@@ -49,11 +49,11 @@ type Options struct {
 	DialTimeout time.Duration
 	// RequestTimeout bounds a request whose context has no deadline; 0 means 30 seconds. For a
 	// lone keyed call, an admin read or create, a List and a Count it bounds the whole call: the
-	// waits and the resends after NO_QUORUM, LEASE_LAPSED and DECL_UNAVAILABLE included.
+	// waits and the resends after NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE and UNAVAILABLE included.
 	RequestTimeout time.Duration
 	// OnRetry, when set, is called when a call the driver sends again by itself (a lone keyed call,
-	// an admin read or create, a List, a Count) was refused NO_QUORUM, LEASE_LAPSED or
-	// DECL_UNAVAILABLE and is about to be sent again: once after the first refusal, then at most
+	// an admin read or create, a List, a Count) was refused NO_QUORUM, LEASE_LAPSED,
+	// DECL_UNAVAILABLE or UNAVAILABLE and is about to be sent again: once after the first refusal, then at most
 	// every five seconds while the refusals go on. A front end uses it to say what it is waiting
 	// for, because the waiting is otherwise silent for up to RequestTimeout. It is not called when
 	// nothing is sent again (another refusal, NoResend, a write already sent the one time it may
@@ -98,7 +98,7 @@ type Options struct {
 	//
 	// It also turns off the driver's other second sends, so a request frame goes out at most
 	// once: a lone read or a get-many frame whose connection ended is not sent to another node,
-	// and a lone keyed call refused NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE gets that refusal
+	// and a lone keyed call refused NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE gets that refusal
 	// back at once. A request that was never sent (its node could not be dialled) still goes to
 	// the next node. It is for benchmarks and for callers that count or schedule every request
 	// frame themselves; leave it false otherwise.
@@ -107,7 +107,7 @@ type Options struct {
 
 // RetryNotice is what Options.OnRetry is told about a call that is waiting out a refusal.
 type RetryNotice struct {
-	// Code is the refusal being waited out: NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE.
+	// Code is the refusal being waited out: NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE.
 	Code ringwire.Code
 	// Attempt is how many sends of the call were refused so far.
 	Attempt int

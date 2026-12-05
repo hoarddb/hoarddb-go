@@ -65,17 +65,26 @@
 // one request id: the request was never sent (read or write); the connection ended after a read
 // was sent, once; the connection ended after a write was sent, once and at once, to the same
 // node (the owner remembers the last 8,192 request ids per slot and database, so the write is
-// applied at most once), while the call's deadline has not passed; and the server refused it NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE, which
-// pass in moments and are decided before anything is written (a read and a write that repeats to
-// the same effect until the deadline; a push, pop, take, claim or increment once). A write
-// whose resend is lost too, and a batch whose connection ended, is never sent again: retry it
-// with [WithRequestID].
+// applied at most once), while the call's deadline has not passed; and the server refused it
+// NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE. The first three of those refusals are
+// decided at admission, so a read and any write are sent again after them (a write that would
+// apply again, once). UNAVAILABLE carries no such promise on the ring -- the server also answers
+// it for a write that is already applied -- so only a read, and a write the owner dedupes under
+// the same request id (an insert, an upsert, a delete, an ack, a release, an extend, a store put,
+// an update of set/unset/rename), is sent again after it, until the deadline; a push, pop, take,
+// claim or increment is not. The window that makes that resend safe is the last 8,192 applied
+// records per slot and database, so a busy pair can outrun it. A write whose resend is lost too, a
+// batch whose connection ended, and a write that ends on an answered UNAVAILABLE are never sent
+// again: the last comes back declared unknown ([IsUnknownOutcome]), naming the request id to retry
+// with, while a read that ends on UNAVAILABLE is the node's plain refusal.
 // [Options.NoResend] turns every second send off.
 //
-// The same three refusals send an admin read (a describe, a show, [Client.SeedingStatus],
+// The same four refusals send an admin read (a describe, a show, [Client.SeedingStatus],
 // [Client.ShowUsers], [Client.DescribeUser]), [Client.CreateDatabase], [Client.CreateBucket], a
 // [Bucket.List] and a [Bucket.Count] again until the call's deadline. Every other admin call, and a
-// batch, is not sent again after one of them: the refusal comes back. [Options.OnRetry], when set,
+// batch, is not sent again after one of them: the refusal comes back. An admin write or a batch
+// whose send ends on UNAVAILABLE comes back declared unknown ([IsUnknownOutcome]), because the
+// server's UNAVAILABLE does not say whether it was applied. [Options.OnRetry], when set,
 // is called as each wait begins, with the code, the number of refused sends, the elapsed time and
 // the limit.
 //

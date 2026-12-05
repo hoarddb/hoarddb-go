@@ -50,3 +50,29 @@ func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 		t.Error("an unknown verb is repeated; it must never be assumed safe")
 	}
 }
+
+// TestEveryAdminWriteEndsUnknownOnUnavailable pins adminWrites for every RING_ADMIN verb: a
+// write that ends on an answered UNAVAILABLE must be declared unknown (owner ruling 2026-12-05),
+// and a verb dropped from adminWrites would silently answer IsUnknownOutcome false. The writes are
+// every verb that is sent once plus the two creates that repeat; the rest are reads.
+func TestEveryAdminWriteEndsUnknownOnUnavailable(t *testing.T) {
+	writes := []string{ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase,
+		ringwire.AdminDropBucket, ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave, ringwire.AdminRemoveNode,
+		ringwire.AdminReplaceNode, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminCreateUser,
+		ringwire.AdminAlterUser, ringwire.AdminDropUser, ringwire.AdminGrantRole, ringwire.AdminRevokeRole}
+	reads := []string{ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
+		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus,
+		ringwire.AdminShowUsers, ringwire.AdminDescribeUser}
+	for _, cmd := range ringwire.AdminCommands() {
+		isWrite, isRead := slices.Contains(writes, cmd), slices.Contains(reads, cmd)
+		if isWrite == isRead {
+			t.Errorf("%s is not classed here as exactly one of write or read: add it to one list", cmd)
+		}
+		if got := adminWrites(cmd); got != isWrite {
+			t.Errorf("adminWrites(%s) = %v, the decision here is %v: an answered UNAVAILABLE that ends a write must be unknown", cmd, got, isWrite)
+		}
+	}
+	if len(writes)+len(reads) != len(ringwire.AdminCommands()) {
+		t.Errorf("the decisions here name %d verbs and the wire has %d", len(writes)+len(reads), len(ringwire.AdminCommands()))
+	}
+}
