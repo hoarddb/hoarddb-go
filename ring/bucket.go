@@ -166,7 +166,7 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 			return ringwire.RingReply{}, fmt.Errorf("ring: encoding the request for %s: %w", b.where(), err)
 		}
 		payload, err := b.client.callKeyed(ctx, b, request, id, body)
-		if isUnknownOutcome(err) {
+		if declaredUnknownOutcome(err) {
 			// The write may have applied: the refusal inside is not a reason to send it again.
 			return ringwire.RingReply{}, err
 		}
@@ -201,7 +201,7 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 		}
 		reply, err := ringwire.DecodeRingReply(payload)
 		if err != nil {
-			return ringwire.RingReply{}, fmt.Errorf("ring: decoding the reply from %s: %w", b.where(), err)
+			return ringwire.RingReply{}, &unreadableReply{cause: fmt.Errorf("ring: decoding the reply from %s: %w", b.where(), err)}
 		}
 		return reply, nil
 	}

@@ -1,9 +1,42 @@
 # Changelog
 
-## Unreleased
+## Unreleased (v0.2.1)
+
+### Added
+
+- **`ring.IsUnknownOutcome(err)` reports whether a request was written or possibly written and not answered.** It
+  is true for exactly five failures: a lone keyed write whose outcome the driver declared unknown (the error that
+  names the request id to retry with), a request nobody answered before its deadline (`ring: no answer to ...
+  before the deadline, so the server may or may not have applied it`), a connection that ended after the request
+  was written or possibly written (`ring: the connection to ... ended: ...`), which a batch, a read, a list or an
+  admin call returns as it came (a request that raced its connection's own death included, although no byte of it
+  left the process), a frame that arrived whose answer this client could not use (a reply that did not decode,
+  a reply that names another command, a frame that is not a reply, or a batch reply that names another number of
+  answers than the frame carried), and a write whose sends ended on the server's answered `UNAVAILABLE`, which a
+  lone keyed call, a batch and an admin command return declared unknown. It is false for `nil`, for every other
+  refusal a server sent, for a read that ended on `UNAVAILABLE` (a read has no effect to be unsure of), for a
+  client that was closed, and for a request that never left the process (a dial that failed, a deadline or cancel
+  that came before the write, a frame over the size limit). It matches through wrapping. Until now a caller had to
+  match the driver's text, and a lost batch frame matched nothing.
 
 ### Changed
 
+- **An answered `UNAVAILABLE` is resent only for a write the owner dedupes by request id, and a write that ends on
+  it is reported unknown.** On the ring surface the server answers `UNAVAILABLE` for a write that is already
+  applied (`notSyncedAnswer`), one whose apply failed, and one that was not attempted, and the ring error frame
+  carries no outcome -- so an answered `UNAVAILABLE` does not say that nothing was written. The driver resends it,
+  under the same request id and with the usual backoff, only for a read and a write that applies to the same
+  effect (a keyed insert, upsert, delete, ack, release, extend, store put, an update of set/unset/rename;
+  `create_database`; `create_bucket`). A push, pop, take, claim,
+  increment and every batch are not resent after it -- those keep resending only after `NO_QUORUM`,
+  `LEASE_LAPSED` and `DECL_UNAVAILABLE`, which are decided at admission. The resend is safe only inside the
+  owner's dedupe window (the last 8,192 applied records per slot and database), which a busy pair can use up
+  inside the wait, which is the second reason a write that may apply twice is never resent. When a write ends on
+  an answered `UNAVAILABLE` -- resends exhausted, deadline reached, or no resend at all -- `ring.IsUnknownOutcome`
+  is true, the server's `*Error` is still reachable with `errors.As`, and the error names the request id to retry
+  with, or says to read the cluster's state back. A read that ends on it stays the node's plain refusal. A batch
+  reply that names another number of answers than the frame carried is an unknown outcome too, like the other
+  arrived-but-unusable replies.
 - **Package `ring` logs in with the scram-argon2id challenge-response exchange, and no password reaches the
   server.** A `Login` (`ring.NewLogin(user, password)`, passed as the new `Options.Login`) derives the account's
   keys with Argon2id once per process, wipes its copy of the password, and checks each node's proof before it

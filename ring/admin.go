@@ -51,14 +51,17 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		clear(body)
 	}
 	if err != nil {
+		if adminWrites(request.Cmd) {
+			err = unknownAdminOnUnavailable(err, request.Cmd, id)
+		}
 		return ringwire.RingAdminReply{}, fmt.Errorf("%s: %w", request.Cmd, err)
 	}
 	reply, err := ringwire.DecodeRingAdminReply(payload)
 	if err != nil {
-		return ringwire.RingAdminReply{}, fmt.Errorf("ring: decoding the %s reply: %w", request.Cmd, err)
+		return ringwire.RingAdminReply{}, &unreadableReply{cause: fmt.Errorf("ring: decoding the %s reply: %w", request.Cmd, err)}
 	}
 	if reply.Cmd != request.Cmd {
-		return ringwire.RingAdminReply{}, fmt.Errorf("ring: asked %s and the server answered %s. Check that the server is a hoarddb server of this version", request.Cmd, reply.Cmd)
+		return ringwire.RingAdminReply{}, &unreadableReply{cause: fmt.Errorf("ring: asked %s and the server answered %s. Check that the server is a hoarddb server of this version", request.Cmd, reply.Cmd)}
 	}
 	return reply, nil
 }
@@ -67,6 +70,20 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 // server, which means 1. A database that exists is a CONFLICT *Error.
 func (c *Client) CreateDatabase(ctx context.Context, name string, rf int32) (DatabaseInfo, error) {
 	return c.CreateDatabaseWithStorage(ctx, name, rf, "")
+}
+
+// unknownAdminOnUnavailable is err, declared unknown when it is the server's answered UNAVAILABLE
+// of an admin command that changes the cluster's state, and err itself otherwise. The command was
+// sent, and on the ring that answer does not say it was not applied: a create_bucket whose write
+// is already applied, an alter_bucket, a drop_bucket, a membership change, a seeding verb or an
+// account change all answer it. Most admin commands take no WithRequestID, so the way back is to
+// read the cluster's state before running the command again.
+func unknownAdminOnUnavailable(err error, cmd string, id [16]byte) error {
+	if declaredUnknownOutcome(err) || !answeredUnavailable(err) {
+		return err
+	}
+	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The whole command was sent, and UNAVAILABLE on the ring does not say that nothing was written: %s may or may not have been applied (request id %x). "+
+		"Read the cluster's state back before running it again", err, cmd, id)}
 }
 
 // CreateDatabaseWithStorage creates database name with the storage word "disk" or "memory"; ""

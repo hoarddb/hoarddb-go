@@ -53,7 +53,7 @@ type Options struct {
     DialTimeout    time.Duration // connect and AUTH; 0 means 10 seconds
     RequestTimeout time.Duration // when the call's context has no deadline; 0 means 30 seconds
     NoResend       bool          // never resend after a stale-header refusal; for benchmarks
-    OnRetry        func(RetryNotice) // called while a call waits out NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE
+    OnRetry        func(RetryNotice) // called while a call waits out NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE
 }
 ```
 
@@ -295,6 +295,14 @@ calling goroutine.
 
 A write sent again under a new request ID is a new write. The server remembers an ID only inside its
 dedupe window (`operations.md` section 7).
+
+`UNAVAILABLE` is the answer that needs this most: the ring error frame carries no outcome, and the server sends it
+for a write that is already applied, one whose apply failed, and one that was not attempted. The driver resends it
+on its own only for a write the owner dedupes under the request ID (an insert, upsert, delete, ack, release,
+extend, store put, an update of set/unset/rename, `create_database`, `create_bucket`), never for a push, pop, take,
+claim or increment, and never for a batch. A write that ends on it is reported unknown: `ring.IsUnknownOutcome(err)`
+is true, `errors.As` still finds the server's `*Error`, and the message names the ID to retry with or says to read
+the state back.
 
 ## 8. Cluster calls
 

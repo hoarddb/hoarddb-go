@@ -270,12 +270,20 @@ What the driver sends a second time by itself, always under the call's one reque
 | The connection ended after it was sent | sent once more, to another node | sent once more at once, to the same node, while your deadline has not passed (the owner remembers the last 8,192 request IDs per slot and database, so it is applied at most once). When that is lost too the outcome is unknown: the error names the request ID, and you retry with `WithRequestID` |
 | No answer before your deadline | returned | returned; retry with `WithRequestID` |
 | `NO_QUORUM`, `LEASE_LAPSED` or `DECL_UNAVAILABLE` | sent again until your deadline | sent again until your deadline; a push, pop, take, claim or increment, once |
+| `UNAVAILABLE` | sent again until your deadline; the node's refusal is what you get | sent again only when the owner dedupes it under the request ID (insert, upsert, delete, ack, release, extend, store put, update of set/unset/rename, `create_database`, `create_bucket`); a push, pop, take, claim or increment is not sent again, and a write that ends on it comes back unknown |
 | Any other refusal | returned | returned |
 
-`NO_QUORUM`, `LEASE_LAPSED` and `DECL_UNAVAILABLE` are brief (an election, a lease round that ran
-late, a declaration read that was slow) and are decided before anything is written, so the driver
-waits a moment (below 100 ms at first, doubling to 5 s) and sends again. When your deadline ends
-the waiting you get the server's last refusal, which names the fix, not a bare timeout. A call
+`NO_QUORUM`, `LEASE_LAPSED` and `DECL_UNAVAILABLE` are brief (an election, a lease round that ran late, a
+declaration read that was slow) and are decided at admission, before the request takes effect, so the driver waits
+a moment (below 100 ms at first, doubling to 5 s) and sends again. `UNAVAILABLE` carries no such promise on the
+ring: the server also answers it for a write that is already applied or whose apply failed, and the error frame
+carries no outcome. So the driver resends it only when the owner dedupes the resend under your request ID, and
+never after a push, pop, take, claim or increment. The window that makes a resend safe is the owner's last 8,192
+applied records per slot and database, so a busy pair can outrun it. A write that ends on `UNAVAILABLE` -- the
+resends exhausted, your deadline reached, or no resend at all -- comes back **unknown**: `ring.IsUnknownOutcome`
+is true, `errors.As` still finds the server's `*Error`, and the error names the request ID to retry with or says
+to read the state back. A read that ends on it stays the node's refusal. When your deadline ends
+the waiting you get that last answer, which names the fix, not a bare timeout. A call
 with no deadline gets `Options.RequestTimeout` (30 seconds) for the whole call, waits included.
 `OWNER_DOWN` is never retried for you: its message says whether to wait or to replace the node.
 `Options.NoResend` turns all of this off: every request frame goes out at most once.
@@ -283,10 +291,12 @@ with no deadline gets `Options.RequestTimeout` (30 seconds) for the whole call, 
 Admin calls, describes, `List`, `Count` and batches (`NewBatch`) still go to the dialled node. Of
 those, the catalog reads (`ShowDatabases`, `DescribeDatabase`, `ShowBuckets`, `DescribeBucket`,
 `DescribeNode`, `SeedingStatus`, `ShowUsers`, `DescribeUser`), `CreateDatabase`, `CreateBucket`, `List` and
-`Count` wait out the same three refusals the same way, until your deadline. Every call that changes the
+`Count` wait out the same four refusals the same way, until your deadline. A `CreateDatabase` or `CreateBucket`
+that ends on `UNAVAILABLE` is unknown, like a keyed write: `ring.IsUnknownOutcome` is true and the error says to
+read the state back. Every call that changes the
 cluster, an account or a declaration (`AlterBucket`, `DropBucket`, `AlterDatabase`, `Join`, `Promote`,
 `Leave`, `RemoveNode`, `ReplaceNode`, `SeedingRetry`, `SeedingForget` and the user commands) is sent once,
-and a batch is too: the refusal comes back at once. A `CreateDatabase` refused `NO_QUORUM` may still have committed, so when the repeat answers `CONFLICT` after a wait the database may be your own create: run `describe database` to check.
+and a batch is too: the refusal comes back at once, and an `UNAVAILABLE` that ends one of them is unknown. A `CreateDatabase` refused `NO_QUORUM` may still have committed, so when the repeat answers `CONFLICT` after a wait the database may be your own create: run `describe database` to check.
 
 A wait of seconds looks like a hang from outside. `Options.OnRetry`, when set, is called as
 `func(ring.RetryNotice)` once after the first refusal and then at most every five seconds, with the code

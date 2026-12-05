@@ -49,10 +49,10 @@ func oneID(t *testing.T, ids [][16]byte) {
 	}
 }
 
-// TestARequestSafeToRepeatIsSentAgainOnNoQuorumAndLeaseLapsed: a read, and a write that repeats to
-// the same effect, is sent again by the driver after NO_QUORUM, LEASE_LAPSED and DECL_UNAVAILABLE,
-// under its one request id, until it is answered.
-func TestARequestSafeToRepeatIsSentAgainOnNoQuorumAndLeaseLapsed(t *testing.T) {
+// TestARequestSafeToRepeatIsSentAgainOnAPassingRefusal: a read, and a write that repeats to the
+// same effect, is sent again by the driver after NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE and
+// UNAVAILABLE, under its one request id, until it is answered.
+func TestARequestSafeToRepeatIsSentAgainOnAPassingRefusal(t *testing.T) {
 	insert := func(scene *routeScene, id string) error {
 		_, err := scene.bucket("app").Insert(testContext(t), id, Doc{"Name": "Ada"})
 		return err
@@ -69,8 +69,10 @@ func TestARequestSafeToRepeatIsSentAgainOnNoQuorumAndLeaseLapsed(t *testing.T) {
 		{"an insert refused NO_QUORUM", ringwire.CodeNoQuorum, insert},
 		{"an insert refused LEASE_LAPSED", ringwire.CodeLeaseLapsed, insert},
 		{"an insert refused DECL_UNAVAILABLE", ringwire.CodeDeclUnavailable, insert},
+		{"an insert refused UNAVAILABLE", ringwire.CodeUnavailable, insert},
 		{"a get refused NO_QUORUM", ringwire.CodeNoQuorum, get},
 		{"a get refused DECL_UNAVAILABLE", ringwire.CodeDeclUnavailable, get},
+		{"a get refused UNAVAILABLE", ringwire.CodeUnavailable, get},
 	}
 	for _, row := range cases {
 		t.Run(row.name, func(t *testing.T) {
@@ -301,10 +303,10 @@ func TestACallWithNoDeadlineIsBoundedByTheRequestTimeout(t *testing.T) {
 	}
 }
 
-// TestAnotherRefusalIsNeverSentAgain: every refusal but the three that pass by themselves goes
+// TestAnotherRefusalIsNeverSentAgain: every refusal but the four that pass by themselves goes
 // back to the caller after one frame.
 func TestAnotherRefusalIsNeverSentAgain(t *testing.T) {
-	codes := []ringwire.Code{ringwire.CodeOwnerDown, ringwire.CodeUnavailable, ringwire.CodeNotOwner, ringwire.CodeStaleEpoch,
+	codes := []ringwire.Code{ringwire.CodeOwnerDown, ringwire.CodeNotOwner, ringwire.CodeStaleEpoch,
 		ringwire.CodeNotFound, ringwire.CodeInvalidArgument}
 	for _, code := range codes {
 		t.Run(code.String(), func(t *testing.T) {

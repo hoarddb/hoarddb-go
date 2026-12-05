@@ -53,7 +53,7 @@ whether to retry. The ones a developer meets first:
 | `0x01` | `NOT_FOUND` | a missing bucket or database; a document a store verb or `peek` needs and does not find; a `get` of an expired document (with `detail.expired: true`, section 5); an undeclared field; a missing user on an alter, drop, grant or revoke |
 | `0x03` | `PERMISSION_DENIED` | the user's grants do not cover the request (`auth.md` section 5). It never says whether the bucket exists |
 | `0x04` | `INVALID_ARGUMENT` | a malformed request; a verb the store does not answer (the message names what the store takes); a document over its limit; an update operator refused; an unknown type word; a frame over 32 MiB; a node-to-node opcode on the driver port |
-| `0x06` | `UNAVAILABLE` | the cluster cannot answer here and now and nothing about the request is wrong; a forwarded write whose owner could not be reached (**the outcome is unknown**) |
+| `0x06` | `UNAVAILABLE` | the cluster cannot answer here and now and nothing about the request is wrong; a write that is already applied, one whose apply failed, one that was not attempted, and a node that is not ready all answer it, and the ring error frame carries no outcome (**a write's outcome is unknown**; section 6) |
 | `0x0E` | `RESULT_TOO_LARGE` | a result over the node's ceiling, or any response over 32 MiB |
 | `0x10` | `FIELD_TYPE` | a name the bucket does not declare, a guard on a store field, or a field the request cannot use that way; nothing was stored |
 | `0x12` | `DOCUMENT_EXISTS` | an insert of an `_id_` the bucket already holds; the held document is left as it was |
@@ -93,8 +93,22 @@ or `unknown`. An `ERROR` frame carries none. So:
 | a success with `not_applied` | not written | retry, or change the guard |
 | a success with `unknown` | probably durable; the reply carries its `position` | read it back, or resend under the same request ID |
 | an `ERROR` that is a refusal of the request (`PERMISSION_DENIED`, `INVALID_ARGUMENT`, `FIELD_TYPE`, `NOT_FOUND`, `DOCUMENT_EXISTS`) | not written | fix the request |
-| `UNAVAILABLE` from a forwarded write | **unknown**; the message says so and that a retry with the same request ID is safe | resend under the same request ID |
+| `UNAVAILABLE` to a write | **unknown**: the error frame carries no outcome, and the server sends it for a write that is already applied, one whose apply failed, and one that was not attempted | resend it under the same request ID when the owner dedupes it (an insert, upsert, delete, ack, release, extend, store put, an update of set/unset/rename); read it back otherwise |
 | no answer at all (a timeout, a dropped connection) | **unknown** | resend under the same request ID |
+
+In Go, `ring.IsUnknownOutcome(err)` answers the question for every one of these paths: it is true for a request
+that was written or possibly written and not answered, for a frame that arrived whose answer the client could
+not use (a reply that did not decode, a reply that names another command, a frame that is not a reply, or a batch
+reply that names another number of answers than the frame carried), and for a **write** whose sends ended on an
+answered `UNAVAILABLE` -- true of a lone keyed write, a batch and an admin command, and the error still carries
+the server's `*Error` for `errors.As`. It is false for a request that never left the client, for every other
+refusal, and for a **read** that ended on `UNAVAILABLE`: a read has no effect to be unsure of, so the driver keeps
+sending it and hands back the node's refusal. Match it rather than the message text.
+
+The dedupe window bounds every resend rule above: the owner remembers the last 8,192 applied records per slot and
+database (`operations.md` section 7), so a busy document pair can use that window up inside the driver's wait. That
+is why a push, pop, take, claim or increment is never resent after an answered `UNAVAILABLE`: the answer may
+already have applied it, and a second send could apply it twice.
 
 **A pop's answer is the only copy of what it removed.** If it is lost, `peek` to see what is left and do
 not pop again to look for the elements. For a `fifoStore` or `lifoStore`, `claim` and `ack` turn a lost
@@ -117,8 +131,8 @@ time, from the client's clock, for filling an expire field.
 | `NOT_OWNER` | once, to the owner `detail` names, under the **same request ID**; a second redirect is surfaced, never chased |
 | `STALE_EPOCH` | one `RING_TOPOLOGY` refresh, then one re-send under the same request ID |
 | `SCHEMA_NOT_CURRENT` | re-read the bucket's declaration, then send once more under the same request ID |
-| `UNAVAILABLE` on a read | yes, with backoff, bounded by the caller's deadline |
-| `UNAVAILABLE` on a write | yes, with backoff, **under the same request ID**; its message says the outcome is unknown |
+| `UNAVAILABLE` on a read | yes, with backoff, bounded by the caller's deadline; the last `UNAVAILABLE` is the answer |
+| `UNAVAILABLE` on a write | only for a write the owner dedupes under the request ID (`create_database`, `create_bucket`, a keyed insert, upsert, delete, ack, release, extend, store put, an update of set/unset/rename), with backoff and **the same request ID**; a push, pop, take, claim, increment and a batch are not resent. A write that ends on it is **unknown**: the error names the ID to retry with or says to read the state back, and `IsUnknownOutcome` is true |
 | `NO_QUORUM`, `LEASE_LAPSED`, `DECL_UNAVAILABLE`, `BUCKET_ID_COLLISION`, `MINT_FAILED` | yes, later, bounded by the deadline |
 | `OWNER_DOWN` | not silently: a driver never answers from a copy; it reports the code and the message, which says to retry in a few seconds or replace the node |
 | `BUCKET_DROPPING` | wait: the name is free when the sweep finishes |
@@ -132,11 +146,16 @@ time, from the client's clock, for filling an expire field.
 | the connection failed before a complete response arrived | a read: once, on a fresh connection. A write: resend under the same request ID; without one, the outcome is unknown and the error says so. A `pop` without a request ID: never |
 | an `AUTH_FAIL` | see `auth.md` sections 1, 4 and 8; never in a loop. `TOKEN_INVALID` is a revocation or an unusable token and is the password fallback of `auth.md` section 3 |
 
-The Go driver applies the `NO_QUORUM`, `LEASE_LAPSED` and `DECL_UNAVAILABLE` row to every request that is safe to
-send twice, under the request's one ID, until the caller's deadline: a lone keyed call, `create_database`,
-`create_bucket`, the `describe_*` and `show_*` reads, `seeding_status`, a list and a count. An admin command that
-changes who the cluster is, an account or a declaration is sent once. `Options.OnRetry` tells the caller what a
-wait is for.
+The Go driver applies the `NO_QUORUM`, `LEASE_LAPSED`, `DECL_UNAVAILABLE` and `UNAVAILABLE` row to every request
+that is safe to send twice, under the request's one ID, until the caller's deadline: a lone keyed call,
+`create_database`, `create_bucket`, the `describe_*` and `show_*` reads, `seeding_status`, a list and a count. An
+answered `UNAVAILABLE` is narrower than the other three: the server also answers it for a write that is already
+applied, so the driver sends the request again only when the owner dedupes the resend under that ID (a read, or a
+write that applies to the same effect) -- never after a push, pop, take, claim or increment. An admin command
+that changes who the cluster is, an account or a declaration is sent once. `Options.OnRetry` tells the caller what
+a wait is for. A **write** that ends on an answered `UNAVAILABLE` -- the resends exhausted, the deadline reached,
+or no resend at all -- is returned **unknown**, with the server's `*Error` still reachable by `errors.As`; a
+**read** that ends on it stays the node's own refusal.
 
 A retry is invisible to the caller except in the driver's aggregate statistics. A driver never retries a
 write it cannot prove `not_applied` unless it resends under the same request ID.

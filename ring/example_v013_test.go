@@ -68,7 +68,7 @@ func ExampleOptions_poolSize() {
 }
 
 // ExampleOptions_onRetry says on screen what a call is waiting for. A call the driver sends again
-// by itself after NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE is otherwise silent for up to
+// by itself after NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE is otherwise silent for up to
 // RequestTimeout, so a front end turns Options.OnRetry into a "waiting for the cluster" line. It
 // may run from several calls at once, and its time counts against each call's deadline. It needs
 // a server holding

@@ -175,14 +175,14 @@ func (batch *Batch) sendOnce(ctx context.Context, deadlineMs uint32, refresh boo
 	}
 	payload, err := batch.client.call(ctx, hoarddbwire.OpRingBatch, batch.id, body)
 	if err != nil {
-		return BatchResult{}, false, err
+		return BatchResult{}, false, unknownOnUnavailable(err, batch.id)
 	}
 	reply, err := ringwire.DecodeRingReply(payload)
 	if err != nil {
-		return BatchResult{}, false, fmt.Errorf("ring: decoding the batch reply: %w", err)
+		return BatchResult{}, false, &unreadableReply{cause: fmt.Errorf("ring: decoding the batch reply: %w", err)}
 	}
 	if len(reply.Answers) != len(ops) {
-		return BatchResult{}, false, fmt.Errorf("ring: the server answered a batch of %d operations with %d answers", len(ops), len(reply.Answers))
+		return BatchResult{}, false, &unreadableReply{cause: fmt.Errorf("ring: the server answered a batch of %d operations with %d answers", len(ops), len(reply.Answers))}
 	}
 	result = BatchResult{Outcome: reply.Outcome, Answers: make([]BatchAnswer, len(reply.Answers))}
 	for i, answer := range reply.Answers {
