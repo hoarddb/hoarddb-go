@@ -89,7 +89,7 @@ or `unknown`. An `ERROR` frame carries none. So:
 | The answer | The write | A caller may |
 |---|---|---|
 | a success with `applied` | stored | go on |
-| a success with `applied_degraded` | stored on `copies_confirmed` copies | treat it as stored |
+| a success with `applied_degraded` | stored on `copies_confirmed` copies | treat it as stored; on one copy it can still be lost, and `operations.md` section 5 says when |
 | a success with `not_applied` | not written | retry, or change the guard |
 | a success with `unknown` | probably durable; the reply carries its `position` | read it back, or resend under the same request ID |
 | an `ERROR` that is a refusal of the request (`PERMISSION_DENIED`, `INVALID_ARGUMENT`, `FIELD_TYPE`, `NOT_FOUND`, `DOCUMENT_EXISTS`) | not written | fix the request |
@@ -144,7 +144,7 @@ time, from the client's clock, for filling an expire field.
 | `CONFLICT`, `LOG_BELOW_HORIZON`, `SEED_HELD`, `REPLACE_TARGET_HAS_DATA` | not automatically: an operator acts (the message names the command). A `CONFLICT` of a user change is a fence: re-read and repeat it (`auth.md` section 7) |
 | `INTERNAL`, `UNKNOWN(n)` | never automatically |
 | the connection failed before a complete response arrived | a read: once, on a fresh connection. A write: resend under the same request ID; without one, the outcome is unknown and the error says so. A `pop` without a request ID: never |
-| an `AUTH_FAIL` | see `auth.md` sections 1, 4 and 8; never in a loop. `TOKEN_INVALID` is a revocation or an unusable token and is the password fallback of `auth.md` section 3 |
+| an `AUTH_FAIL` | see `auth.md` sections 1, 4 and 8; never in a loop. Reasons 2 to 4 are retired and never sent; a changed password ends the session (`auth.md` section 3) |
 
 The Go driver applies the `NO_QUORUM`, `LEASE_LAPSED`, `DECL_UNAVAILABLE` and `UNAVAILABLE` row to every request
 that is safe to send twice, under the request's one ID, until the caller's deadline: a lone keyed call,
@@ -185,7 +185,7 @@ what to do. Codes for these are the driver's own (outside the wire range), and e
 | The caller's deadline passed | the operation and target; for a write, that the outcome is unknown and that a resend must use the same request ID |
 | A bad URI | the part that is wrong and the expected shape (`trust.md` section 6) |
 
-No message or log line contains a password or a token.
+No message or log line contains a password or a derived key.
 
 ## 8. `RING_BATCH` and `RING_GET_MANY` answers
 

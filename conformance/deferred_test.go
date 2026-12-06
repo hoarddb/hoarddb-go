@@ -24,7 +24,7 @@ import (
 	"github.com/hoarddb/hoarddb-go/conformance"
 )
 
-// TestTheDeferralRulesPinTheSnapshot holds the rules to the 290 vectors of the
+// TestTheDeferralRulesPinTheSnapshot holds the rules to the 293 vectors of the
 // corpus (../testdata/driver-vectors/v1.json, the one copy next's generator
 // writes): the rows held back are counted by tag, and the sum is the deferred
 // count leg 1 prints. The ring rows are read with hoarddb-wire and are not held:
@@ -60,8 +60,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 296 {
-		t.Errorf("the corpus has %d vectors, want 296", len(file.Vectors))
+	if len(file.Vectors) != 293 {
+		t.Errorf("the corpus has %d vectors, want 293", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)

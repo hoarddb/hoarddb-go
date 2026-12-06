@@ -143,7 +143,7 @@
       "group": "auth",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "A login exchange of two frames (GAP-50): request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. capabilities is varied: the list grows with the server version, so it is not compared and a driver must not depend on it being frozen; a driver ignores strings it does not know and sends an option only when the server advertised its capability (wire.md section 6). server_final is varied: it signs this run's nonces, and a driver verifies it with the ServerKey it derived before it reads any other field of AUTH_OK.",
+      "notes": "A login exchange of two frames: request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. capabilities is varied: the list grows with the server version, so it is not compared and a driver must not depend on it being frozen; a driver ignores strings it does not know and sends an option only when the server advertised its capability (wire.md section 6). server_final is varied: it signs this run's nonces, and a driver verifies it with the ServerKey it derived before it reads any other field of AUTH_OK.",
       "topology": "single",
       "replay": false,
       "connection": "fresh",
@@ -289,7 +289,7 @@
       "group": "auth",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "A login exchange of two frames (GAP-50): request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. The proof is computed from a wrong password, so the server refuses it as CREDENTIALS.",
+      "notes": "A login exchange of two frames: request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. The proof is computed from a wrong password, so the server refuses it as CREDENTIALS.",
       "topology": "single",
       "replay": false,
       "connection": "fresh",
@@ -378,7 +378,7 @@
       "group": "auth",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "A login exchange of two frames (GAP-50): request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. The account does not exist; the server still answers with a challenge shaped like a created account's (the default work factor and salt length) whose salt is the same on every connection and every node, so a challenge does not tell whether a name exists. The capture asks twice and requires the same salt. The proof is refused with the CREDENTIALS text a wrong password gets.",
+      "notes": "A login exchange of two frames: request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. The account does not exist; the server still answers with a challenge shaped like a created account's (the default work factor and salt length) whose salt is the same on every connection and every node, so a challenge does not tell whether a name exists. The capture asks twice and requires the same salt. The proof is refused with the CREDENTIALS text a wrong password gets.",
       "topology": "single",
       "replay": false,
       "connection": "fresh",
@@ -763,7 +763,7 @@
       "group": "auth",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "A login exchange of two frames (GAP-50): request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. The client-final names a nonce the server did not send: it is refused as EXCHANGE before the proof is checked, and the challenge is spent.",
+      "notes": "A login exchange of two frames: request is client-first and response the server-first challenge; proof.request is the client-final the capture computed from that challenge, and proof.response its answer. The server nonce, the salt and the work factor (response message), the proof (proof.request message) and server-final vary per run and are normalised, so the vector is not replayed byte for byte: a driver runs the exchange itself against the server of server_env and checks the answers' shapes and refusals. The client-final names a nonce the server did not send: it is refused as EXCHANGE before the proof is checked, and the challenge is spent.",
       "topology": "single",
       "replay": false,
       "connection": "fresh",
@@ -923,51 +923,6 @@
       }
     },
     {
-      "name": "batch over the store's atomic bound",
-      "group": "decode",
-      "kind": "decode",
-      "status": "frozen",
-      "notes": "BATCH_TOO_LARGE with write_outcome not_applied: nothing of the batch was written; halve it and resend. A driver splits on the code and never on the message. Built with the server's own message (server/errors.go:OverBoundBatchMessage) because the live request is about 5 MB, which the file's size budget leaves to harness leg 6.",
-      "frame_hex": "0164020000a2766563746f722d69642d7631000023285302000010636f64650011000000026d657373616765001802000054686973206261746368206578636565647320746865206c617267657374206261746368207468652073746f726520636f6d6d6974732061746f6d6963616c6c792c20736f206e6f6e65206f6620697420776173207772697474656e2e205468697320626174636820697320363020646f63756d656e74732c20352e39204d694220656e636f6465642e205468652073746f726520636f6d6d697473206174206d6f737420352c3033332c31363420627974657320616e642035322c34323820656e747269657320696e206f6e652062617463682c20636f756e74696e6720657665727920696e64657820656e747279206120646f63756d656e7420616464732028612076616c7565206f662031204d6942206f72206d6f726520636f756e747320617320616c6d6f7374206e6f7468696e67292e2053656e64206665776572206f7220736d616c6c657220646f63756d656e747320706572206261746368202d20666f72206578616d706c6520333820646f63756d656e7473206f6620313030204b69422c206f7220363030206f662038204b69422c20666974202d206f72206c6f6164207468652066696c6520776974682074686520686f617264646220696e6765737420636f6d6d616e642c2077686963682073697a6573206261746368657320666f7220796f752e2053656520746865206c696d69746174696f6e732070616765206f6620746865207573657220646f63732e000277726974655f6f7574636f6d65000c0000006e6f745f6170706c6965640000",
-      "expect": {
-        "result": "error",
-        "code": 17,
-        "name": "BATCH_TOO_LARGE",
-        "request_id_zero": false,
-        "connection_fatal": false
-      }
-    },
-    {
-      "name": "write concern not met in time",
-      "group": "decode",
-      "kind": "decode",
-      "status": "frozen",
-      "notes": "TIMEOUT with write_outcome applied: the write is stored; never resend it. Message format of server/write_path.go:concernNotMet.",
-      "frame_hex": "014f010000a2766563746f722d69642d7631000023283e01000010636f64650007000000026d65737361676500d9000000777269746520636f6e6365726e20616c6c20776173206e6f74206d657420696e2035733a207468652077726974652069732073746f726564206f6e20746865206f776e657220616e6420636f6e6669726d65642062792031206f66203320696e2d73796e6320636f706965732c20616e642077696c6c20726561636820746865206f7468657273207768656e20746865792061726520726561636861626c652e20446f206e6f7420726574727920612070757368206f7220616e2024696e6320e2809420697420697320616c72656164792073746f726564000277726974655f6f7574636f6d6500080000006170706c6965640010636f706965735f636f6e6669726d65640001000000107265706c69636174696f6e5f666163746f72000300000000",
-      "expect": {
-        "result": "error",
-        "code": 7,
-        "name": "TIMEOUT",
-        "request_id_zero": false,
-        "connection_fatal": false
-      }
-    },
-    {
-      "name": "unavailable with an unknown write outcome",
-      "group": "decode",
-      "kind": "decode",
-      "status": "frozen",
-      "notes": "The owner changed under the write: write_outcome unknown, so the caller reads back before resending. Message format of server/write_path.go:ownershipMovedErr.",
-      "frame_hex": "0113010000a2766563746f722d69642d7631000023280201000010636f64650006000000026d65737361676500cb000000746865206275636b65742773206f776e6572206368616e676564207768696c65207468652077726974652077617320696e20666c696768743a2074686973206e6f64652073746f70706564206265696e6720746865206f776e6572206f6620763030302e7573657273207768696c65207468652077726974652077617320696e20666c696768743b20697473206f7574636f6d6520697320756e6b6e6f776e2e2052656164206974206261636b2c207468656e207265747279206966206974206973206d697373696e67000277726974655f6f7574636f6d650008000000756e6b6e6f776e0000",
-      "expect": {
-        "result": "error",
-        "code": 6,
-        "name": "UNAVAILABLE",
-        "request_id_zero": false,
-        "connection_fatal": false
-      }
-    },
-    {
       "name": "auth refused with an empty payload",
       "group": "decode",
       "kind": "decode",
@@ -1042,29 +997,13 @@
       "group": "decode",
       "kind": "decode",
       "status": "frozen",
-      "notes": "Reason 8: here, a cluster node that has not received its user configuration. Not a credential failure; retry on another node or after a short wait. Message of server/authconfig.go:Server.authConfigUnavailableReason.",
+      "notes": "Reason 8: the server could not check the login, here a cluster node that has not received its user configuration. Not a credential failure; retry on another node or after a short wait. A member that is behind on the cluster's user changes answers with this reason and the message of server/auth_users_current.go:usersCurrentRefusal.",
       "frame_hex": "019300000003766563746f722d69642d7631000023288200000010726561736f6e0008000000026d657373616765006400000074686973206e6f646520686173206e6f206175746820636f6e666967207965743b2069742069732077616974696e6720666f722074686520636c7573746572206d617374657220746f2073656e6420697420e280942072657472792073686f72746c790000",
       "expect": {
         "result": "auth_fail",
         "name": "INTERNAL",
         "auth_fail_reason": 8,
         "request_id_zero": false
-      }
-    },
-    {
-      "name": "delete answered skipped",
-      "group": "decode",
-      "kind": "decode",
-      "status": "frozen",
-      "notes": "a conditional delete (expire_if) of an expired document whose store fields hold more elements than one atomic batch deletes answers success false and skipped true, and leaves the document whole. Provoking it takes about 125,000 store-field elements, so it is built with the server's own DeleteResponse; the message follows server/fieldstore.go:expirySkippedMessage. The live delete vectors with expire_if (expired, and spared) are exchanges.",
-      "frame_hex": "01b701000013766563746f722d69642d763100002328a601000008737563636573730000026d6573736167650080010000446f63756d656e74202273312220696e206275636b6574202273657373696f6e7322206f662064617461626173652022763030302220686173206578706972656420616e6420776173206e6f742064656c657465643a206974732073746f7265206669656c647320686f6c6420746f6f206d616e7920656c656d656e747320746f2064656c65746520696e206f6e65207374657020284576656e74733a203132352c303030292e204974206973206c6566742077686f6c6520616e642065766572792054544c20737765657020747269657320697420616761696e2e20456d707479206974732073746f7265206669656c647320e280942064622e73657373696f6e735b227331225d2e4576656e74732e706f70282920756e74696c206c656e2829206973203020e2809420616e6420746865206e65787420737765657020657870697265732069742c206f722064656c6574652074686520646f63756d656e7420796f757273656c66206f6e636520746865792061726520656d7074792e0008736b6970706564000100",
-      "expect": {
-        "result": "answer",
-        "payload_json": {
-          "success": false,
-          "message": "Document \"s1\" in bucket \"sessions\" of database \"v000\" has expired and was not deleted: its store fields hold too many elements to delete in one step (Events: 125,000). It is left whole and every TTL sweep tries it again. Empty its store fields — db.sessions[\"s1\"].Events.pop() until len() is 0 — and the next sweep expires it, or delete the document yourself once they are empty.",
-          "skipped": true
-        }
       }
     },
     {
@@ -17136,6 +17075,140 @@
           "expand_filtered",
           "served_from",
           "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a member that is catching up",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_node on a member that was restarted answers serving ok while its copies are behind, and says so in catch_up, a document after password_key and before host: pairs_behind (the pairs this node copies that are not yet proven current with their owners), held (the pairs it owns that are held until it has caught up to their copies), seeding (the pairs still being copied to it) and checked (whether it has looked at its copies since it started). All four are always written, so 0 and false are answers. The node has caught up only when checked is true and the three counts are 0; until then stopping another node can lose a write acknowledged applied_degraded. A server that has none to say, and every server before the member existed, leaves catch_up out.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024c6",
+        "payload_json": {
+          "cmd": "describe_node"
+        },
+        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000024c6",
+        "payload_hex": "2002000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d62000276657273696f6e0006000000646576656c0012757074696d655f6d7300a00f000000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d61001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a343235656434653461333662333065613231623930653231633731326336343965383231346332396237656166363830383964313033396336653535333834630002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000363617463685f757000440000001270616972735f626568696e640007150000000000001268656c640002000000000000001273656564696e6700010000000000000008636865636b656400010003686f7374000f000000106370757300040000000000",
+        "payload_json": {
+          "cmd": "describe_node",
+          "node_id": "node-b",
+          "version": "devel",
+          "uptime_ms": {
+            "$numberLong": "4000"
+          },
+          "member_state": "active",
+          "members": {
+            "$numberInt": "3"
+          },
+          "voters": {
+            "$numberInt": "3"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "leader": "node-a",
+          "default_rf": {
+            "$numberInt": "2"
+          },
+          "serving": "ok",
+          "state_range": "1-4",
+          "key_id": "SHA256:425ed4e4a36b30ea21b90e21c712c649e8214c29b7eaf68089d1039c6e55384c",
+          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
+          "cluster_version": {
+            "$numberInt": "4"
+          },
+          "password_key": "held",
+          "catch_up": {
+            "pairs_behind": {
+              "$numberLong": "5383"
+            },
+            "held": {
+              "$numberLong": "2"
+            },
+            "seeding": {
+              "$numberLong": "1"
+            },
+            "checked": true
+          },
+          "host": {
+            "cpus": {
+              "$numberInt": "4"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "version",
+          "uptime_ms",
+          "member_state",
+          "members",
+          "voters",
+          "epoch",
+          "leader",
+          "default_rf",
+          "serving",
+          "state_range",
+          "refused_peers[]",
+          "key_id",
+          "cluster_identity",
+          "cluster_version",
+          "password_key",
+          "catch_up.pairs_behind",
+          "catch_up.held",
+          "catch_up.seeding",
+          "catch_up.checked",
+          "host.cpus",
+          "host.host_cpus",
+          "host.load_1",
+          "host.load_5",
+          "host.load_15",
+          "host.mem_used",
+          "host.mem_total",
+          "host.mem_source",
+          "host.process_used",
+          "host.process_limit"
         ],
         "vary": [],
         "additive_fields": [],

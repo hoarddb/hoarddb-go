@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased (v0.2.1)
+## Unreleased (v0.2.2)
+
+### Added
+
+- **`ring.Client.DescribeNode` returns the node's catch-up state.** `NodeDescription.CatchUp` carries the
+  server's `catch_up` (`PairsBehind`, `Held`, `Seeding`, `Checked`), and `CatchUp.CaughtUp()` is true only when
+  the node has looked at its copies since it started and all three counts are 0. A node that was restarted
+  answers `Serving` "ok" while its copies are still behind, and stopping another node then can lose a write
+  acknowledged `applied_degraded`; until now the driver dropped the member, so a caller had only the node's log
+  to go by. `CatchUp` is nil when the server sends none (a server older than the member): nil means the server
+  did not say, never that the node has caught up. Needs `hoarddb-wire` with `RingAdminNode.CatchUp`.
+
+## v0.2.1
 
 ### Added
 

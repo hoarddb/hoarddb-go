@@ -1347,6 +1347,27 @@
       ]
     },
     {
+      "name": "adminCatchUpDoc",
+      "members": [
+        {
+          "name": "pairs_behind",
+          "type": "int64"
+        },
+        {
+          "name": "held",
+          "type": "int64"
+        },
+        {
+          "name": "seeding",
+          "type": "int64"
+        },
+        {
+          "name": "checked",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "name": "adminCreateBucketDoc",
       "members": [
         {
@@ -1887,6 +1908,12 @@
           "name": "password_key",
           "type": "string",
           "optional": true
+        },
+        {
+          "name": "catch_up",
+          "type": "document",
+          "optional": true,
+          "element_document": "adminCatchUpDoc"
         },
         {
           "name": "host",

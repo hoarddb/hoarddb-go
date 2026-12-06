@@ -382,7 +382,8 @@ func (c *Client) cachedHeader(database, name string) (BucketInfo, bool) {
 
 // DescribeNode reads the facts of the node this connection is on: id, build, uptime, its
 // state in the cluster, the cluster's size, epoch and leader, the default replication factor,
-// whether it is serving and, when the server can read it, the machine. Any authenticated
+// whether it is serving, its catch-up state (NodeDescription.CatchUp, nil from a server that sends
+// none) and, when the server can read it, the machine. Any authenticated
 // session may ask. A server older than the command refuses it with an INVALID_ARGUMENT *Error.
 func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDescribeNode})
@@ -397,6 +398,9 @@ func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 		Voters: node.Voters, Epoch: node.Epoch, Leader: node.Leader, DefaultRF: node.DefaultRF, Serving: node.Serving,
 		StateRange: node.StateRange, RefusedPeers: node.RefusedPeers, ClusterVersion: node.ClusterVersion,
 		KeyID: node.KeyID, ClusterIdentity: node.ClusterIdentity, PasswordKey: node.PasswordKey}
+	if catchUp := node.CatchUp; catchUp != nil {
+		out.CatchUp = &CatchUp{PairsBehind: catchUp.PairsBehind, Held: catchUp.Held, Seeding: catchUp.Seeding, Checked: catchUp.Checked}
+	}
 	if host := node.Host; host != nil {
 		out.Host = &HostDescription{CPUs: host.CPUs, HostCPUs: host.HostCPUs, MemUsed: host.MemUsed, MemTotal: host.MemTotal, MemSource: host.MemSource}
 		if host.Load != nil {

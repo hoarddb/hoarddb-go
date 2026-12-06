@@ -91,7 +91,8 @@ place of the success opcode. The opcodes a driver sends:
 
 | Request | Hex | Success response opcode | Payload |
 |---|---|---|---|
-| `AUTH` | 01 | `AUTH_OK` 02, or `AUTH_FAIL` 03 | auth response / auth refusal (`auth.md`) |
+| `AUTH` | 01 | `AUTH_CHALLENGE` 05, or `AUTH_FAIL` 03 | client-first / server-first (`auth.md` section 1) |
+| `AUTH_PROOF` | 06 | `AUTH_OK` 02, or `AUTH_FAIL` 03 | client-final / auth response with `server_final` (`auth.md` section 1) |
 | `PING` | A0 | `PONG` A1 | (empty) |
 | `RING_LIST` | DA | `RING_REPLY` DF | section 11.1 |
 | `RING_COUNT` | DB | `RING_REPLY` DF | section 11.1 |
@@ -127,9 +128,9 @@ sections 6 and 7.
 ## 6. Capabilities
 
 `AUTH_OK` carries `capabilities[]`. A driver records the list at AUTH and **ignores strings it does not
-know**. The server advertises `pipelining`, `get_fast`, `write_concern`, `consistent_get`, `auth_token`,
-`bucket_rf`, `query_pipelining` and `batch`; only `auth_token`, which gates tokens (`auth.md`), concerns a
-ring driver, and the rest name features of the earlier engine. The ring opcodes need no capability, and there is none for
+know**. The server advertises `pipelining`, `get_fast`, `write_concern`, `consistent_get`,
+`bucket_rf`, `query_pipelining` and `batch`; none of them concerns a ring driver, which names features of the earlier engine.
+(`auth_token` is no longer advertised: no login token exists.) The ring opcodes need no capability, and there is none for
 the write outcome: read the fields when they are present (`errors.md`).
 
 ## 7. Concurrency on one connection
@@ -161,8 +162,8 @@ authenticated; send AUTH first", and the connection stays open. `PING` is answer
 pre-authentication liveness probe is legal.
 
 The server closes every live connection of a user who is dropped or disabled. A pooled connection can
-therefore disappear for an authorization reason, not a network one; the next AUTH on a new connection
-says why.
+therefore disappear for an authorization reason, not a network one; the next login on a new connection
+says why (`auth.md` section 8).
 
 ## 9. Timeouts, heartbeats, budgets
 
@@ -529,7 +530,7 @@ Where a source and the vectors disagree, the vectors win for bytes:
   An `ERROR` payload's message is never refused for its bytes: the Go driver keeps the code and the detail and
   escapes unsafe bytes in the text (errors.md section 1).
 
-**Vector coverage.** The group named `ring` holds 248 rows, and no other group carries a ring opcode
+**Vector coverage.** The group named `ring` holds 251 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
 request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
 rows, which are node to node and not a ring opcode.
@@ -538,8 +539,8 @@ rows, which are node to node and not a ring opcode.
 |---|---|---|---|
 | `RING_LIST` | 17 | 7 | 10 |
 | `RING_COUNT` | 5 | 2 | 3 |
-| `RING_KEYED` | 72 | 64 | 8 |
-| `RING_ADMIN` | 90 | 64 | 26 |
+| `RING_KEYED` | 74 | 66 | 8 |
+| `RING_ADMIN` | 91 | 65 | 26 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
 | `RING_BATCH` | 12 | 7 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
@@ -547,10 +548,13 @@ rows, which are node to node and not a ring opcode.
 | `ERROR`, rows with no request | 1 | 0 | 1 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **248** | **161** | **87** |
+| **Total** | **251** | **164** | **87** |
 
-Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 72
+Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 74
 `RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and
 `0x87` to `0x8B` all appear. One row carries the unknown class `0x7f`, which is refused, and one is too short
-to have a class byte. The classes inside a `RING_BATCH` or a `RING_GET_MANY` body were not counted. No vector
-pins the slot function of section 11.7.
+to have a class byte. Two of the write rows are the acknowledgements whose `write_outcome` is not `applied`:
+`ring store: a write acknowledged applied_degraded` is a concern wait that ran out, and `ring store: a write
+whose outcome is unknown` is a node that can no longer vouch for its copies, the row to read back from before
+resending. The classes inside a `RING_BATCH` or a `RING_GET_MANY` body were not counted. No vector pins the
+slot function of section 11.7.

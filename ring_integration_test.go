@@ -116,6 +116,7 @@ func ringSteps() []ringStep {
 		{"Client.ShowBuckets", stepShowBuckets},
 		{"Client.DescribeDatabase", stepDescribeDatabase},
 		{"Client.DescribeNode", stepDescribeNode},
+		{"CatchUp.CaughtUp", stepCaughtUp},
 		{"Client.AlterDatabase", nextOr(stepAlterDatabase, stepAlterDatabaseOnARelease)},
 		{"Client.PasswordMinLength", stepPasswordMinLength},
 		{"Client.CreateUser", stepCreateUser},
@@ -599,6 +600,29 @@ func stepDescribeNode(t *testing.T, scene *ringScene) {
 	node, err := scene.client.DescribeNode(scene.ctx)
 	if err != nil || node.NodeID == "" || node.Version == "" || node.Members != 1 {
 		t.Fatalf("DescribeNode: %+v, %v; want a node id, a version and one member", node, err)
+	}
+}
+
+// stepCaughtUp: a server that answers catch_up says whether it has caught up, and CaughtUp reads
+// that from its four members. A server that sends none (a release older than the member, or a node
+// that is not in a cluster) leaves CatchUp nil, which is never "caught up".
+func stepCaughtUp(t *testing.T, scene *ringScene) {
+	if (ring.CatchUp{}).CaughtUp() || !(ring.CatchUp{Checked: true}).CaughtUp() {
+		t.Fatal("CaughtUp: three zeros are caught up only once the node has checked its copies")
+	}
+	node, err := scene.client.DescribeNode(scene.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := node.CatchUp
+	if state == nil {
+		return
+	}
+	if state.PairsBehind < 0 || state.Held < 0 || state.Seeding < 0 {
+		t.Fatalf("DescribeNode CatchUp %+v: a count is 0 or more", *state)
+	}
+	if want := state.Checked && state.PairsBehind == 0 && state.Held == 0 && state.Seeding == 0; state.CaughtUp() != want {
+		t.Fatalf("CatchUp %+v: CaughtUp is %v, want %v", *state, state.CaughtUp(), want)
 	}
 }
 
