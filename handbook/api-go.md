@@ -68,8 +68,9 @@ explicit insecure trust policy") once per `Client`, at its first handshake, redi
 line writes at `~/.hoarddb/known_servers`), `Dial` connects only when the file records `Addr` with the key
 the server presents; it never asks and never adds a line. There is no option that turns TLS off. A
 `Client` keeps **one connection** and pipelines requests on it: each carries a 16-byte request ID and
-its reply is matched by that ID, so replies may arrive in any order. Tokens, a URI and a connection
-pool are not part of this client yet (`auth.md`, `trust.md`).
+its reply is matched by that ID, so replies may arrive in any order. A URI and a connection
+pool are not part of this client yet (`trust.md`). It logs in with one `Login` made once per process, which derives
+once and wipes the password (`auth.md` section 3).
 
 ## 3. Databases and buckets
 
@@ -118,6 +119,12 @@ _, err = client.CreateBucket(ctx, "app", "User", []ring.FieldDecl{
 - **User administration** (`auth.md` sections 6 and 7): `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`,
   `RevokeRole`, `ShowUsers` and `DescribeUser`. The password is turned into a salt and the two SCRAM keys in
   your process and never sent; `PasswordMinLength` reports the shortest password the server accepts.
+- `DescribeNode` answers the node the connection is on. `Serving` "ok" does not mean it has caught up: after a
+  restart a node serves while its copies are still behind. `CatchUp` (`PairsBehind`, `Held`, `Seeding`,
+  `Checked`; `operations.md` section 2, `describe_node`) says how far, and `CatchUp.CaughtUp()` is true only
+  when the node has checked its copies and all three counts are 0. Until then, stopping another node can lose
+  a write acknowledged `applied_degraded`. `CatchUp` is nil when the server sends none (a server older than
+  the member), which means "not said", never "caught up".
 - `ShowBuckets` and `ShowDatabases` return one page; loop while `More` is true, passing `Cursor` back.
   There is no bucket count per database.
 - `BucketInfo` is the declaration in force: `ID`, `State`, `DeclVersion`, `SchemaVersionSeen`, and
@@ -335,6 +342,6 @@ server refuses `Leave` and `RemoveNode` as not available yet.
 
 - **Routing by the ring.** The client keeps one connection to the node it dialled, which forwards.
   `Topology` and `Owner` give a caller the table; the client does not route with it.
-- A connection pool, tokens and a connection URI. `Dial` takes an address, a user and a password.
+- A connection pool and a connection URI. `Dial` takes an address, a user and a password.
 - Dropping a database, indexes, and the blob verbs listed under "not available yet" in
   `operations.md` are not available on the server.

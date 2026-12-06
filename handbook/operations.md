@@ -39,7 +39,7 @@ vector rows `ring admin: ...`.
 | `alter_bucket` | adds or drops fields; a store's type never changes. To change a store's type, add a new field, copy, and drop the old one |
 | `drop_bucket` | the bucket is `dropping` at once and its documents are removed in the background; `BUCKET_DROPPING` until the name is free again. It asks for no confirmation |
 | `alter_database` | raises a database's replication factor (`database`, `rf`) and answers at once; the new copies are made in the background, and `describe_database` reports `copies_ready` of `copies_total`. Raise only: a lower factor is refused. Refused while a member is down or leaving, while a joining member holds pairs of a database at replication factor 2 or more (a joiner that holds none does not block it), and while an earlier raise is still being copied. Sent to any member: a follower relays it to the leader, whose state machine checks it again against the state it holds. Needs the cluster administrator role |
-| `describe_node` | the node that answers: id, version, uptime, member state, cluster size, voters, epoch, leader, default replication factor, serving, state range, refused peers, then (each left out when the node has none) `key_id` (the key id `join --key-id` names), `cluster_identity`, `cluster_version`, `password_key` (`held`, `fetching`, `none_yet` or `witness`) and the host's CPU, load and memory |
+| `describe_node` | the node that answers: id, version, uptime, member state, cluster size, voters, epoch, leader, default replication factor, serving, state range, refused peers, then (each left out when the node has none) `key_id` (the key id `join --key-id` names), `cluster_identity`, `cluster_version`, `password_key` (`held`, `fetching`, `none_yet` or `witness`), `catch_up` (a document `{pairs_behind, held, seeding, checked}`: how many pairs this node copies are not yet proven current with their owners, how many pairs it owns are held until it has caught up to their copies, how many are still being copied to it, and whether it has looked at its copies since it started; while any count is above 0 or `checked` is false, stopping another node can lose a write acknowledged `applied_degraded`) and the host's CPU, load and memory |
 | `seeding_status`, `seeding_retry`, `seeding_forget` | the slots a node is copying, and the operator commands on them |
 | `join`, `promote`, `replace_node` | cluster membership, on a node in cluster mode; they need the cluster administrator role |
 | `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users`, `describe_user` | user administration (`auth.md` sections 6 and 7) |
@@ -161,13 +161,33 @@ A write's success reply says what happened in `write_outcome` (`wire.md` section
 | `write_outcome` | Means | A caller may |
 |---|---|---|
 | `applied` | the write is stored and the write concern was met | go on |
-| `applied_degraded` | the write is stored, but fewer copies confirmed than asked (`copies_confirmed` says how many) | treat it as stored; it is not yet as durable as asked |
+| `applied_degraded` | the write is stored, but fewer copies confirmed than asked (`copies_confirmed` says how many) | treat it as stored, but read the note below the table: on one copy it can still be lost |
 | `not_applied` | nothing was written: a guard did not hold | retry, or change the guard |
 | `unknown` | the server cannot tell whether the write landed | read it back before resending anything that is not idempotent, or resend under the same request ID |
 
 An `ERROR` frame carries no `write_outcome`. A refusal decided before anything was applied (permission,
 an undeclared field, a missing bucket) wrote nothing. `UNAVAILABLE` from a forwarded write means the
 outcome is unknown, and its message says so (`errors.md` section 4).
+
+### When an `applied_degraded` write can be lost
+
+An `applied_degraded` write is on fewer copies than the write concern asked for. It is lost when its only
+holder goes down and the other members take over the data it held before another copy has caught up. Three
+things are needed for that:
+
+1. Fewer copies than a majority of the replication factor confirmed it: one copy at a factor of 2 or 3.
+2. No other copy holds it yet, because none has caught up since the write.
+3. Its holder stops answering and is declared down before a copy catches up.
+
+A rolling restart is how this happens. Writes acknowledged while one member is stopped are held by one
+copy; stop the next member before the returning one has caught up, and a write the first member held alone
+is gone. Once the members have taken over the slots the stopped one held, no copy holds the write, so
+reading it back then says whether it survived.
+
+If a write of yours must not be lost, send it again until the answer is `applied`, or read it back once the
+cluster is whole. A retry under the same request ID is answered `deduped` from the dedupe window and copies
+nothing, so raising a write's copies means a new request ID, and a write that is safe to apply twice: an
+upsert, or a put of the same key and value.
 
 ## 6. On a cluster
 

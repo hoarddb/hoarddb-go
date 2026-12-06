@@ -1,5 +1,5 @@
 {
-  "about": "scram-argon2id known answers (GAP-50 spec sections 2, 3.2, 4.2, 7). rfc7677 is RFC 7677 section 3's vector: PBKDF2-SHA-256 at 4096 iterations stands in for Argon2id, and it checks the proof arithmetic. exchanges are hoardDB's Argon2id rows at fixed inputs: keys and masks in hex, proof and signature in standard base64, the masks are HMAC-SHA256(pepper_key, label || 0x00 || mask_nonce || salt) under a fixed pepper key. window rows say whether a client derives at a challenge's parameters; refused_because is informational, accepted is the contract.",
+  "about": "scram-argon2id known answers. rfc7677 is RFC 7677 section 3's vector: PBKDF2-SHA-256 at 4096 iterations stands in for Argon2id, and it checks the proof arithmetic. exchanges are hoardDB's Argon2id rows at fixed inputs: keys and masks in hex, proof and signature in standard base64, the masks are HMAC-SHA256(pepper_key, label || 0x00 || mask_nonce || salt) under a fixed pepper key. window rows say whether a client derives at a challenge's parameters; refused_because is informational, accepted is the contract.",
   "mechanism": "scram-argon2id",
   "rfc7677": {
     "username": "user",

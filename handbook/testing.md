@@ -19,14 +19,19 @@ pass against a real server, and each test was seen to fail before the code that 
 | `testdata/driver-vectors/consume-constants.json` | hand-maintained | the claim and lease limits and the backoff numbers of the earlier engine's consume loop |
 
 **The `driver-vectors/v1.json` file is the driver contract** (`wire.md` section 11): the `ring` group, the
-`auth`, `trust`, `frame` and `session` groups, and the `decode` rows. The rows captured from the server's
-earlier single-store engine (the groups `write`, `ddl`, `read`, `query`, `store-fields`, `batch-request`,
-`errors`, `limits`, `wire-names`, `users` and `bson`, 254 rows in all) were retired on 2026-11-28: a ring node
-answers every one of those opcodes with an error, so they can no longer be captured, and no ring driver
-replayed them. A few `decode` rows still carry that engine's codes and messages (`RESULT_TOO_LARGE` with
-`max_result_bytes` and no `retained_bytes`, `BATCH_TOO_LARGE`, `TIMEOUT`, `delete answered skipped`); they are
-built from the server's response types, decide nothing for a ring driver, and are kept unchanged because
-they are published.
+`auth`, `trust`, `frame` and `session` groups, and the `decode` rows. Every exchange the corpus captures is one
+a ring node produces: the rows recorded from the server's earlier single-store engine (the groups `write`,
+`ddl`, `read`, `query`, `store-fields`, `batch-request`, `errors`, `limits`, `wire-names`, `users` and
+`bson`, 254 rows in all) were retired on 2026-11-28, because a ring node answers every one of those opcodes
+with an error, so they can no longer be captured, and no ring driver replayed them. Four `decode` rows were
+dropped on 2026-12-03: they recorded outcomes only that engine's data path produced, and no current node
+sends them (`BATCH_TOO_LARGE`, `TIMEOUT` with an applied write, `UNAVAILABLE` with an unknown write outcome,
+and a `DELETE` answered `skipped`). The `decode` rows that stay are not captured exchanges but the codec and
+forward-compatibility rules every driver shares (`ERROR` with code `0`, with no code, or with a code it does
+not know; `RESULT_TOO_LARGE` with its two numbers; the empty `AUTH_FAIL`, the retired reasons 2 to 4 read as
+unknown, and reason 8), kept so a driver reads an old or foreign frame the same way. Those are built by
+the generator from its own structs with the BSON encoder and ask no server; the connection-level refusals (`OVERLOADED`, the ALPN refusal) are captured
+live from a ring node.
 
 All of them are Apache-2.0 and are synced into every driver repository read-only. A driver never edits them
 (handbook `README.md`, "Changing this handbook").
@@ -130,7 +135,7 @@ frame, must produce `frame_hex` byte for byte.
   section 3). A driver's request type uses no other name.
 - `response.payload_hex` is the server's answer as captured, then normalised. A driver decodes it into
   its typed response and shows the typed values equal `payload_json`, except the fields in `vary`
-  (values that differ run to run: ids, sequence numbers, timestamps, versions, uptimes, tokens), whose
+  (values that differ run to run: ids, sequence numbers, timestamps, versions, uptimes, nonces), whose
   **presence and BSON type** it checks instead. A `vary` entry is a path: `seq`, `data._id_`,
   `nodes[].joinedat` (`[]` is every element of an array). A path that ends in `[]` names the elements
   themselves, whatever their type, and replaces each whole instead of entering it: `item_ids[]` (a
@@ -148,16 +153,16 @@ frame, must produce `frame_hex` byte for byte.
   "CREDENTIALS", "message_contains": ["…"]}`: the error the driver must report. `message_contains`
   holds only stable parts of the server's sentence; the whole sentence is in `payload_json`, and a driver
   passes it through verbatim.
-- `replay: false` marks an answer the harness cannot reproduce by sending the vector (a token minted at
+- `replay: false` marks an answer the harness cannot reproduce by sending the vector (a login whose nonces are drawn at
   capture time, a user created or a node stopped before the request, or a setup too large for the
   file); `notes` says which. It is still a decode vector, and leg 3 skips it; the leg named in its notes
   exercises the behaviour live.
 
 **`decode`**: a frame the server sends that is not the answer to a vector's request: an answer a test
-cannot provoke on demand (an error with code `0`, an unknown code, an empty `AUTH_FAIL`), built with the
-server's own types and encoder, or a connection-level refusal captured live (`OVERLOADED` and the ALPN
-refusal, with a zero request ID; the answer to an oversize request header, whose bytes are in
-`request_header_hex`). `frame_hex` is the frame; `expect` is what the driver reports:
+cannot provoke on demand (an error with code `0`, an unknown code, an empty `AUTH_FAIL`), built by the
+generator from its own wire structs with the BSON encoder, or a connection-level refusal captured live
+(`OVERLOADED` and the ALPN refusal, with a zero request ID; the answer to an oversize request header, whose
+bytes are in `request_header_hex`). `frame_hex` is the frame; `expect` is what the driver reports:
 `{"result": "error", "code", "name", "request_id_zero", "connection_fatal", "message_contains"?}`,
 `{"result": "auth_fail", "auth_fail_reason", "name", "request_id_zero"}`, or `{"result": "answer",
 "payload_json"}` (a success frame whose typed values must equal `payload_json`). A decode vector captured
@@ -193,11 +198,13 @@ What is deliberately not a vector, and where it is tested instead:
   derived the way a driver must derive them (Argon2id, version 0x13, 64 MiB, three passes, four lanes,
   a fixed 16-byte salt per account, a 32-byte hash, sent as binary) and no row carries a password. The
   legacy user opcodes (`USER_CREATE` … `USER_REVOKE`, B5–BB) are no longer vectored for drivers. The
-  `users` group keeps the rows that change an account between a token's mint and its use
-  (`auth with a token minted before a password change`, `... before a grant`, `... after a roles-only
-  alter`, `write after a roles-only alter narrowed the refresh`); they have `replay: false`: the account
-  and the change are made on the server's side, so they are decode vectors, and leg 8 exercises the
-  behaviour live (a dropped user's connections close and the next call reports the refusal).
+  `auth` rows pin the login exchange (`auth exchange: success`, `... wrong password`, `... unknown user
+  (salt stable)`, `... password sent`, `... channel binding requested`, `... second exchange on a logged-in
+  connection`, `... foreign nonce`, and the refusals of reasons 1 to 9); the nonces are normalised, and the
+  work-factor window rows pin what a client refuses. The `users` group keeps the rows that change an
+  account while a connection is open; they have `replay: false`: the account and the change are made on the
+  server's side, so they are decode vectors, and leg 8 exercises the behaviour live (a dropped user's
+  connections close and the next call reports the refusal).
 
 ### 1.3 `bson-vectors/v1.json`: the BSON codec corpus
 
@@ -293,7 +300,7 @@ decoded and the refusals refused, with no server). It has not been re-run agains
 | 5 Errors | the same bad requests produce the same code and error class, and the server's message verbatim: missing bucket, missing database, a database that exists, a bucket that exists with other fields, an `insert` of a held `_id_`, an unauthenticated request, a verb the store does not answer, an undeclared field | one node |
 | 6 Limits | the driver refuses a frame over 32 MiB before sending, and a raw-socket test shows the server answers one by its request ID; a raw-socket test shows a bad version byte is closed without an answer; a 256th operation of a batch is refused by the driver before sending; a result over the ceiling is `RESULT_TOO_LARGE` and the **same connection** then answers `PING`; the per-address cap surfaces `OVERLOADED` with a zero request ID and the pool survives it (start the server with a small cap) | one node, tuned |
 | 7 Lifecycle | the server killed mid-request: the driver reports a local `UNAVAILABLE`-class error, does not hang, and recovers on the next request after a restart; an idle connection the server closed is detected and replaced, not used | one node |
-| 8 Auth | **on a dedicated server**: a wrong password is `CREDENTIALS` and the next attempt dials a new connection; a token minted on one connection authenticates another; an expired or invalid token falls back to the password exactly once; `RATE_LIMITED` is not retried in a loop; a dropped user's pooled connections close and the next call reports the refusal | one node, its own |
+| 8 Auth | **on a dedicated server**: a wrong password is `CREDENTIALS` and the next attempt dials a new connection; a pool derives once and every connection proves the same keys; a changed password ends the session with the changed-password error; a `server_final` that does not verify ends it; `RATE_LIMITED` is not retried in a loop; a dropped user's pooled connections close and the next call reports the refusal | one node, its own |
 | 9 Cluster | a request sent to a node that is not the owner is forwarded, or is a `NOT_OWNER` the driver follows once under the same request ID; a stale topology is a `STALE_EPOCH` the driver refreshes once; a write resent under the same request ID after a lost answer answers `deduped`; a node that leaves does not break the connection. Not gated until the cluster recipe of section 3.2 is proven | three nodes |
 | 10 Pipelining | requests in flight on one connection are matched to their replies by request ID, in any order | one node |
 
@@ -375,7 +382,7 @@ at start, so it does not come up with a v1.1.0 binary. It has not been rewritten
 | Layer | What | Needs a server |
 |---|---|---|
 | Unit | codec (and, for a driver with its own BSON codec, the whole of `bson-vectors/v1.json`), error decode, URI parser, fingerprint, `known_servers` read and write (the whole of `trust-vectors/v1.json`), option validation, secret redaction | no |
-| Component | the connection and the pool against an **in-process fake server** written with the language's own TLS: out-of-order responses, a socket closed mid-frame, a silent server (deadline), `OVERLOADED` on dial, a close after an error frame, an idle close, token expiry and fallback, ALPN refusal | no |
+| Component | the connection and the pool against an **in-process fake server** written with the language's own TLS: out-of-order responses, a socket closed mid-frame, a silent server (deadline), `OVERLOADED` on dial, a close after an error frame, an idle close, a server that cannot sign its answer, ALPN refusal | no |
 | Fuzz | the frame decoder, the URI parser, the error decoder: no crash, no allocation past the 32 MiB cap | no |
 | Race and leaks | the race detector over everything; every background task counted before connect and after close, under load | no |
 | Conformance | section 2 | yes |

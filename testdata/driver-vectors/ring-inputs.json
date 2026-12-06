@@ -9,7 +9,7 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 150,
+    "inputs": 151,
     "intents": 19,
     "held": {
       "awaiting_codec": 0,
@@ -7077,6 +7077,18 @@
               "value_hex": "020400000041646100"
             }
           ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a member that is catching up",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
         }
       }
     }

@@ -416,8 +416,36 @@ type NodeDescription struct {
 	// PasswordKey is the node's status for the cluster password key: "held", "fetching", "none_yet" or
 	// "witness"; empty when the server sends none.
 	PasswordKey string
+	// CatchUp is how far this node is from holding everything its place in the cluster asks of it.
+	// It is nil when the server sends none (a server older than the member): nil means "the server
+	// did not say", never "caught up". Serving "ok" does not mean caught up: after a restart a
+	// node serves while its copies are still behind. Before stopping another node, wait until
+	// CatchUp is not nil and CatchUp.CaughtUp() is true.
+	CatchUp *CatchUp
 	// Host is the machine the node runs on; nil when the server could not read it.
 	Host *HostDescription
+}
+
+// CatchUp is the catch-up state of the node that answered DescribeNode. While CaughtUp is false,
+// stopping another node can lose writes the cluster acknowledged with one copy (a write outcome
+// of applied_degraded): this node may be the only other copy and not hold them yet.
+type CatchUp struct {
+	// PairsBehind is how many pairs this node copies are not yet proven current with their owners:
+	// after a restart every one of them, until its catch-up has run.
+	PairsBehind int64
+	// Held is how many pairs this node owns are held until it has caught up to their copies.
+	Held int64
+	// Seeding is how many pairs are still being copied to this node (SeedingStatus lists them).
+	Seeding int64
+	// Checked says the node has looked at its copies since it started. Until then the three counts
+	// say nothing, and 0 is not "caught up".
+	Checked bool
+}
+
+// CaughtUp reports whether the node has looked at its copies since it started and has nothing
+// behind, held or still being copied. Three zeros without Checked are not caught up.
+func (c CatchUp) CaughtUp() bool {
+	return c.Checked && c.PairsBehind == 0 && c.Held == 0 && c.Seeding == 0
 }
 
 // HostDescription is the optional machine part of a NodeDescription. A member the server could
