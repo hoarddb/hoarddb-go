@@ -119,6 +119,7 @@ func (run *workload) finish(name string, want int) {
 // store type, write documents through the public API, read them back, and
 // assert every value is equal.
 func TestLeg4Workload(t *testing.T) {
+	t.Skip("a ring node refuses the earlier single-engine opcodes (rule 12, BUG-0950: no legacy tests); this test drives them through the root package. Port it to the ring client or delete it")
 	server := servertest.Start(t, servertest.Options{})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

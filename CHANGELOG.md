@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased (v0.2.2)
+## Unreleased (v0.3.0, needs hoarddb-wire v0.4.0)
+
+### Added
+
+- **`ring.Client.UpgradeStatus` and `ring.Client.Finalize`.** `UpgradeStatus(ctx)` asks the node what every member can
+  run (an `UpgradeReport`: the cluster version, the next and the common version, and a row per member with its
+  build, its lowest and highest version and why it is not ready; the cluster-manager role). `Finalize(ctx, to)`
+  moves the cluster to a version every member can run (the root role). It cannot be undone, it is sent once and
+  never repeated by the driver, and a finalize that did commit answers "the cluster already runs version <to>" when
+  it is run again. Needs `hoarddb-wire` with `AdminUpgradeStatus`, `AdminFinalize` and `RingAdminReply.Upgrade`.
+- **`ring.Client.RemoveNode(ctx, id, acceptLoss)`** sends the optional `accept_loss` member: remove a member that is
+  down or dead even though it held the only copy of some pairs, whose documents are then lost. Without it the leader
+  refuses that removal and names the pairs. Needs `hoarddb-wire` with `RingAdminRequest.AcceptLoss` on `remove_node`.
+
+### Changed
+
+- **`DropBucket` and `DropBucketExpecting` take the bucket's name again as `confirm`.** The signatures are
+  `DropBucket(ctx, database, name, confirm)` and `DropBucketExpecting(ctx, database, name, confirm, expect)`. The
+  caller passes the name and nothing fills it in; a confirm that is empty or is not the name byte for byte is
+  refused before a frame is sent, and nothing is dropped. A server older than the confirm member refuses the new
+  request as a layout it does not know. Needs `hoarddb-wire` with `RingAdminRequest.Confirm`.
+- `RemoveNode` gains the `acceptLoss` argument (see Added).
+
+## v0.2.2
 
 ### Added
 

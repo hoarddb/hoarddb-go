@@ -141,7 +141,7 @@ func backoffDelay(failures int) time.Duration {
 // passes by itself is sent again, under its one request id, until the caller's deadline. It is
 // the table of the server's own ring client (ringclient/admin.go:adminRepeats), ported.
 //
-//   - Reads (describe_*, show_*, seeding_status, show_users, describe_user) repeat: they change
+//   - Reads (describe_*, show_*, seeding_status, upgrade_status, show_users, describe_user) repeat: they change
 //     nothing.
 //   - create_database and create_bucket repeat: the server documents both as safe to repeat, and
 //     a create of a bucket that exists with the same declaration answers with the existing one.
@@ -151,14 +151,16 @@ func backoffDelay(failures int) time.Duration {
 //     replication factor, and a repeat after an unknown outcome could answer "already at N" and
 //     hide the first result. alter_bucket and drop_bucket wait until their idempotence is stated
 //     (a drop of a recreated name drops the new bucket). The membership verbs change who the
-//     cluster is, the seeding verbs act on a node's pull state, and an account change carries a
+//     cluster is, the seeding verbs act on a node's pull state, finalize cannot be undone and its
+//     outcome after a lost reply is read from the cluster version (the CLI's repeat is safe: a
+//     finalize that did commit is answered "already runs version"), and an account change carries a
 //     drop sequence that needs its own decision. A command this driver does not know is never
 //     assumed safe.
 func adminRepeats(cmd string) bool {
 	switch cmd {
 	case ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket,
 		ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
-		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus,
+		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
 		ringwire.AdminShowUsers, ringwire.AdminDescribeUser:
 		return true
 	}
@@ -174,7 +176,7 @@ func adminWrites(cmd string) bool {
 		ringwire.AdminAlterBucket, ringwire.AdminDropBucket,
 		ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave,
 		ringwire.AdminRemoveNode, ringwire.AdminReplaceNode,
-		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget,
+		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminFinalize,
 		ringwire.AdminCreateUser, ringwire.AdminAlterUser, ringwire.AdminDropUser,
 		ringwire.AdminGrantRole, ringwire.AdminRevokeRole:
 		return true

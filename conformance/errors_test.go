@@ -128,6 +128,7 @@ func vectorNamed(t *testing.T, file *conformance.File, name string) conformance.
 // was, is the vector's code and error class with the server's message
 // verbatim.
 func TestLeg5Errors(t *testing.T) {
+	t.Skip("every vector this leg replays was retired from the corpus with the single-engine rows (11 of 11 are gone), and the calls are root-package calls a ring node refuses; port the leg to the ring vectors or delete it")
 	if testing.Short() {
 		t.Skip("real-server tests are skipped with -short")
 	}

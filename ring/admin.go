@@ -176,12 +176,17 @@ func (c *Client) AlterBucket(ctx context.Context, database, name string, change 
 // dropping. DropBucket drops whatever bucket the name carries, and its reply's id is not returned
 // here, so a drop RETRIED after the first one completed and the name was created again drops the
 // NEW bucket: a caller that cannot tell must use DropBucketExpecting with the id it holds.
-func (c *Client) DropBucket(ctx context.Context, database, name string) error {
-	return c.dropBucket(ctx, database, name, 0)
+//
+// confirm is the name again, typed by the caller: the caller passes the name and nothing fills it
+// in, so a drop that reads its target from a variable cannot hit the wrong bucket by passing the
+// same variable twice without noticing. A confirm that is empty or is not name byte for byte is
+// refused before anything is sent, and nothing is dropped.
+func (c *Client) DropBucket(ctx context.Context, database, name, confirm string) error {
+	return c.dropBucket(ctx, database, name, confirm, 0)
 }
 
-func (c *Client) dropBucket(ctx context.Context, database, name string, expect uint64) error {
-	if _, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDropBucket, Database: database, Bucket: name, ExpectBucketID: expect}); err != nil {
+func (c *Client) dropBucket(ctx context.Context, database, name, confirm string, expect uint64) error {
+	if _, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDropBucket, Database: database, Bucket: name, Confirm: confirm, ExpectBucketID: expect}); err != nil {
 		return err
 	}
 	c.headers.forget(database, name)
@@ -190,9 +195,10 @@ func (c *Client) dropBucket(ctx context.Context, database, name string, expect u
 
 // DropBucketExpecting is DropBucket for a caller that holds the id of the bucket it means, from
 // a describe or a create: if the name now carries another id, because the bucket was dropped and
-// created again, nothing is dropped and the call is refused.
-func (c *Client) DropBucketExpecting(ctx context.Context, database, name string, expect uint64) error {
-	return c.dropBucket(ctx, database, name, expect)
+// created again, nothing is dropped and the call is refused. confirm is the name again, as in
+// [Client.DropBucket]: the caller passes the name and nothing fills it in.
+func (c *Client) DropBucketExpecting(ctx context.Context, database, name, confirm string, expect uint64) error {
+	return c.dropBucket(ctx, database, name, confirm, expect)
 }
 
 // DescribeBucket reads the declaration in force and refreshes the cached header.
@@ -524,9 +530,11 @@ func (c *Client) Leave(ctx context.Context, id string) (MembershipResult, error)
 }
 
 // RemoveNode removes member id, which must be down or dead; a member that is up leaves with
-// Leave.
-func (c *Client) RemoveNode(ctx context.Context, id string) (MembershipResult, error) {
-	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminRemoveNode, NodeID: id})
+// Leave. When acceptLoss is set, the accept_loss member is sent: remove the member even though it
+// held the only copy of some pairs, whose documents are then lost. Without acceptLoss the leader
+// refuses that removal and names the pairs.
+func (c *Client) RemoveNode(ctx context.Context, id string, acceptLoss bool) (MembershipResult, error) {
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminRemoveNode, NodeID: id, AcceptLoss: acceptLoss})
 }
 
 // ReplaceNode puts the machine at the internode address addr in the place of member id, which
@@ -544,6 +552,63 @@ func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipRe
 // says so.
 func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string, acceptLoss bool) (MembershipResult, error) {
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, DataAddr: addr, AcceptLoss: acceptLoss, KeyID: keyID})
+}
+
+// UpgradeRow is one member of an UpgradeReport. A member that did not answer has an empty Build
+// and Min and Max of 0, and says why in Reason.
+type UpgradeRow struct {
+	// Node is the member's node id; Build is the build it reported.
+	Node, Build string
+	// Min and Max are the lowest and highest cluster version the member can run.
+	Min, Max int
+	// Ready is true when the member can run the report's NextVersion; Reason says why not.
+	Ready  bool
+	Reason string
+}
+
+// UpgradeReport is what every member of the cluster can run, as the node this connection is on
+// asked them just now.
+type UpgradeReport struct {
+	// ClusterVersion is the version the cluster runs. NextVersion is the highest version a member
+	// that answered can run when it is above ClusterVersion, else 0. CommonVersion is the lowest
+	// version every member can run when every member answered, else 0.
+	ClusterVersion, NextVersion, CommonVersion int
+	// Omitted is the members left out of Rows (at most 64 are sent, the not-ready ones first).
+	// Total is every member the report is about (the rows plus Omitted) and Ready the members of
+	// them that can run NextVersion.
+	Omitted, Ready, Total int
+	Rows                  []UpgradeRow
+}
+
+// UpgradeStatus asks the node this connection is on what every member of the cluster can run. It
+// needs the cluster-manager role and changes nothing, so it is sent again on a refusal that passes
+// by itself.
+func (c *Client) UpgradeStatus(ctx context.Context) (UpgradeReport, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminUpgradeStatus})
+	if err != nil {
+		return UpgradeReport{}, err
+	}
+	upgrade := reply.Upgrade
+	if upgrade == nil {
+		return UpgradeReport{}, errors.New("ring: the server answered upgrade_status without a report. Check that the server is a hoarddb server of this version")
+	}
+	report := UpgradeReport{ClusterVersion: int(upgrade.ClusterVersion), NextVersion: int(upgrade.NextVersion), CommonVersion: int(upgrade.CommonVersion),
+		Omitted: int(upgrade.Omitted), Ready: int(upgrade.Ready), Total: int(upgrade.Total), Rows: make([]UpgradeRow, len(upgrade.Members))}
+	for i, member := range upgrade.Members {
+		report.Rows[i] = UpgradeRow{Node: member.NodeID, Build: member.Build, Min: int(member.Min), Max: int(member.Max), Ready: member.Ready, Reason: member.Reason}
+	}
+	return report, nil
+}
+
+// Finalize moves the cluster version to to, once every member can run it. It cannot be undone and
+// needs the root role. It is sent once and never repeated by the driver: a lost reply surfaces as
+// an unknown outcome, and running the same finalize again is safe (a finalize that did commit is
+// answered with "the cluster already runs version <to>").
+func (c *Client) Finalize(ctx context.Context, to int) (MembershipResult, error) {
+	if to < 1 || to > 255 {
+		return MembershipResult{}, fmt.Errorf("ring: a cluster version is 1 to 255 and finalize was asked for %d. Send the version 'status upgrade' says every member can run", to)
+	}
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminFinalize, To: int32(to)})
 }
 
 func (c *Client) membership(ctx context.Context, request ringwire.RingAdminRequest) (MembershipResult, error) {

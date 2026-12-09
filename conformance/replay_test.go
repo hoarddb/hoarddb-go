@@ -215,7 +215,16 @@ func replayThroughWire(t *testing.T, server *servertest.Server, vector conforman
 	}
 	defer func() { _ = conn.Close() }()
 
-	payload, err := encodeRequest(vector)
+	// A vector with refused_fields is a request the driver never sends (the typed
+	// login request has no password member), so the vector's own bytes are the
+	// request: only the server's refusal is held to the vector.
+	refusing := len(vector.Request.RefusedFields) > 0
+	var payload []byte
+	if refusing {
+		payload, err = hex.DecodeString(vector.Request.PayloadHex)
+	} else {
+		payload, err = encodeRequest(vector)
+	}
 	if err != nil {
 		return err
 	}
@@ -223,8 +232,10 @@ func replayThroughWire(t *testing.T, server *servertest.Server, vector conforman
 	if err != nil {
 		return fmt.Errorf("sending %s: %w", vector.Request.OpcodeName, err)
 	}
-	if err := checkLiveRequest(vector, payload); err != nil {
-		return fmt.Errorf("request: %w", err)
+	if !refusing {
+		if err := checkLiveRequest(vector, payload); err != nil {
+			return fmt.Errorf("request: %w", err)
+		}
 	}
 	if err := checkLiveAnswer(vector, reply); err != nil {
 		return fmt.Errorf("answer: %w", err)

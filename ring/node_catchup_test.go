@@ -47,11 +47,22 @@ func describeNodeAnswering(t *testing.T, payload []byte) NodeDescription {
 	return got
 }
 
-// TestDescribeNodeOfAMemberThatIsCatchingUp: the vector row of a restarted member that serves while
-// 5,383 of its pairs are behind. DescribeNode dropped catch_up, so a caller saw Serving "ok" and
-// nothing that says stopping another node is not safe yet.
+// TestDescribeNodeOfAMemberThatIsCatchingUp: a restarted member that serves while 5,383 of its pairs
+// are behind. DescribeNode dropped catch_up, so a caller saw Serving "ok" and nothing that says
+// stopping another node is not safe yet. The reply is built here: the shared corpus once held it
+// as a hand-added row, which the server's generator never wrote and its first run dropped.
 func TestDescribeNodeOfAMemberThatIsCatchingUp(t *testing.T) {
-	_, response := membershipVector(t, "ring admin: describe a member that is catching up")
+	response, err := bson.Marshal(bson.D{
+		{Key: "cmd", Value: "describe_node"}, {Key: "node_id", Value: "node-b"}, {Key: "version", Value: "devel"},
+		{Key: "uptime_ms", Value: int64(900)}, {Key: "member_state", Value: "active"}, {Key: "members", Value: int32(3)},
+		{Key: "voters", Value: int32(3)}, {Key: "epoch", Value: int64(2)}, {Key: "leader", Value: "node-a"},
+		{Key: "default_rf", Value: int32(2)}, {Key: "serving", Value: "ok"}, {Key: "state_range", Value: "1-4"},
+		{Key: "catch_up", Value: bson.D{{Key: "pairs_behind", Value: int64(5383)}, {Key: "held", Value: int64(2)},
+			{Key: "seeding", Value: int64(1)}, {Key: "checked", Value: true}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := describeNodeAnswering(t, response)
 	if got.Serving != "ok" || got.NodeID != "node-b" {
 		t.Fatalf("DescribeNode gave %+v", got)

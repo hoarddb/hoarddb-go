@@ -209,7 +209,7 @@ func TestAnAdminChangeIsNotSentAgainOnItsOwn(t *testing.T) {
 			_, err := c.AlterBucket(ctx, "app", "User", AlterChange{Drop: []string{"Name"}})
 			return err
 		},
-		"drop bucket":    func(ctx context.Context, c *Client) error { return c.DropBucket(ctx, "app", "User") },
+		"drop bucket":    func(ctx context.Context, c *Client) error { return c.DropBucket(ctx, "app", "User", "User") },
 		"alter database": func(ctx context.Context, c *Client) error { _, err := c.AlterDatabase(ctx, "app", 2); return err },
 		"join": func(ctx context.Context, c *Client) error {
 			_, err := c.Join(ctx, "node-d", "node-d.internal:7001", false)

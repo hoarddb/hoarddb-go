@@ -30,6 +30,7 @@ import (
 // the driver does when the server goes away under it, or closes a connection
 // it is not using.
 func TestLeg7Lifecycle(t *testing.T) {
+	t.Skip("a ring node refuses the earlier single-engine opcodes (rule 12, BUG-0950: no legacy tests); this test drives them through the root package. Port it to the ring client or delete it")
 	checks := []struct {
 		name string
 		run  func(t *testing.T)

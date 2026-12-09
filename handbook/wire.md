@@ -222,7 +222,7 @@ payload of section 11.5, so the opcode tells success from refusal (client-wire s
 | `RING_LIST` | DA | `RING_REPLY` DF | request: BSON `{database, bucket, filter?, fields?, limit?, cursor?, epoch?}`, in that member order, **no prologue** (the epoch is a BSON field); reply: `{entries, more?, cursor?, epoch, state_seq}`, `entries` a concatenation of `[slot:2 BE][uvarint idlen][encID][uvarint bodylen][body]` records. Read-only (client-wire section 1; queries Formats) |
 | `RING_COUNT` | DB | `RING_REPLY` DF | request: BSON `{database, bucket, filter?}` and nothing else (a count takes no limit); reply: `{count, epoch, state_seq}`, `count` int64. Read-only (queries Formats) |
 | `RING_KEYED` | DC | `RING_REPLY` DF | request: prologue (20) + class byte (1) + header (40) + class form (section 11.3); reply: the keyed reply of section 11.4 (client-wire sections 1 and 2) |
-| `RING_ADMIN` | DD | `RING_REPLY` DF | request: one BSON command document `{cmd, ...}`; reply: a body of its own per command. Not a read. Commands in client-wire section 1: `create_database`, `create_bucket`, `describe_bucket`, `show_buckets`, `show_databases`, `describe_database`, `describe_node`, `alter_database`, `alter_bucket`, `drop_bucket`, `seeding_status`, `seeding_retry`, `seeding_forget`, the membership commands `join`, `promote` and `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users` and `describe_user`. There is no `drop_database`: it is not available yet (`leave` and `remove_node` are refused). `alter_database` only raises the replication factor; its members are in `operations.md` and the vector rows `ring admin: raise ...` pin the bytes. The per-command layout is `entry-ring-admin-wire.md`, which the vector rows `ring admin: ...` pin (section 11.9) |
+| `RING_ADMIN` | DD | `RING_REPLY` DF | request: one BSON command document `{cmd, ...}`; reply: a body of its own per command. Not a read. Commands in client-wire section 1: `create_database`, `create_bucket`, `describe_bucket`, `show_buckets`, `show_databases`, `describe_database`, `describe_node`, `alter_database`, `alter_bucket`, `drop_bucket`, `seeding_status`, `seeding_retry`, `seeding_forget`, the upgrade commands `upgrade_status` and `finalize`, the membership commands `join`, `promote`, `remove_node` and `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users` and `describe_user`. There is no `drop_database`: it is not available yet (`leave` is refused). `drop_bucket` carries `confirm`, the bucket's name again, written right after `bucket` and before `expect_bucket_id`; a drop without it or with another name is refused and nothing is dropped. `remove_node` and `replace_node` take the optional `accept_loss`, written only when true (a request that writes it as `false` is refused). `finalize` takes `to`, an int32 from 1 to 255. `alter_database` only raises the replication factor; its members are in `operations.md` and the vector rows `ring admin: raise ...` pin the bytes. The per-command layout is `entry-ring-admin-wire.md`, which the vector rows `ring admin: ...` pin (section 11.9) |
 | `RING_TOPOLOGY` | DE | `RING_REPLY` DF | request: BSON `{epoch, state_seq}`, both int64, no prologue; reply: `{epoch, state_seq, unchanged: true}`, or `{epoch, state_seq, members, witnesses?, voters?, table, databases[{name, id, rf}]}` (section 11.6). Read-only; any authenticated session may call it (client-wire section 4) |
 | `RING_REPLY` | DF | (the success reply of the other six) | BSON, matched to its request by the 16-byte request ID (client-wire section 1) |
 | `RING_BATCH` | E0 | `RING_REPLY` DF | request: prologue (20) once + count byte (1 to 255) + that many `RING_KEYED` write bodies; reply: `{outcome, answers[], epoch, state_seq}` (section 11.8). Not a read (client-wire sections 1 and 7) |
@@ -511,7 +511,7 @@ Where a source and the vectors disagree, the vectors win for bytes:
 - Queries Formats' `TopologyResponse` omits `witnesses` and `voters`, which client-wire section 4 and the
   vectors carry.
 - Client-wire section 1 lists the `RING_ADMIN` commands without `join`, `promote`, `leave`,
-  `remove_node` and `replace_node`, which the vectors send (the membership and `cluster-manager` rows); `leave` and `remove_node` are refused as not available yet.
+  `remove_node` and `replace_node`, which the vectors send (the membership and `cluster-manager` rows), and `upgrade_status` and `finalize`; `leave` is refused as not available yet.
 - Client-wire section 1 says `RING_REPLY` answers "all five" requests, and its table lists six requests; the vectors
   answer `RING_BATCH` (and `RING_ADMIN`) with `RING_REPLY` too.
 - The vectors' `NOT_OWNER` and `STALE_EPOCH` messages are shorter than the "exact text" of conventions Errors
@@ -530,7 +530,7 @@ Where a source and the vectors disagree, the vectors win for bytes:
   An `ERROR` payload's message is never refused for its bytes: the Go driver keeps the code and the detail and
   escapes unsafe bytes in the text (errors.md section 1).
 
-**Vector coverage.** The group named `ring` holds 251 rows, and no other group carries a ring opcode
+**Vector coverage.** The group named `ring` holds 268 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
 request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
 rows, which are node to node and not a ring opcode.
@@ -540,15 +540,15 @@ rows, which are node to node and not a ring opcode.
 | `RING_LIST` | 17 | 7 | 10 |
 | `RING_COUNT` | 5 | 2 | 3 |
 | `RING_KEYED` | 74 | 66 | 8 |
-| `RING_ADMIN` | 91 | 65 | 26 |
+| `RING_ADMIN` | 107 | 76 | 31 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
 | `RING_BATCH` | 12 | 7 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
-| `RING_REPLY`, rows with no request | 22 | 0 | 22 |
+| `RING_REPLY`, rows with no request | 23 | 0 | 23 |
 | `ERROR`, rows with no request | 1 | 0 | 1 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **251** | **164** | **87** |
+| **Total** | **268** | **175** | **93** |
 
 Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 74
 `RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and

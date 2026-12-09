@@ -708,6 +708,14 @@
         "value": "seeding_forget"
       },
       {
+        "name": "AdminUpgradeStatus",
+        "value": "upgrade_status"
+      },
+      {
+        "name": "AdminFinalize",
+        "value": "finalize"
+      },
+      {
         "name": "AdminCreateUser",
         "value": "create_user"
       },
@@ -1575,6 +1583,10 @@
           "type": "string"
         },
         {
+          "name": "confirm",
+          "type": "string"
+        },
+        {
           "name": "expect_bucket_id",
           "type": "string",
           "optional": true
@@ -1626,6 +1638,19 @@
           "name": "of",
           "type": "string",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminFinalizeDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "to",
+          "type": "int32"
         }
       ]
     },
@@ -1780,6 +1805,24 @@
         {
           "name": "node_id",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminMemberRemoveDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "accept_loss",
+          "type": "bool",
+          "optional": true
         }
       ]
     },
@@ -2159,6 +2202,77 @@
           "name": "cursor",
           "type": "binary",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminUpgradeMemberDoc",
+      "members": [
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "build",
+          "type": "string"
+        },
+        {
+          "name": "min",
+          "type": "int32"
+        },
+        {
+          "name": "max",
+          "type": "int32"
+        },
+        {
+          "name": "ready",
+          "type": "bool"
+        },
+        {
+          "name": "reason",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminUpgradeReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "cluster_version",
+          "type": "int32"
+        },
+        {
+          "name": "next_version",
+          "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "common_version",
+          "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "omitted",
+          "type": "int32"
+        },
+        {
+          "name": "ready",
+          "type": "int32"
+        },
+        {
+          "name": "total",
+          "type": "int32"
+        },
+        {
+          "name": "members",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminUpgradeMemberDoc"
         }
       ]
     },

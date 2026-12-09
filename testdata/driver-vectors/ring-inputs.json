@@ -9,15 +9,15 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 151,
+    "inputs": 160,
     "intents": 19,
     "held": {
       "awaiting_codec": 0,
       "no_request_codec": 9,
       "not_a_ring_request": 3,
-      "reply_or_error_direction": 24,
-      "server_canonical": 38,
-      "undecodable_request": 7
+      "reply_or_error_direction": 25,
+      "server_canonical": 43,
+      "undecodable_request": 9
     }
   },
   "rows": [
@@ -4128,13 +4128,14 @@
       "row": "ring admin: drop a bucket",
       "opcode": 221,
       "opcode_name": "RING_ADMIN",
-      "payload_hex": "3d00000002636d64000c00000064726f705f6275636b657400026461746162617365000400000061707000026275636b65740005000000557365720000",
+      "payload_hex": "4f00000002636d64000c00000064726f705f6275636b657400026461746162617365000400000061707000026275636b65740005000000557365720002636f6e6669726d0005000000557365720000",
       "input": {
         "opcode": 221,
         "admin": {
           "cmd": "drop_bucket",
           "database": "app",
-          "bucket": "User"
+          "bucket": "User",
+          "confirm": "User"
         }
       }
     },
@@ -4142,13 +4143,14 @@
       "row": "ring admin: drop a bucket that is not there",
       "opcode": 221,
       "opcode_name": "RING_ADMIN",
-      "payload_hex": "3d00000002636d64000c00000064726f705f6275636b657400026461746162617365000400000061707000026275636b65740005000000557365720000",
+      "payload_hex": "4f00000002636d64000c00000064726f705f6275636b657400026461746162617365000400000061707000026275636b65740005000000557365720002636f6e6669726d0005000000557365720000",
       "input": {
         "opcode": 221,
         "admin": {
           "cmd": "drop_bucket",
           "database": "app",
-          "bucket": "User"
+          "bucket": "User",
+          "confirm": "User"
         }
       }
     },
@@ -7081,6 +7083,121 @@
       }
     },
     {
+      "row": "ring admin: remove_node accepting the loss",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3c00000002636d64000c00000072656d6f76655f6e6f646500026e6f64655f696400070000006e6f64652d6200086163636570745f6c6f7373000100",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "remove_node",
+          "node_id": "node-b",
+          "accept_loss": true
+        }
+      }
+    },
+    {
+      "row": "ring admin: upgrade status",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1d00000002636d64000f000000757067726164655f7374617475730000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "upgrade_status"
+        }
+      }
+    },
+    {
+      "row": "ring admin: upgrade status with a version every member can run",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1d00000002636d64000f000000757067726164655f7374617475730000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "upgrade_status"
+        }
+      }
+    },
+    {
+      "row": "ring admin: finalize",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1f00000002636d64000900000066696e616c697a650010746f000800000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "finalize",
+          "to": 8
+        }
+      }
+    },
+    {
+      "row": "ring admin: finalize while a member cannot run the version",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1f00000002636d64000900000066696e616c697a650010746f000800000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "finalize",
+          "to": 8
+        }
+      }
+    },
+    {
+      "row": "ring admin: finalize while a member does not answer",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1f00000002636d64000900000066696e616c697a650010746f000800000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "finalize",
+          "to": 8
+        }
+      }
+    },
+    {
+      "row": "ring admin: finalize to the version the cluster runs",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1f00000002636d64000900000066696e616c697a650010746f000800000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "finalize",
+          "to": 8
+        }
+      }
+    },
+    {
+      "row": "ring admin: finalize without the root role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1f00000002636d64000900000066696e616c697a650010746f000800000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "finalize",
+          "to": 8
+        }
+      }
+    },
+    {
+      "row": "ring admin: upgrade status without the cluster-manager role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1d00000002636d64000f000000757067726164655f7374617475730000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "upgrade_status"
+        }
+      }
+    },
+    {
       "row": "ring admin: describe a member that is catching up",
       "opcode": 221,
       "opcode_name": "RING_ADMIN",
@@ -7276,7 +7393,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users or describe_user"
+        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users or describe_user"
       }
     },
     {

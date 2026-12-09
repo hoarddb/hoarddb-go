@@ -235,6 +235,8 @@ func ringSteps() []ringStep {
 		{"Store.PushMany", nextOr(stepStorePushMany, stepStorePushManyOnARelease)},
 		{"Store.PushHeapMany", nextOr(stepStorePushHeapMany, stepStorePushHeapManyOnARelease)},
 		{"Store.PutMany", nextOr(stepStorePutMany, stepStorePutManyOnARelease)},
+		{"Client.UpgradeStatus", stepUpgradeStatus},
+		{"Client.Finalize", stepFinalize},
 		{"Client.Close", stepClose},
 	}
 }
@@ -628,8 +630,8 @@ func stepCaughtUp(t *testing.T, scene *ringScene) {
 
 // stepAlterDatabase raises a database's factor on a one-voter cluster: the server owns the rule and refuses with
 // the number of voters it needs, which the driver passes through untouched. The node's own describe also answers
-// the key members, and a server that is not in a cluster answers a describe_database with no progress pair (a cluster
-// node answers the pair on every describe: stepJoin checks that on the one-node cluster).
+// the key members, and the describe_database answers the progress pair: every server is a one-node cluster since
+// cluster-always-on, so the pair is there on every describe, as stepJoin checks too.
 func stepAlterDatabase(t *testing.T, scene *ringScene) {
 	_, err := scene.client.AlterDatabase(scene.ctx, "app", 2)
 	refusal := ringRefusal(t, "AlterDatabase to a factor of 2 on one voter", err)
@@ -649,8 +651,8 @@ func stepAlterDatabase(t *testing.T, scene *ringScene) {
 		t.Fatalf("DescribeNode KeyID %q: want the node's key id", node.KeyID)
 	}
 	database, err := scene.client.DescribeDatabase(scene.ctx, "app", ring.PageRequest{})
-	if err != nil || database.CopiesReady != 0 || database.CopiesTotal != 0 {
-		t.Fatalf("DescribeDatabase progress %d of %d, %v; a server that is not in a cluster answers neither", database.CopiesReady, database.CopiesTotal, err)
+	if err != nil || database.CopiesTotal < 1 || database.CopiesReady > database.CopiesTotal {
+		t.Fatalf("DescribeDatabase progress %d of %d, %v; every server is a cluster member and answers the pair (a database just created may still be seeding: ready 0 up to the total)", database.CopiesReady, database.CopiesTotal, err)
 	}
 }
 
@@ -1641,8 +1643,10 @@ const ringGhostNode = "ghost-node"
 
 func stepJoin(t *testing.T, scene *ringScene) {
 	_, err := scene.client.Join(scene.ctx, scene.topology.Members[0].ID, scene.topology.Members[0].DataAddr, false)
-	if refusal := ringRefusal(t, "Join on a node that is not in cluster mode", err); !strings.Contains(refusal.Message, "cluster.enabled") {
-		t.Fatalf("Join on a node that is not in cluster mode: %v; want the refusal that names cluster.enabled", refusal)
+	// Every server is a one-node cluster (cluster-always-on), so the default server refuses a join that names no
+	// key id as a cluster member does, and names the flag.
+	if refusal := ringRefusal(t, "Join without a key id on the default server", err); !strings.Contains(refusal.Message, "--key-id") {
+		t.Fatalf("Join without a key id on the default server: %v; want the refusal that names --key-id", refusal)
 	}
 	member, err := ring.Dial(scene.ctx, ring.Options{
 		Addr: scene.clusterServer.Address, User: scene.clusterServer.User, Password: scene.clusterServer.Password,
@@ -1737,11 +1741,13 @@ func stepLeave(t *testing.T, scene *ringScene) {
 }
 
 func stepRemoveNode(t *testing.T, scene *ringScene) {
-	_, err := scene.member.RemoveNode(scene.ctx, ringGhostNode)
-	refusal := ringRefusal(t, "RemoveNode of a node that is no member", err)
-	if refusal.Code != ringwire.CodeInvalidArgument ||
-		!strings.Contains(refusal.Message, "remove-node is not available") || !strings.Contains(refusal.Message, "Run 'nodes'") {
-		t.Fatalf("RemoveNode on a one-node cluster = %v; want INVALID_ARGUMENT with the text that says remove-node is not built and names 'nodes'", refusal)
+	for _, acceptLoss := range []bool{false, true} {
+		_, err := scene.member.RemoveNode(scene.ctx, ringGhostNode, acceptLoss)
+		refusal := ringRefusal(t, "RemoveNode of a node that is no member", err)
+		if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) ||
+			!strings.Contains(refusal.Message, "Run 'nodes'") {
+			t.Fatalf("RemoveNode (acceptLoss %v) of %s = %v; want NOT_FOUND that names the node and 'nodes'", acceptLoss, ringGhostNode, refusal)
+		}
 	}
 }
 
@@ -2138,14 +2144,14 @@ func stepDelete(t *testing.T, scene *ringScene) {
 }
 
 func stepDropBucketExpecting(t *testing.T, scene *ringScene) {
-	err := scene.client.DropBucketExpecting(scene.ctx, "app", "Room", scene.roomInfo.ID+1000)
+	err := scene.client.DropBucketExpecting(scene.ctx, "app", "Room", "Room", scene.roomInfo.ID+1000)
 	if refusal := ringRefusal(t, "a drop expecting another bucket id", err); !errors.Is(refusal, ring.ErrNotFound) {
 		t.Fatalf("a drop expecting another bucket id: %v; want NOT_FOUND", refusal)
 	}
 	if described, err := scene.client.DescribeBucket(scene.ctx, "app", "Room"); err != nil || described.State != "active" {
 		t.Fatalf("the bucket after a refused drop: %+v, %v; want it active", described, err)
 	}
-	if err := scene.client.DropBucketExpecting(scene.ctx, "app", "Room", scene.roomInfo.ID); err != nil {
+	if err := scene.client.DropBucketExpecting(scene.ctx, "app", "Room", "Room", scene.roomInfo.ID); err != nil {
 		t.Fatalf("a drop expecting the right id: %v", err)
 	}
 }
@@ -2155,7 +2161,7 @@ func stepDropBucketExpecting(t *testing.T, scene *ringScene) {
 // does not repeat the drop while it waits, because a drop of a dropping bucket queues the
 // sweep again.
 func stepDropBucket(t *testing.T, scene *ringScene) {
-	if err := scene.client.DropBucket(scene.ctx, "app", "Session"); err != nil {
+	if err := scene.client.DropBucket(scene.ctx, "app", "Session", "Session"); err != nil {
 		t.Fatalf("DropBucket: %v", err)
 	}
 	deadline := time.Now().Add(90 * time.Second)
@@ -2169,7 +2175,7 @@ func stepDropBucket(t *testing.T, scene *ringScene) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	if err := scene.client.DropBucket(scene.ctx, "app", "Session"); !errors.Is(err, ring.ErrNotFound) {
+	if err := scene.client.DropBucket(scene.ctx, "app", "Session", "Session"); !errors.Is(err, ring.ErrNotFound) {
 		t.Fatalf("a drop of a bucket that is gone: %v; want NOT_FOUND", err)
 	}
 	page, err := scene.client.ShowBuckets(scene.ctx, "app", ring.PageRequest{})
@@ -2195,5 +2201,31 @@ func stepClose(t *testing.T, scene *ringScene) {
 	}
 	if _, err := scene.client.DescribeNode(scene.ctx); err == nil {
 		t.Fatal("a call on a closed client was answered")
+	}
+}
+
+// stepUpgradeStatus asks the node what every member can run: a one-node cluster reports itself, and
+// the counts agree with the rows.
+func stepUpgradeStatus(t *testing.T, scene *ringScene) {
+	report, err := scene.client.UpgradeStatus(scene.ctx)
+	if err != nil {
+		t.Fatalf("UpgradeStatus: %v", err)
+	}
+	if report.ClusterVersion < 1 || report.Total != len(report.Rows)+report.Omitted || report.Total < 1 {
+		t.Fatalf("UpgradeStatus = %+v; want a cluster version and a total of the rows plus the omitted", report)
+	}
+}
+
+// stepFinalize asks for the version the cluster already runs, which the leader answers as nothing
+// to finalize, so no run of this table changes the cluster version.
+func stepFinalize(t *testing.T, scene *ringScene) {
+	report, err := scene.client.UpgradeStatus(scene.ctx)
+	if err != nil {
+		t.Fatalf("UpgradeStatus: %v", err)
+	}
+	_, err = scene.client.Finalize(scene.ctx, report.ClusterVersion)
+	refusal := ringRefusal(t, "Finalize to the version the cluster runs", err)
+	if !strings.Contains(refusal.Message, "nothing to finalize") {
+		t.Fatalf("Finalize to %d = %v; want the refusal that says there is nothing to finalize", report.ClusterVersion, refusal)
 	}
 }

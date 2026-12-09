@@ -83,8 +83,8 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 func (c *Client) CreateBucket(ctx context.Context, database, name string, fields []FieldDecl) (BucketInfo, error)
 func (c *Client) CreateBucketExpiring(ctx context.Context, database, name, expireField string, fields []FieldDecl) (BucketInfo, error)
 func (c *Client) AlterBucket(ctx context.Context, database, name string, change AlterChange) (BucketInfo, error)
-func (c *Client) DropBucket(ctx context.Context, database, name string) error
-func (c *Client) DropBucketExpecting(ctx context.Context, database, name string, expect uint64) error
+func (c *Client) DropBucket(ctx context.Context, database, name, confirm string) error
+func (c *Client) DropBucketExpecting(ctx context.Context, database, name, confirm string, expect uint64) error
 func (c *Client) DescribeBucket(ctx context.Context, database, name string) (BucketInfo, error)
 func (c *Client) ShowBuckets(ctx context.Context, database string, page PageRequest) (BucketPage, error)
 func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error)
@@ -111,7 +111,7 @@ _, err = client.CreateBucket(ctx, "app", "User", []ring.FieldDecl{
 - A type word is exact (`operations.md` section 2); a synonym is refused.
 - `CreateDatabase` of an existing name is `CONFLICT`. A `CreateDatabase` refused `NO_QUORUM` may still have committed, so when the repeat answers `CONFLICT` after a wait the database may be your own create: run `describe database` to check. `CreateBucket` of an identical declaration answers
   the existing bucket, and the same name with other fields is `BUCKET_EXISTS`.
-- `DropBucket` asks for no confirmation. There is no `DropDatabase`: the server has no `drop_database` yet.
+- `DropBucket(ctx, database, name, confirm)` and `DropBucketExpecting(ctx, database, name, confirm, expect)` take the bucket's name again as `confirm`; the client never fills it in, and a `confirm` that is empty or is not the name is refused before anything is sent (`INVALID_ARGUMENT`, nothing dropped). There is no `DropDatabase`: the server has no `drop_database` yet.
   `AlterDatabase(ctx, database, rf)` raises a database's replication factor and returns the factor in force before
   it and how many of the slot copies the new factor asks for are already seeded (`CopiesReady` of `CopiesTotal`);
   a lower factor, and the other rules, are the server's refusals, passed through. `DescribeDatabase` carries the
@@ -325,7 +325,9 @@ func (c *Client) Promote(ctx context.Context, id string) (MembershipResult, erro
 func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipResult, error)
 func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string, acceptLoss bool) (MembershipResult, error)
 func (c *Client) Leave(ctx context.Context, id string) (MembershipResult, error)
-func (c *Client) RemoveNode(ctx context.Context, id string) (MembershipResult, error)
+func (c *Client) RemoveNode(ctx context.Context, id string, acceptLoss bool) (MembershipResult, error)
+func (c *Client) UpgradeStatus(ctx context.Context) (UpgradeReport, error)
+func (c *Client) Finalize(ctx context.Context, to int) (MembershipResult, error)
 ```
 
 `Topology` returns the members, the slot table and the databases the session may see (`wire.md`
@@ -335,7 +337,7 @@ leader refuses `Join` and `ReplaceNode`, which send no key id, and names `--key-
 `ReplaceNodeWithKey` with the key id the joining node printed at start-up (`DescribeNode` returns a running
 node's as `KeyID`). With an empty key id they send what `Join` and `ReplaceNode` send, byte for byte.
 `ReplaceNodeWithKey` with `acceptLoss` replaces a member that held the only copy of some pairs, whose
-documents are then lost. A v1.1.0
+documents are then lost; `RemoveNode` with `acceptLoss` does the same for a member that is down or dead. `UpgradeStatus` asks what every member can run (the cluster-manager role) and `Finalize(ctx, to)` moves the cluster to a version every member can run (the root role; it cannot be undone and is sent once, never repeated by the driver). A v1.1.0
 server refuses `Leave` and `RemoveNode` as not available yet.
 
 ## 9. Not in this client yet

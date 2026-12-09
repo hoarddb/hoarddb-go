@@ -37,11 +37,12 @@ vector rows `ring admin: ...`.
 | `show_databases` | one page of the databases the session may see; there is no bucket count per database |
 | `describe_database` | name, id, replication factor, storage, `copies_ready` of `copies_total` slot copies holding their committed seed bit (a node in a cluster answers the pair on every describe, equal once nothing is being copied, with `copies_ready` left out while it is 0; a node that is not in a cluster answers neither), and one page of buckets |
 | `alter_bucket` | adds or drops fields; a store's type never changes. To change a store's type, add a new field, copy, and drop the old one |
-| `drop_bucket` | the bucket is `dropping` at once and its documents are removed in the background; `BUCKET_DROPPING` until the name is free again. It asks for no confirmation |
+| `drop_bucket` | the bucket is `dropping` at once and its documents are removed in the background; `BUCKET_DROPPING` until the name is free again. It asks for no prompt, but the request must carry `confirm`, the bucket's name typed again: the server refuses a drop whose `confirm` is missing or is not the name byte for byte (`INVALID_ARGUMENT`, nothing dropped). A client that sends `confirm` needs a node of the same or a later build; an older node answers its generic layout refusal for the request and drops nothing |
 | `alter_database` | raises a database's replication factor (`database`, `rf`) and answers at once; the new copies are made in the background, and `describe_database` reports `copies_ready` of `copies_total`. Raise only: a lower factor is refused. Refused while a member is down or leaving, while a joining member holds pairs of a database at replication factor 2 or more (a joiner that holds none does not block it), and while an earlier raise is still being copied. Sent to any member: a follower relays it to the leader, whose state machine checks it again against the state it holds. Needs the cluster administrator role |
 | `describe_node` | the node that answers: id, version, uptime, member state, cluster size, voters, epoch, leader, default replication factor, serving, state range, refused peers, then (each left out when the node has none) `key_id` (the key id `join --key-id` names), `cluster_identity`, `cluster_version`, `password_key` (`held`, `fetching`, `none_yet` or `witness`), `catch_up` (a document `{pairs_behind, held, seeding, checked}`: how many pairs this node copies are not yet proven current with their owners, how many pairs it owns are held until it has caught up to their copies, how many are still being copied to it, and whether it has looked at its copies since it started; while any count is above 0 or `checked` is false, stopping another node can lose a write acknowledged `applied_degraded`) and the host's CPU, load and memory |
 | `seeding_status`, `seeding_retry`, `seeding_forget` | the slots a node is copying, and the operator commands on them |
-| `join`, `promote`, `replace_node` | cluster membership, on a node in cluster mode; they need the cluster administrator role |
+| `upgrade_status`, `finalize` | what every member can run, and moving the cluster to a version every member can run (`finalize` takes `to`, 1 to 255; it cannot be undone and needs the root role) |
+| `join`, `promote`, `remove_node`, `replace_node` | cluster membership, on a node in cluster mode; they need the cluster administrator role. `remove_node` takes out a member that is down or dead; `remove_node` and `replace_node` take `accept_loss`, which accepts the loss of the pairs only that member held |
 | `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users`, `describe_user` | user administration (`auth.md` sections 6 and 7) |
 
 - A **type word** is exact: the scalar words `string int32 int double decimal number bool datetime
@@ -50,7 +51,7 @@ vector rows `ring admin: ...`.
 - A database name or a bucket name is 1 to 255 bytes of valid UTF-8, and is not `.` or `..` and holds no `/`, `\` or NUL byte; a longer one is refused before anything is written. A field name is 1 to 255 bytes of UTF-8 with no control character.
 - A scalar's declared type is **not checked on write** yet: a field declared `int` accepts a string.
   The server does refuse a field name the bucket does not declare.
-- **Not available yet:** `drop_database`. `alter_database` raises a replication factor and never lowers it. `leave` and `remove_node` are refused.
+- **Not available yet:** `drop_database`. `alter_database` raises a replication factor and never lowers it. `leave` is refused.
 
 ## 3. Documents (`RING_KEYED`)
 

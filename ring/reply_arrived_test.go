@@ -154,7 +154,7 @@ func TestIsUnknownOutcomeForAReplyThatArrivedButCouldNotBeUsed(t *testing.T) {
 				conn.refuse(frame, ringwire.CodeUnavailable, "the node is not ready")
 			}
 		}))
-		err := client.DropBucket(testContext(t), "app", "User")
+		err := client.DropBucket(testContext(t), "app", "User", "User")
 		var refusal *Error
 		if !errors.As(err, &refusal) || refusal.Code != ringwire.CodeUnavailable {
 			t.Fatalf("the drop_bucket failed with %v, want it to wrap the server's UNAVAILABLE", err)
