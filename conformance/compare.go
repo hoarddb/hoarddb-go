@@ -101,7 +101,7 @@ func ShapeOf(opcodeName string, response bool) Shape {
 }
 
 // Normalise rewrites a tree so that two trees that mean the same compare
-// equal under the rules of handbook/testing.md section 1.1: integers are equal
+// equal under the rules of handbook/testing.md: integers are equal
 // by value whatever their width, and a member whose value is empty ("", null,
 // 0, false, an empty array or document) is the same as an absent one.
 // Documents the shape calls raw are kept as they are.

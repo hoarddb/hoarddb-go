@@ -3231,7 +3231,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -3323,7 +3324,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -3448,7 +3450,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -3565,7 +3568,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -3653,7 +3657,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -3737,7 +3742,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -3816,7 +3822,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -3877,7 +3884,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -3934,7 +3942,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -4010,7 +4019,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -4065,7 +4075,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -4122,7 +4133,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -4176,7 +4188,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -4226,7 +4239,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -5927,7 +5941,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6054,7 +6069,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6178,7 +6194,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6262,7 +6279,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6347,7 +6365,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6431,7 +6450,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6510,7 +6530,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6589,7 +6610,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6668,7 +6690,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -6744,7 +6767,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -6801,7 +6825,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -6858,7 +6883,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -6914,7 +6940,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -7034,7 +7061,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7110,7 +7138,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7184,7 +7213,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7258,7 +7288,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7332,7 +7363,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7407,7 +7439,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7483,7 +7516,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7558,7 +7592,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7635,7 +7670,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -7711,7 +7747,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -7766,7 +7803,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -7821,7 +7859,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -7877,7 +7916,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -7933,7 +7973,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -7989,7 +8030,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -8045,7 +8087,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -8777,7 +8820,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10307,7 +10351,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10418,7 +10463,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10503,7 +10549,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10585,7 +10632,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10669,7 +10717,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10752,7 +10801,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10835,7 +10885,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -10915,7 +10966,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11043,7 +11095,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11183,7 +11236,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11263,7 +11317,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11339,7 +11394,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11415,7 +11471,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11490,7 +11547,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11566,7 +11624,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -11678,7 +11737,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -11772,7 +11832,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -11865,7 +11926,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -11919,7 +11981,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -11974,7 +12037,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -12028,7 +12092,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -12177,7 +12242,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12264,7 +12330,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12344,7 +12411,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12424,7 +12492,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12503,7 +12572,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12579,7 +12649,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -12636,7 +12707,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -12689,7 +12761,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12835,7 +12908,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -12980,7 +13054,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -13114,7 +13189,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -14745,7 +14821,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -14847,7 +14924,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -14958,7 +15036,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -15056,7 +15135,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -15602,7 +15682,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -15874,7 +15955,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -15951,7 +16033,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16028,7 +16111,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16254,7 +16338,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16337,7 +16422,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16420,7 +16506,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16497,7 +16584,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16661,7 +16749,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -16738,7 +16827,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17399,7 +17489,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17472,7 +17563,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17612,7 +17704,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17746,7 +17839,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17822,7 +17916,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17901,7 +17996,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -17980,7 +18076,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -18058,7 +18155,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -18133,7 +18231,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -18208,7 +18307,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -18264,7 +18364,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -18320,7 +18421,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -18376,7 +18478,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -18432,7 +18535,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "refuse": {
@@ -18544,7 +18648,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -18623,7 +18728,8 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
@@ -18656,11 +18762,11 @@
       }
     },
     {
-      "name": "ring admin: describe a member that is catching up",
+      "name": "ring admin: create a buffered database",
       "group": "ring",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "describe_node on a member that was restarted answers serving ok while its copies are behind, and says so in catch_up, a document after password_key and before host: pairs_behind (the pairs this node copies that are not yet proven current with their owners), held (the pairs it owns that are held until it has caught up to their copies), seeding (the pairs still being copied to it) and checked (whether it has looked at its copies since it started). All four are always written, so 0 and false are answers. The node has caught up only when checked is true and the three counts are 0; until then stopping another node can lose a write acknowledged applied_degraded. A server that has none to say, and every server before the member existed, leaves catch_up out.",
+      "notes": "create_database takes durability, durable or buffered. A buffered database keeps one copy and acknowledges a write before its log entry is fsynced, inside a window of at most one second. The reply names durability after storage. A durable create, or one that names no durability, is the document every earlier build sent. Needs cluster version 8.",
       "topology": "static",
       "replay": false,
       "request": {
@@ -18668,9 +18774,14 @@
         "opcode_name": "RING_ADMIN",
         "request_id_hex": "766563746f722d69642d7631000024e2",
         "payload_json": {
-          "cmd": "describe_node"
+          "cmd": "create_database",
+          "name": "log",
+          "rf": {
+            "$numberInt": "1"
+          },
+          "durability": "buffered"
         },
-        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "payload_hex": "4d00000002636d6400100000006372656174655f646174616261736500026e616d6500040000006c6f67001072660001000000026475726162696c697479000900000062756666657265640000",
         "allowed_fields": [
           "cmd",
           "database",
@@ -18699,97 +18810,555 @@
           "role",
           "db",
           "key_id",
-          "to"
+          "to",
+          "durability"
         ]
       },
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
         "request_id_hex": "766563746f722d69642d7631000024e2",
-        "payload_hex": "2002000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d62000276657273696f6e0006000000646576656c0012757074696d655f6d7300a00f000000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d61001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a343235656434653461333662333065613231623930653231633731326336343965383231346332396237656166363830383964313033396336653535333834630002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000363617463685f757000440000001270616972735f626568696e640007150000000000001268656c640002000000000000001273656564696e6700010000000000000008636865636b656400010003686f7374000f000000106370757300040000000000",
+        "payload_hex": "6600000002636d6400100000006372656174655f6461746162617365001264617461626173655f696400020000000000000010726600010000000273746f7261676500050000006469736b00026475726162696c697479000900000062756666657265640000",
         "payload_json": {
-          "cmd": "describe_node",
-          "node_id": "node-b",
-          "version": "devel",
-          "uptime_ms": {
-            "$numberLong": "4000"
+          "cmd": "create_database",
+          "database_id": {
+            "$numberLong": "2"
           },
-          "member_state": "active",
-          "members": {
-            "$numberInt": "3"
+          "rf": {
+            "$numberInt": "1"
           },
-          "voters": {
-            "$numberInt": "3"
-          },
-          "epoch": {
-            "$numberLong": "4"
-          },
-          "leader": "node-a",
-          "default_rf": {
-            "$numberInt": "2"
-          },
-          "serving": "ok",
-          "state_range": "1-4",
-          "key_id": "SHA256:425ed4e4a36b30ea21b90e21c712c649e8214c29b7eaf68089d1039c6e55384c",
-          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
-          "cluster_version": {
-            "$numberInt": "4"
-          },
-          "password_key": "held",
-          "catch_up": {
-            "pairs_behind": {
-              "$numberLong": "5383"
-            },
-            "held": {
-              "$numberLong": "2"
-            },
-            "seeding": {
-              "$numberLong": "1"
-            },
-            "checked": true
-          },
-          "host": {
-            "cpus": {
-              "$numberInt": "4"
-            }
-          }
+          "storage": "disk",
+          "durability": "buffered"
         },
         "fields": [
           "cmd",
-          "node_id",
-          "version",
-          "uptime_ms",
-          "member_state",
-          "members",
-          "voters",
-          "epoch",
-          "leader",
-          "default_rf",
-          "serving",
-          "state_range",
-          "refused_peers[]",
-          "key_id",
-          "cluster_identity",
-          "cluster_version",
-          "password_key",
-          "catch_up.pairs_behind",
-          "catch_up.held",
-          "catch_up.seeding",
-          "catch_up.checked",
-          "host.cpus",
-          "host.host_cpus",
-          "host.load_1",
-          "host.load_5",
-          "host.load_15",
-          "host.mem_used",
-          "host.mem_total",
-          "host.mem_source",
-          "host.process_used",
-          "host.process_limit"
+          "database_id",
+          "rf",
+          "bucket_id",
+          "state",
+          "decl_version",
+          "schema_version_seen",
+          "fields[].id",
+          "fields[].name",
+          "fields[].type",
+          "aggregates[].store",
+          "aggregates[].id",
+          "aggregates[].kind",
+          "aggregates[].field",
+          "aggregates[].by",
+          "aggregates[].state",
+          "buckets[].name",
+          "buckets[].bucket_id",
+          "buckets[].state",
+          "more",
+          "cursor"
         ],
         "vary": [],
         "additive_fields": [],
         "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a buffered database",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_database answers durability after storage only for a buffered database; a durable database leaves it out, so a driver reads an absent durability as durable.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024e4",
+        "payload_json": {
+          "cmd": "describe_database",
+          "database": "log"
+        },
+        "payload_hex": "3200000002636d64001200000064657363726962655f64617461626173650002646174616261736500040000006c6f670000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000024e4",
+        "payload_hex": "f200000002636d64001200000064657363726962655f646174616261736500026e616d6500040000006c6f67001264617461626173655f696400020000000000000010726600010000000273746f7261676500050000006469736b00026475726162696c6974790009000000627566666572656400046275636b657473004f00000003300047000000026e616d6500060000004576656e7400026275636b65745f696400110000003166346132633962376465333030313500027374617465000700000061637469766500000010636f706965735f7265616479000020000010636f706965735f746f74616c000020000000",
+        "payload_json": {
+          "cmd": "describe_database",
+          "name": "log",
+          "database_id": {
+            "$numberLong": "2"
+          },
+          "rf": {
+            "$numberInt": "1"
+          },
+          "storage": "disk",
+          "durability": "buffered",
+          "buckets": [
+            {
+              "name": "Event",
+              "bucket_id": "1f4a2c9b7de30015",
+              "state": "active"
+            }
+          ],
+          "copies_ready": {
+            "$numberInt": "8192"
+          },
+          "copies_total": {
+            "$numberInt": "8192"
+          }
+        },
+        "fields": [
+          "cmd",
+          "name",
+          "database_id",
+          "rf",
+          "storage",
+          "durability",
+          "copies_ready",
+          "copies_total",
+          "buckets[].name",
+          "buckets[].bucket_id",
+          "buckets[].state",
+          "more",
+          "cursor"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: create a buffered database with two copies",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "INVALID_ARGUMENT (0x04, exit 2): a buffered database keeps one copy in this release. The refusal comes before any replication-factor rule, so it is the answer on a cluster of any size. Nothing was created.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024e6",
+        "payload_json": {
+          "cmd": "create_database",
+          "name": "log",
+          "rf": {
+            "$numberInt": "2"
+          },
+          "durability": "buffered"
+        },
+        "payload_hex": "4d00000002636d6400100000006372656174655f646174616261736500026e616d6500040000006c6f67001072660002000000026475726162696c697479000900000062756666657265640000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024e6",
+        "payload_hex": "4001000010636f64650004000000026d6573736167650024010000446174616261736520226c6f67223a206475726162696c6974793a206275666665726564206b65657073206f6e6520636f707920696e20746869732072656c656173652c20616e642074686973206372656174652061736b7320666f72207265706c69636174696f6e5f666163746f7220322e204e6f7468696e672077617320637265617465642e2052756e2027637265617465206461746162617365206c6f67207b207265706c69636174696f6e5f666163746f723a20312c206475726162696c6974793a206275666665726564207d272c206f72206c65617665206f7574206475726162696c69747920746f206b6565702065766572792061636b6e6f776c65646765642077726974652064757261626c652077697468203220636f706965732e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "4"
+          },
+          "message": "Database \"log\": durability: buffered keeps one copy in this release, and this create asks for replication_factor 2. Nothing was created. Run 'create database log { replication_factor: 1, durability: buffered }', or leave out durability to keep every acknowledged write durable with 2 copies."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 4,
+        "name": "INVALID_ARGUMENT",
+        "message_contains": [
+          "keeps one copy",
+          "Nothing was created"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: make a buffered database durable",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "alter_database takes exactly one of rf and durability. durability accepts only durable: the database was created buffered, and this commits the change and then waits until every member's log is on disk, so every write answered while it was buffered is durable and every later one is durable before it is answered. The reply is the committed row with durability \"durable\" and synced_nodes, the members that confirmed. An alter of a database that is already durable commits nothing and still confirms, so a repeat after an UNAVAILABLE finishes the confirmation. Needs write access to the database and cluster version 8.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024e8",
+        "payload_json": {
+          "cmd": "alter_database",
+          "database": "log",
+          "durability": "durable"
+        },
+        "payload_hex": "4700000002636d64000f000000616c7465725f64617461626173650002646174616261736500040000006c6f6700026475726162696c697479000800000064757261626c650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000024e8",
+        "payload_hex": "9400000002636d64000f000000616c7465725f6461746162617365001264617461626173655f69640002000000000000001072660001000000107761735f7266000100000010636f706965735f7265616479000020000010636f706965735f746f74616c0000200000026475726162696c697479000800000064757261626c65001073796e6365645f6e6f646573000300000000",
+        "payload_json": {
+          "cmd": "alter_database",
+          "database_id": {
+            "$numberLong": "2"
+          },
+          "rf": {
+            "$numberInt": "1"
+          },
+          "was_rf": {
+            "$numberInt": "1"
+          },
+          "copies_ready": {
+            "$numberInt": "8192"
+          },
+          "copies_total": {
+            "$numberInt": "8192"
+          },
+          "durability": "durable",
+          "synced_nodes": {
+            "$numberInt": "3"
+          }
+        },
+        "fields": [
+          "cmd",
+          "database_id",
+          "rf",
+          "was_rf",
+          "copies_ready",
+          "copies_total",
+          "durability",
+          "synced_nodes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: sync a database",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "sync_database takes database. On success every write acknowledged to the database before the request was sent is on disk on every member: the log is shared, so each member makes its whole log durable, one fsync per member however many databases it holds. The reply is database_id and synced_nodes. It is accepted on a durable database. Needs write access to the database and cluster version 8.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024ea",
+        "payload_json": {
+          "cmd": "sync_database",
+          "database": "load"
+        },
+        "payload_hex": "2f00000002636d64000e00000073796e635f64617461626173650002646174616261736500050000006c6f61640000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000024ea",
+        "payload_hex": "4300000002636d64000e00000073796e635f6461746162617365001264617461626173655f69640003000000000000001073796e6365645f6e6f646573000300000000",
+        "payload_json": {
+          "cmd": "sync_database",
+          "database_id": {
+            "$numberLong": "3"
+          },
+          "synced_nodes": {
+            "$numberInt": "3"
+          }
+        },
+        "fields": [
+          "cmd",
+          "database_id",
+          "synced_nodes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: sync a database a member did not confirm",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "UNAVAILABLE (0x06, exit 8): a member did not confirm within 30 s that its log is on disk, so writes acknowledged to the database on it are not confirmed durable. Nothing was lost by asking; run it again once the member is up.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024ec",
+        "payload_json": {
+          "cmd": "sync_database",
+          "database": "load"
+        },
+        "payload_hex": "2f00000002636d64000e00000073796e635f64617461626173650002646174616261736500050000006c6f61640000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024ec",
+        "payload_hex": "f501000010636f64650006000000026d65737361676500d901000073796e635f6461746162617365206c6f61643a206e6f64652d6220646964206e6f7420636f6e6669726d207468617420697473206c6f67206973206f6e206469736b20286e6f20616e7377657220696e2074696d653b20746865206e6f646520796f752061736b656420776169747320757020746f203330207320666f722065616368206d656d626572292c20736f207772697465732061636b6e6f776c656467656420746f206c6f6164206f6e206e6f64652d6220617265206e6f7420636f6e6669726d65642064757261626c652e204e6f7468696e6720776173206c6f73742062792061736b696e672e2052756e20276e6f6465732720746f207365652077686574686572206e6f64652d622069732075703b206f6e63652069742069732c2072756e2027616c746572206461746162617365206c6f6164207b206475726162696c6974793a2064757261626c65207d272c20776869636820636f6e6669726d732065766572792061636b6e6f776c656467656420777269746520616e64206b65657073206c61746572206f6e65732064757261626c652c206f722072756e20746865206c6f616420616761696e2c20776869636820656e64732077697468207468652073616d6520636f6e6669726d6174696f6e2e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "sync_database load: node-b did not confirm that its log is on disk (no answer in time; the node you asked waits up to 30 s for each member), so writes acknowledged to load on node-b are not confirmed durable. Nothing was lost by asking. Run 'nodes' to see whether node-b is up; once it is, run 'alter database load { durability: durable }', which confirms every acknowledged write and keeps later ones durable, or run the load again, which ends with the same confirmation."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "message_contains": [
+          "node-b did not confirm",
+          "Nothing was lost by asking"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: make a durable database buffered",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "INVALID_ARGUMENT (0x04, exit 2): an alter only makes a buffered database durable; a durable database cannot become buffered. Nothing was changed.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024ee",
+        "payload_json": {
+          "cmd": "alter_database",
+          "database": "log",
+          "durability": "buffered"
+        },
+        "payload_hex": "4800000002636d64000f000000616c7465725f64617461626173650002646174616261736500040000006c6f6700026475726162696c697479000900000062756666657265640000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024ee",
+        "payload_hex": "4701000010636f64650004000000026d657373616765002b010000446174616261736520226c6f6722206b656570732065766572792061636b6e6f776c65646765642077726974652064757261626c652c20616e64206d616b696e67206974206275666665726564206973206e6f7420737570706f7274656420696e20746869732072656c656173652e204e6f7468696e6720776173206368616e6765642e204372656174652061206e657720646174616261736520776974682027637265617465206461746162617365203c6e616d653e207b207265706c69636174696f6e5f666163746f723a20312c206475726162696c6974793a206275666665726564207d2720616e64206c6f616420697420776974682074686520726573746f7265206f7220696e6765737420636f6d6d616e642773202d2d627566666572656420666c61672e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "4"
+          },
+          "message": "Database \"log\" keeps every acknowledged write durable, and making it buffered is not supported in this release. Nothing was changed. Create a new database with 'create database <name> { replication_factor: 1, durability: buffered }' and load it with the restore or ingest command's --buffered flag."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 4,
+        "name": "INVALID_ARGUMENT",
+        "message_contains": [
+          "is not supported in this release",
+          "Nothing was changed"
+        ]
       }
     }
   ]

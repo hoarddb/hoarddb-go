@@ -164,7 +164,7 @@ func TestRateLimitedIsNotRetried(t *testing.T) {
 // When a user is dropped the server closes the user's connections (handbook/wire.md
 // section 8). The next call dials; the server challenges the unknown name with
 // a salt that is not the one the client's keys were derived from, so the
-// driver sends no proof (spec section 6.1) and the call fails.
+// driver sends no proof and the call fails.
 func TestDroppedUserLosesItsConnections(t *testing.T) {
 	const poolSize = 2
 	fixture := startAuthServer(t, nil)

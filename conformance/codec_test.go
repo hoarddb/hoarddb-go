@@ -243,7 +243,7 @@ func checkOpcodeName(opcode int, name string) error {
 // checkRequest builds the typed request from the vector's payload_json, encodes
 // it, and shows the bytes decode to a document that uses only allowed_fields
 // and carries every non-empty member of payload_json with an equal value
-// (handbook/testing.md section 1.1).
+// (handbook/testing.md).
 //
 // A binary payload the server refused (refused is true) may be one the driver's
 // own decoder refuses too: GET_FAST's malformed payload is raw bytes on purpose,

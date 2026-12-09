@@ -27,7 +27,7 @@ import (
 func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 	repeats := []string{ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets,
 		ringwire.AdminShowDatabases, ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
-		ringwire.AdminShowUsers, ringwire.AdminDescribeUser}
+		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase}
 	// alter_database is sent once: a repeat after an unknown outcome could answer "already at N" or
 	// a refusal that hides the first result. The membership verbs change who the cluster is, the
 	// seeding verbs act on a node's pull state, and the account verbs carry a drop sequence.
@@ -52,7 +52,7 @@ func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 }
 
 // TestEveryAdminWriteEndsUnknownOnUnavailable pins adminWrites for every RING_ADMIN verb: a
-// write that ends on an answered UNAVAILABLE must be declared unknown (owner ruling 2026-12-05),
+// write that ends on an answered UNAVAILABLE must be declared unknown (the driver's retry rule),
 // and a verb dropped from adminWrites would silently answer IsUnknownOutcome false. The writes are
 // every verb that is sent once plus the two creates that repeat; the rest are reads.
 func TestEveryAdminWriteEndsUnknownOnUnavailable(t *testing.T) {
@@ -62,7 +62,7 @@ func TestEveryAdminWriteEndsUnknownOnUnavailable(t *testing.T) {
 		ringwire.AdminAlterUser, ringwire.AdminDropUser, ringwire.AdminGrantRole, ringwire.AdminRevokeRole, ringwire.AdminFinalize}
 	reads := []string{ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
 		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
-		ringwire.AdminShowUsers, ringwire.AdminDescribeUser}
+		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase} // sync_database changes no state: it only waits for logs to reach disk
 	for _, cmd := range ringwire.AdminCommands() {
 		isWrite, isRead := slices.Contains(writes, cmd), slices.Contains(reads, cmd)
 		if isWrite == isRead {

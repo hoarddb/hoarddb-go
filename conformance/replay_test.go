@@ -43,7 +43,7 @@ var replayGroups = []string{"write", "read", "query", "store-fields", "limits", 
 // exchange vector of the replayed groups with replay true, sent to a real
 // server by the driver's public API where a verb exists and by its raw wire
 // layer otherwise. What the driver put on the wire and what the server
-// answered are both held to the vector, as in section 1.1; where a public verb
+// answered are both held to the vector, as in the handbook's replay rules; where a public verb
 // was used, the value it returned is held to the vector too.
 func TestLeg3Replay(t *testing.T) {
 	file := loadVectors(t)
@@ -93,7 +93,7 @@ func TestLeg3Replay(t *testing.T) {
 }
 
 // replayServer starts a fresh server for the vector (its own database name makes
-// a shared one equivalent, but a fresh one is what testing.md section 1.1
+// a shared one equivalent, but a fresh one is what testing.md
 // says) and runs the vector's setup on a raw connection.
 //
 // The lease id of a request or of a later setup step differs from run to run, so
@@ -270,7 +270,7 @@ func encodeRequest(vector conformance.Vector) ([]byte, error) {
 
 // checkLiveRequest holds the bytes the driver sent to the vector: every field
 // is in allowed_fields and every non-empty member of payload_json is there
-// with an equal value (handbook/testing.md section 1.1).
+// with an equal value (handbook/testing.md).
 func checkLiveRequest(vector conformance.Vector, payload []byte) error {
 	request := vector.Request
 	if len(request.PayloadJSON) == 0 || string(request.PayloadJSON) == "null" {

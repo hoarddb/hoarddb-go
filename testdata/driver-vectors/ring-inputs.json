@@ -9,7 +9,7 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 160,
+    "inputs": 166,
     "intents": 19,
     "held": {
       "awaiting_codec": 0,
@@ -7198,14 +7198,99 @@
       }
     },
     {
-      "row": "ring admin: describe a member that is catching up",
+      "row": "ring admin: create a buffered database",
       "opcode": 221,
       "opcode_name": "RING_ADMIN",
-      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "payload_hex": "4d00000002636d6400100000006372656174655f646174616261736500026e616d6500040000006c6f67001072660001000000026475726162696c697479000900000062756666657265640000",
       "input": {
         "opcode": 221,
         "admin": {
-          "cmd": "describe_node"
+          "cmd": "create_database",
+          "name": "log",
+          "rf": 1,
+          "durability": "buffered"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a buffered database",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3200000002636d64001200000064657363726962655f64617461626173650002646174616261736500040000006c6f670000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_database",
+          "database": "log"
+        }
+      }
+    },
+    {
+      "row": "ring admin: create a buffered database with two copies",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4d00000002636d6400100000006372656174655f646174616261736500026e616d6500040000006c6f67001072660002000000026475726162696c697479000900000062756666657265640000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_database",
+          "name": "log",
+          "rf": 2,
+          "durability": "buffered"
+        }
+      }
+    },
+    {
+      "row": "ring admin: make a buffered database durable",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4700000002636d64000f000000616c7465725f64617461626173650002646174616261736500040000006c6f6700026475726162696c697479000800000064757261626c650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "log",
+          "durability": "durable"
+        }
+      }
+    },
+    {
+      "row": "ring admin: sync a database",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2f00000002636d64000e00000073796e635f64617461626173650002646174616261736500050000006c6f61640000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "sync_database",
+          "database": "load"
+        }
+      }
+    },
+    {
+      "row": "ring admin: sync a database a member did not confirm",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2f00000002636d64000e00000073796e635f64617461626173650002646174616261736500050000006c6f61640000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "sync_database",
+          "database": "load"
+        }
+      }
+    },
+    {
+      "row": "ring admin: make a durable database buffered",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4800000002636d64000f000000616c7465725f64617461626173650002646174616261736500040000006c6f6700026475726162696c697479000900000062756666657265640000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_database",
+          "database": "log",
+          "durability": "buffered"
         }
       }
     }
@@ -7375,7 +7460,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "create_database takes only name rf storage and cmd, and this request also sets database. Remove database"
+        "message": "create_database takes only name rf storage durability and cmd, and this request also sets database. Remove database"
       }
     },
     {
@@ -7393,7 +7478,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users or describe_user"
+        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users, describe_user or sync_database"
       }
     },
     {

@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased (v0.3.0, needs hoarddb-wire v0.4.0)
+## v0.4.0 (2026-12-09, needs hoarddb-wire v0.5.0)
+
+### Added
+
+- **Buffered databases: `ring.Client.CreateDatabaseBuffered`, `SyncDatabase` and `AlterDatabaseDurable`.**
+  `CreateDatabaseBuffered(ctx, name, rf, storage)` creates a database that answers a write before its log entry
+  is fsynced. `SyncDatabase(ctx, database)` makes every write acknowledged so far durable on every member and
+  answers a `DatabaseSync` with the members that confirmed; it is safe to run again. `AlterDatabaseDurable` turns
+  buffered off, syncing every member first, and is sent once. `DatabaseInfo.Durability` and
+  `DatabaseDescription.Durability` say `"buffered"` or `""` (durable); `DatabaseAlter.SyncedNodes` is set when an
+  alter made a database durable. A silent, behind or failed member is an UNAVAILABLE `*Error` that names it.
+  Needs `hoarddb-wire` with `AdminSyncDatabase` and `RingAdminRequest.Durability`.
+  `AlterDatabaseDurable` passes the server's UNAVAILABLE through as written (it is idempotent, so it is never
+  declared an unknown outcome), and `SyncDatabase` asks again on a silent member but returns at once when a member's
+  log failed an fsync.
+
+## v0.3.0 (released 2026-12-09, needs hoarddb-wire v0.4.0)
 
 ### Added
 
@@ -22,6 +38,20 @@
   refused before a frame is sent, and nothing is dropped. A server older than the confirm member refuses the new
   request as a layout it does not know. Needs `hoarddb-wire` with `RingAdminRequest.Confirm`.
 - `RemoveNode` gains the `acceptLoss` argument (see Added).
+
+### Fixed
+
+- **Every program under `examples/` connects with package `ring`, so all of them work against a server again.** The
+  ten that used the root package's `hoarddb.Connect`, and `hash`, `heap` and `lifo`, spoke the deleted single-engine
+  server's opcodes, which a ring node refuses; `examples/gin` and its test did too. Each example now dials with
+  `ring.Dial` from the `HOARDDB_ADDR`, `HOARDDB_ROOT_USER`, `HOARDDB_ROOT_PASSWORD` and `HOARDDB_FINGERPRINT`
+  variables, creates the `examples` database (a second run's `CONFLICT` is not an error) and uses the ring's calls:
+  a store is a field of a document, so the queue, stack, heap, tree and blob examples insert the document that owns
+  it, and a database's replication factor replaces a bucket's. Where the ring package has no equivalent the example
+  says so and shows what it has: `blob` declares a `blobStore` field and counts it (the ring client has no blob read
+  or write yet), `consume` writes the claim/ack loop itself and `errors` branches on `DOCUMENT_EXISTS`, because the
+  ring declares no unique index. `examples_test.go` now runs every example twice against a real server instead of
+  skipping them, and fails while any example imports the root package.
 
 ## v0.2.2
 

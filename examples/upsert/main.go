@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command upsert shows the three ways to write a document under a key: Put
-// inserts and refuses a key that is taken, Upsert replaces it, and Update
-// changes some of its fields.
+// Command upsert shows the three ways to write a document under a key: Insert
+// refuses a key that is taken, Upsert replaces the document, and Update changes
+// some of its fields.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/upsert
 package main
 
@@ -24,45 +24,40 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+	ringwire "github.com/hoarddb/hoarddb-wire"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	people, err := database.CreateBucket(ctx, "people", hoarddb.Hash, hoarddb.WithIfNotExists())
-	fail("creating the bucket", err)
+	people := client.Bucket(example.Database, "People")
+	_, err = client.CreateBucket(ctx, example.Database, "People", []ring.FieldDecl{
+		{Name: "Name", Type: "string"}, {Name: "Age", Type: "int"}})
+	example.Fail("creating the bucket", err)
 
 	_, err = people.Delete(ctx, "ada") // start clean, so the example can run again
-	fail("clearing ada", err)
-	_, err = people.Put(ctx, "ada", hoarddb.Map{"Name": "Ada", "Age": 36})
-	fail("inserting ada", err)
-	if _, err = people.Put(ctx, "ada", hoarddb.Map{"Name": "Ada Lovelace"}); errors.Is(err, hoarddb.ErrDocumentExists) {
-		fmt.Println("put refused: ada is taken") // nothing was overwritten; safe to retry
+	example.Fail("clearing ada", err)
+	_, err = people.Insert(ctx, "ada", ring.Doc{"Name": "Ada", "Age": int64(36)})
+	example.Fail("inserting ada", err)
+	_, err = people.Insert(ctx, "ada", ring.Doc{"Name": "Ada Lovelace"})
+	var refusal *ring.Error
+	if errors.As(err, &refusal) && refusal.Code == ringwire.CodeDocumentExists {
+		fmt.Println("insert refused: ada is taken") // nothing was overwritten; safe to retry
 	}
-	_, err = people.Upsert(ctx, "ada", hoarddb.Map{"Name": "Ada Lovelace"})
-	fail("replacing ada", err)
-	_, err = people.Update(ctx, "ada", hoarddb.Update{Set: hoarddb.Map{"Age": 37}})
-	fail("updating ada", err)
+	_, err = people.Upsert(ctx, "ada", ring.Doc{"Name": "Ada Lovelace"})
+	example.Fail("replacing ada", err)
+	_, err = people.Update(ctx, "ada", ring.Update{Set: bson.D{{Key: "Age", Value: int64(37)}}})
+	example.Fail("updating ada", err)
 	ada, err := people.Get(ctx, "ada")
-	fail("reading ada", err)
-	name, _ := ada.Lookup("Name")
-	text, _ := name.AsString()
-	fmt.Println("ada is now:", text)
-}
-
-// fail ends the example with what it was doing; the driver's own message says
-// what to do next.
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
-	}
+	example.Fail("reading ada", err)
+	fmt.Println("ada is now:", ada.Lookup("Name").StringValue())
 }

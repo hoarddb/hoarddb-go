@@ -29,7 +29,7 @@ import (
 
 // Component tests of Consume against the fake server: the defaults it sends,
 // how it waits, which errors end it and which it survives
-// (handbook/api-go.md section 5.2).
+// (handbook/api-go.md).
 
 // consumeFake is a fake server for Consume. claim answers each QUEUE_CLAIM
 // (count is 1-based), ack each QUEUE_ACK; release always succeeds. Requests are

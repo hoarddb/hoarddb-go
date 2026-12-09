@@ -19,7 +19,7 @@
 // even though the driver starts with one: each connection has an in-flight
 // limit (default 1), checkout returns the least-loaded connection that is below
 // it, and raising the limit is the whole change needed to pipeline (driver-go-
-// scope.md section 4.6). The pool starts no goroutines. Liveness comes from the
+// scope.md). The pool starts no goroutines. Liveness comes from the
 // connection itself, whose reader goroutine closes its Done channel the moment
 // the peer goes away, so a dead connection is dropped before a request is sent
 // into it. Idle connections are trimmed at checkout rather than by a timer.

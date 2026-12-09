@@ -15,7 +15,7 @@
 package hoarddb_test
 
 // The login exchange of package ring against a real node in ring mode, the one
-// HOARDDB_SERVER_BIN names (GAP-50 spec sections 4, 6.1 and 17 items 2 and 3).
+// HOARDDB_SERVER_BIN names.
 
 import (
 	"context"
@@ -172,7 +172,7 @@ func TestRingLoginOfACreatedUserSurvivesARevocationAndEndsAtAPasswordChange(t *t
 // TestRingCallAfterNotAuthenticatedIsResentOnce: a node refuses a request NOT_AUTHENTICATED (its
 // connection's login was revoked); the driver discards that connection, logs in on a new one with
 // a fresh exchange from the keys it holds, and sends the request once more, whose own answer the
-// caller gets (spec section 17 item 3, review F9). The server closes a revoked session at once,
+// caller gets. The server closes a revoked session at once,
 // so the refusal is reached on a real node only in a race; the proxy forces it.
 func TestRingCallAfterNotAuthenticatedIsResentOnce(t *testing.T) {
 	server := startRingNode(t, "not-authenticated")

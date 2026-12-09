@@ -3,10 +3,10 @@
 <!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
 
 How a hoardDB server says no, and what a driver does about it. Language-neutral; binds every driver.
-The single most important rule: **pass the server's message through verbatim.** The server writes its
-refusals as sentences that name the fix ("... Run 'show buckets in app' to list what exists ..."). A
-driver that replaces one with "server error" has destroyed the fix. **A driver acts on `code` and
-`detail`, never on the text.**
+
+**Pass the server's message through verbatim.** The server writes its refusals as sentences that name
+the fix ("... Run 'show buckets in app' to list what exists ..."). A driver that replaces one with
+"server error" has destroyed the fix. **Act on `code` and `detail`, never on the text.**
 
 ## 1. The error frame
 
@@ -19,28 +19,29 @@ BSON payload (`wire.md` section 11.5):
 | `message` | string | always |
 | `detail` | document | only for the codes that define one (section 2) |
 
-Tolerance rules, because an older server and a future bug look the same to a driver:
+An older server and a future bug look the same to a driver, so a driver:
 
-- A `code` of `0`, or no `code`, on an `ERROR` frame is `INTERNAL`. **Never success.**
-- An unknown code `n` is kept as `UNKNOWN(n)` with the message, and treated like `INTERNAL`.
-- A message is **never** a reason to refuse an `ERROR` frame. The server builds it from names and joined errors and
-  does not check its bytes, so it can hold a newline, a tab, a name cut inside a multi-byte character, or a control
-  character. A driver keeps the `code` and the `detail` and shows the message with the unsafe bytes escaped: every
-  control character other than newline and tab as `\xNN`, every byte that is not valid UTF-8 as `\xNN`, and every
-  format character (Unicode category Cf: bidirectional controls such as U+202E, zero-width characters, the byte order
-  mark, the soft hyphen) and the line and paragraph separators U+2028 and U+2029 as `\uNNNN` (`\UNNNNNNNN` above
-  U+FFFF), because those reorder, hide or break what is printed. A newline and a tab stay as they are, so a message
-  of several lines stays readable. A frame
-  with no message, a code outside 0 to 65535, a widened or misordered member or a cut frame is still refused.
-- An `ERROR` frame may be followed at once by the server closing the connection. A driver reuses a
-  connection after an `ERROR` frame only for a refusal it knows leaves it open (section 6); otherwise it
-  discards the connection, or proves it with a `PING`.
+- reads a `code` of `0`, or no `code`, as `INTERNAL`. **Never success.**
+- keeps an unknown code `n` as `UNKNOWN(n)` with the message, and treats it like `INTERNAL`.
+- **never refuses an `ERROR` frame for its message.** The server builds the message from names and
+  joined errors and does not check its bytes, so it can hold a newline, a tab, a name cut inside a
+  multi-byte character, or a control character. Keep the `code` and the `detail` and show the message
+  with the unsafe bytes escaped: every control character other than newline and tab as `\xNN`, every
+  byte that is not valid UTF-8 as `\xNN`, and every format character (Unicode category Cf:
+  bidirectional controls such as U+202E, zero-width characters, the byte order mark, the soft hyphen)
+  and the line and paragraph separators U+2028 and U+2029 as `\uNNNN` (`\UNNNNNNNN` above U+FFFF),
+  because those reorder, hide or break what is printed. A newline and a tab stay as they are, so a
+  message of several lines stays readable. A frame with no message, a code outside 0 to 65535, a
+  widened or misordered member or a cut frame is still refused.
+- reuses a connection after an `ERROR` frame only for a refusal it knows leaves the connection open
+  (section 6); otherwise it discards the connection, or proves it with a `PING`. The server may close
+  the connection right after the frame.
 
 A refusal is never a `RING_REPLY`: the opcode tells a success from a refusal.
 
 The connection-level refusals of `wire.md` section 8 (`OVERLOADED`, `UNSUPPORTED_VERSION`) and
 `NOT_AUTHENTICATED` use the same `{code, message}` shape, with the codes `0x0D`, `0x0A` and `0x0C`, which
-are not in the ring's table. The Go client reads only the ring's table: it reports such a frame as a plain
+are not in the ring's table. A client that reads only the ring's table reports such a frame as a plain
 error with no code and no server message.
 
 ## 2. The codes
@@ -144,7 +145,7 @@ time, from the client's clock, for filling an expire field.
 | `CONFLICT`, `LOG_BELOW_HORIZON`, `SEED_HELD`, `REPLACE_TARGET_HAS_DATA` | not automatically: an operator acts (the message names the command). A `CONFLICT` of a user change is a fence: re-read and repeat it (`auth.md` section 7) |
 | `INTERNAL`, `UNKNOWN(n)` | never automatically |
 | the connection failed before a complete response arrived | a read: once, on a fresh connection. A write: resend under the same request ID; without one, the outcome is unknown and the error says so. A `pop` without a request ID: never |
-| an `AUTH_FAIL` | see `auth.md` sections 1, 4 and 8; never in a loop. Reasons 2 to 4 are retired and never sent; a changed password ends the session (`auth.md` section 3) |
+| an `AUTH_FAIL` | see `auth.md` sections 1, 4 and 8; never in a loop. A changed password ends the session (`auth.md` section 3) |
 
 The Go driver applies the `NO_QUORUM`, `LEASE_LAPSED`, `DECL_UNAVAILABLE` and `UNAVAILABLE` row to every request
 that is safe to send twice, under the request's one ID, until the caller's deadline: a lone keyed call,
@@ -164,9 +165,9 @@ write it cannot prove `not_applied` unless it resends under the same request ID.
 `FIELD_TYPE`, `DOCUMENT_EXISTS` and the rest of the table of `wire.md` section 11.5), a response replaced
 by `RESULT_TOO_LARGE` for being over 32 MiB, and an oversize request on an authenticated connection
 (`wire.md` section 2). The server closes after a node-to-node opcode on the driver port, an AUTH the
-failed-login limiter refuses (`auth.md` section 4), a bad frame header, a request over 64 KiB before AUTH, a dropped or disabled user, and an
-`INTERNAL` it cannot answer. A driver that is unsure discards the connection; that is always safe, and
-costs one dial.
+failed-login limiter refuses (`auth.md` section 4), a bad frame header, a request over 64 KiB before
+AUTH, a dropped or disabled user, and an `INTERNAL` it cannot answer. A driver that is unsure discards
+the connection; that is always safe, and costs one dial.
 
 ## 7. Errors the driver makes itself
 

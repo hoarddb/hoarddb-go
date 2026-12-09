@@ -12,58 +12,53 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command btree keeps documents in key order and reads them back by range.
+// Command btree keeps elements in key order in a btree store and reads them
+// back in that order, the way a sorted index is read.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/btree
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	fruit, err := database.CreateBucket(ctx, "fruit", hoarddb.BTree, hoarddb.WithIfNotExists())
-	fail("creating the bucket", err)
+	pantry := client.Bucket(example.Database, "Pantry")
+	_, err = client.CreateBucket(ctx, example.Database, "Pantry", []ring.FieldDecl{
+		{Name: "Name", Type: "string"}, {Name: "Fruit", Type: "btreeStore"}})
+	example.Fail("creating the bucket", err)
+	_, err = pantry.Upsert(ctx, "kitchen", ring.Doc{"Name": "kitchen"}) // the document owns the tree
+	example.Fail("creating the document", err)
+	fruit := pantry.Field("kitchen", "Fruit")
 
 	for _, name := range []string{"pear", "cherry", "apple", "banana"} {
-		_, err = fruit.Upsert(ctx, name, hoarddb.Map{"Name": name})
-		fail("storing "+name, err)
+		_, err = fruit.Put(ctx, name, bson.D{{Key: "Name", Value: name}})
+		example.Fail("storing "+name, err)
 	}
-	first, err := fruit.First(ctx)
-	fail("reading the first key", err)
-	last, err := fruit.Last(ctx)
-	fail("reading the last key", err)
-	fmt.Println("smallest key:", first.Key, "largest key:", last.Key)
+	page, err := fruit.List(ctx, 100, nil) // a store is read a page at a time, in key order
+	example.Fail("listing the keys", err)
+	fmt.Println("smallest key:", page.Keys[0], "largest key:", page.Keys[len(page.Keys)-1])
 
-	cursor, err := fruit.Range(ctx, hoarddb.Bounds{Gte: "a", Lte: "d"}) // both ends inclusive
-	fail("ranging", err)
-	defer func() { _ = cursor.Close() }()
 	var names []string
-	for entry, err := range cursor.Documents(ctx) {
-		fail("paging", err)
-		name, _ := entry.Lookup("Name")
-		text, _ := name.AsString()
-		names = append(names, text)
+	for _, element := range page.Elements {
+		// A store read takes no bounds: the window is the caller's, applied to the page.
+		if name := element.Lookup("Name").StringValue(); name >= "a" && name <= "d" {
+			names = append(names, name)
+		}
 	}
 	fmt.Println("a to c:", strings.Join(names, ", "))
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
-	}
 }

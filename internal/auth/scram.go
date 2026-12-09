@@ -41,7 +41,7 @@ const keyLen = 32
 const clientNonceBytes = 24
 
 // minServerNonceChars is the shortest server half of the combined nonce a
-// client accepts (RFC 5802 section 5.1 asks the client to check it).
+// client accepts (RFC 5802, 5.1, asks the client to check it).
 const minServerNonceChars = 24
 
 // maxUsernameBytes is the longest account name the server accepts.

@@ -12,55 +12,53 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command fifo uses a first-in-first-out bucket as a work queue: push orders,
-// pop them oldest first until the queue says it is empty.
+// Command fifo uses a first-in-first-out store as a work queue: the document
+// "desk" owns an orders queue, and orders come back oldest first until the
+// queue says it is empty.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/fifo
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	orders, err := database.CreateBucket(ctx, "orders", hoarddb.FIFO, hoarddb.WithIfNotExists())
-	fail("creating the bucket", err)
+	desk := client.Bucket(example.Database, "Desk")
+	_, err = client.CreateBucket(ctx, example.Database, "Desk", []ring.FieldDecl{
+		{Name: "Name", Type: "string"}, {Name: "Orders", Type: "fifoStore"}})
+	example.Fail("creating the bucket", err)
+	_, err = desk.Upsert(ctx, "desk", ring.Doc{"Name": "dispatch"}) // the document owns the queue
+	example.Fail("creating the document", err)
+	orders := desk.Field("desk", "Orders")
 
 	for number := 1; number <= 3; number++ {
-		_, err = orders.Push(ctx, hoarddb.Map{"Number": number})
-		fail("pushing an order", err)
+		_, err = orders.Push(ctx, bson.D{{Key: "Number", Value: int64(number)}})
+		example.Fail("pushing an order", err)
 	}
 	fmt.Println("pushed 3 orders")
 	for {
-		batch, err := orders.Pop(ctx, hoarddb.WithLimit(2)) // up to two at once; a pop consumes, so it is never retried
-		fail("popping", err)
+		batch, err := orders.PopN(ctx, 2) // up to two at once; a pop removes, so it is never retried
+		example.Fail("popping", err)
 		if len(batch) == 0 { // nothing left is an empty list, not an error
 			fmt.Println("queue drained")
 			return
 		}
 		for _, order := range batch { // in pop order
-			number, _ := order.Lookup("Number")
-			shipped, _ := number.Int64()
-			fmt.Println("shipping order", shipped)
+			fmt.Println("shipping order", order.Lookup("Number").Int64())
 		}
-	}
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
 	}
 }

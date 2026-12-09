@@ -162,7 +162,7 @@ func TestTwoServersStartSideBySide(t *testing.T) {
 }
 
 func TestClusterFormsAndReplicates(t *testing.T) {
-	t.Skip("servertest.StartCluster starts the old replicated mode (HOARDDB_SEED_FINGERPRINTS, a cluster token), which a server no longer accepts (rule 12); a ring cluster helper is a separate piece of work")
+	t.Skip("servertest.StartCluster starts the old replicated mode (HOARDDB_SEED_FINGERPRINTS, a cluster token), which a server no longer accepts; a ring cluster helper is a separate piece of work")
 	cluster := servertest.StartCluster(t, 3, servertest.Options{})
 	if got := len(cluster.Addresses()); got != 3 {
 		t.Fatalf("the cluster has %d nodes, want 3", got)

@@ -404,7 +404,7 @@ func TestASightingWithinTheGraceDoesNotRestartIt(t *testing.T) {
 // TestLagGraceIsFiveSeconds pins the grace: 5 s, no more.
 func TestLagGraceIsFiveSeconds(t *testing.T) {
 	if lagGrace != 5*time.Second {
-		t.Fatalf("lagGrace = %v, want 5s (owner ruling R3)", lagGrace)
+		t.Fatalf("lagGrace = %v, want 5s (the lag grace is fixed)", lagGrace)
 	}
 }
 

@@ -1,17 +1,16 @@
 # Trust and the connection URI
 
-<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the server tree's `hoardDB/ringclient`, the Go client of this repository); that wording differs on purpose. -->
 
-How a driver knows it is talking to the right server before it sends a password, and how a developer
-writes down where that server is. Language-neutral; binds every driver.
+How a driver knows it is talking to the right server before it sends a password, and how you write down
+where that server is. Language-neutral; binds every driver.
 
 ## 1. What the server presents
 
 Each hoardDB node mints a **self-signed ed25519 certificate** at first start and keeps it in its data
 directory (`<data dir>/keys/server.key`, PKCS#8 PEM, and `server.crt`, PEM). There is no certificate
-authority, no hostname in the certificate, and no operator-supplied certificate in this release: a
-server configured for one refuses to start. So a driver cannot use its platform's CA verification. It
-verifies the **key**.
+authority, no hostname in the certificate, and no operator-supplied certificate: a server configured
+with one refuses to start. A driver cannot use its platform's CA verification; it verifies the **key**.
 
 At every start the server logs its key's fingerprint, for example (JSON log, one line):
 
@@ -27,8 +26,8 @@ key: over the 32 key bytes alone, which are the last 32 bytes of the key's SPKI 
 
 - Parsing a fingerprint a user typed: the prefix and the hex are accepted case-insensitively and
   canonicalised to `SHA256:` + lowercase. Anything else (a bare digest, another prefix, the wrong
-  length) is refused with the expected shape named. There is exactly one format; do not accept
-  "close enough" forms, because loose normalisation accepts unrelated keys.
+  length) is refused with the expected shape named. Accept exactly one format: loose normalisation
+  accepts unrelated keys.
 - Comparing a presented key with a pin: in constant time, before AUTH.
 - **Every driver must produce the identical string for the identical certificate.** The vectors carry
   certificates and keys with their fingerprints (group `trust`), and a conformance leg checks it.
@@ -51,7 +50,7 @@ A driver refuses to connect unless it can authenticate the server by one of thes
 4. **Accept on first sight**: a ready-made prompt that trusts and records the first key a host shows,
    as SSH does, and logs a warning. Local development only; never a default; never in a first example.
 5. **Insecure mode**: verification off. Named, loud, off by default; it **requires a reason string**,
-   which is logged at warning level on every connection attempt. It is not reachable by forgetting a
+   which is logged at warning level on every connection attempt. It cannot be reached by forgetting a
    parameter, and it is **not a URI parameter** (a URI is copied between environments; a flag is typed
    each time).
 
@@ -65,7 +64,7 @@ Default path `~/.hoarddb/known_servers`. The CLI, every driver, and the server f
 (`<data dir>/cluster/known_servers`) read and write the file by the four rules below: the canonical host
 form, the line grammar, file safety and saving. They are one contract for every driver.
 `testdata/trust-vectors/v1.json` holds them as data, generated from the Go implementation
-the server uses (`testing.md` section 1.4), and a driver passes every vector in it.
+(`hoardDB/transport`; `testing.md` section 1.4), and a driver passes every vector in it.
 
 ### 4.1 The canonical host form
 
@@ -140,8 +139,8 @@ db:7433<U+00A0><64 hex>                             malformed: U+00A0 is not a s
 On every read and before every write, on a POSIX system:
 
 - The **file** must be a regular file, **not a symbolic link** (open it with `O_NOFOLLOW`, or `lstat`
-  it, and refuse a link). A save through a link would write to the
-  link's target, which may be a file the user never meant to be the trust store.
+  it, and refuse a link): a save through a link would write to the link's target, which may be a file
+  the user never meant to be the trust store.
 - The **directory** that holds it **may be a symbolic link** (container and Kubernetes mounts and dotfile
   managers link directories); the checks apply to the directory it resolves to.
 - The file and that directory must be **owned by the current user or by root**, and must not be
@@ -151,13 +150,6 @@ On every read and before every write, on a POSIX system:
   `chmod 700 <directory>`, or `chown <uid> <path>`.
 - A new file is created `0600` and a new directory `0700`, whatever the umask (set the mode after
   creating it).
-
-**Known residual.** Only the file itself (opened without following a link, then checked on the open
-file) and the directory holding it are checked. Directories above it, such as the home directory, are
-neither checked nor held open between the check and the open, so a party that can write to one of them
-could swap the trust directory between the two. That needs write access to the user's own home or a
-parent of it, which already gives that party the user's account in practice; walking the path with
-`openat` from the root would close it, and is not done in this release.
 
 The Go implementation needs `flock` and POSIX ownership, so on a platform without them it refuses the
 file store with a message that says to pin the server's fingerprint instead.
@@ -170,7 +162,8 @@ the file, and either may have added a line since.
 - **The lock.** Every save holds an exclusive advisory `flock` on `<file>.lock`, a sibling file created
   `0600` and never deleted. A driver waits for it at most 5 seconds, then fails with an error naming the
   lock file. The wait is a blocking `flock` queued in the kernel, so waiters are served in arrival order
-  instead of polling and racing for the release. One process keeps at most one such waiter per lock file, however many of its saves are waiting. Readers take no lock. What a reader can see while
+  instead of polling and racing for the release. One process keeps at most one such waiter per lock
+  file, however many of its saves are waiting. Readers take no lock. What a reader can see while
   another process saves:
   - during an **append**, the line being appended may be read cut short, because one `write` is not
     atomic against a concurrent read. A reader may see the line being appended cut short; the line
@@ -205,9 +198,9 @@ not a valid line                        not a valid line
 
 ### 4.5 A changed key
 
-The fix for a changed key, until the CLI gains a verb for it: delete that host's line from the file.
-The refusal names both fingerprints, the line to delete and the file's path; the server's own message
-for a peer does the same (it names `known_servers` and its path, never SSH's `known_hosts`).
+To accept a new key, delete that host's line from the file. The refusal names both fingerprints, the
+line to delete and the file's path; the server's own message for a peer does the same (it names
+`known_servers` and its path, never SSH's `known_hosts`).
 
 The driver vectors carry `known_servers` lines a driver must accept and refuse (group `trust`); the
 trust vectors (`testdata/trust-vectors/v1.json`) carry the four rules above.
@@ -221,14 +214,9 @@ trust vectors (`testdata/trust-vectors/v1.json`) carry the four rules above.
   `rejectUnauthorized: false` **only together with** a check run on `secureConnect` before anything is
   written. The certificate's public key comes from the raw DER (`getPeerCertificate(true).raw`): parse
   it, take the SPKI, take the last 32 bytes. A SHA-256 of the whole certificate, or of the SPKI, is a
-  different value and will never match the server's log line. Do this first: it is the one part of a
-  Node driver that can cost a day.
+  different value and never matches the server's log line.
 
 ## 6. The connection URI
-
-The Go ring client (`api-go.md`) does not take a URI yet: `ring.Dial` takes an address, a user, a
-password and one of `Fingerprint`, `KnownServers` or `Insecure`. The URI below is parsed by the root
-package `hoarddb` of the Go module and by the Node.js and Python drivers.
 
 The first line of every example anyone writes, so it is frozen. Grammar (RFC 3986 productions for
 `pchar`, `reg-name`, `IPv4address`, `IPv6address`):
@@ -278,18 +266,17 @@ param      = name "=" value
   count is an error naming both counts. The value `SHA256%3A…` (an encoded colon) is accepted.
 - **Refused by name**, each with a sentence saying why it does not exist here: `tls`, `ssl`, `insecure`,
   `sslVerify`, `srv`, `replicaSet`, `readPreference`, `w`, `journal`, `authSource`, `authMechanism`,
-  `retryWrites`, `directConnection`, and `authToken`: login tokens no longer exist, the password logs in
-  through the challenge-response exchange. Durability (`w`) and trust bypass (`insecure`) are options in
-  code, never URI text.
+  `retryWrites`, `directConnection`, and `authToken`: a password logs in through the challenge-response
+  exchange. Durability (`w`) and trust bypass (`insecure`) are options in code, never URI text.
 - **Any other parameter is an error** naming the accepted set. A `#fragment` is refused.
 - `HOARDDB_URI` is read when the program passes no URI.
 
 The vectors in `testdata/uri-vectors/v1.json` are **hand-maintained** (a URI never crosses the wire, so
 there is nothing to generate them from) and normative: `cases[]` must parse to exactly `expect` with the
-`defaults` materialised; `invalid[]` must be refused with a message containing `error_contains`, and, when a case carries the optional
-`error_excludes` (a list of substrings), with none of them in the message or in any wrapped cause: a refused
-connection string never repeats the user info. `error_excludes` is additive; `format_version` stays 1. Tests
-every driver carries besides the vector loop: the default port is 7433 asserted independently of the
-file; a fingerprint is canonicalised; two fingerprints for three hosts is refused naming both counts;
-an unknown parameter is refused naming the accepted set; a rendered URI never shows the password; the
-SRV scheme is refused by name.
+`defaults` materialised; `invalid[]` must be refused with a message containing `error_contains`, and, when
+a case carries the optional `error_excludes` (a list of substrings), with none of them in the message or
+in any wrapped cause: a refused connection string never repeats the user info. `error_excludes` is
+additive; `format_version` stays 1. Tests every driver carries besides the vector loop: the default port
+is 7433 asserted independently of the file; a fingerprint is canonicalised; two fingerprints for three
+hosts is refused naming both counts; an unknown parameter is refused naming the accepted set; a rendered
+URI never shows the password; the SRV scheme is refused by name.

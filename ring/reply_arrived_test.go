@@ -83,7 +83,7 @@ func TestIsUnknownOutcomeForAReplyThatArrivedButCouldNotBeUsed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "decoding the create_bucket reply") {
 			t.Fatalf("a create_bucket whose reply did not decode failed with %v, want the decode error", err)
 		}
-		if !IsUnknownOutcome(fmt.Errorf("cutover: %w", err)) {
+		if !IsUnknownOutcome(fmt.Errorf("wrapped: %w", err)) {
 			t.Fatalf("IsUnknownOutcome(%v) = false, want true: a reply frame arrived, so the create may have been applied", err)
 		}
 	})
@@ -105,7 +105,7 @@ func TestIsUnknownOutcomeForAReplyThatArrivedButCouldNotBeUsed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "asked create_bucket and the server answered show_databases") {
 			t.Fatalf("a create_bucket answered with show_databases failed with %v, want the mismatch error", err)
 		}
-		if !IsUnknownOutcome(fmt.Errorf("cutover: %w", err)) {
+		if !IsUnknownOutcome(fmt.Errorf("wrapped: %w", err)) {
 			t.Fatalf("IsUnknownOutcome(%v) = false, want true: the server answered, so the create may have been applied", err)
 		}
 	})
@@ -119,7 +119,7 @@ func TestIsUnknownOutcomeForAReplyThatArrivedButCouldNotBeUsed(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "was answered with opcode GET, want RING_REPLY") {
 			t.Fatalf("a create_bucket answered with GET failed with %v, want the frame error", err)
 		}
-		if !IsUnknownOutcome(fmt.Errorf("cutover: %w", err)) {
+		if !IsUnknownOutcome(fmt.Errorf("wrapped: %w", err)) {
 			t.Fatalf("IsUnknownOutcome(%v) = false, want true: a frame arrived, so the create may have been applied", err)
 		}
 	})
@@ -159,7 +159,7 @@ func TestIsUnknownOutcomeForAReplyThatArrivedButCouldNotBeUsed(t *testing.T) {
 		if !errors.As(err, &refusal) || refusal.Code != ringwire.CodeUnavailable {
 			t.Fatalf("the drop_bucket failed with %v, want it to wrap the server's UNAVAILABLE", err)
 		}
-		if !IsUnknownOutcome(fmt.Errorf("cutover: %w", err)) {
+		if !IsUnknownOutcome(fmt.Errorf("wrapped: %w", err)) {
 			t.Fatalf("IsUnknownOutcome(%v) = false, want true: the drop was sent and the server's UNAVAILABLE does not say it was not applied", err)
 		}
 	})

@@ -14,9 +14,8 @@
 
 package ring
 
-// The login exchange as package ring speaks it (GAP-50 spec sections 4 and 6.1, section 17 items
-// 2 and 3). The fakes run the server half from internal/fakelogin, which is written from the spec
-// and not from the driver's client half, so a fake that logs a Client in is a second reading.
+// The login exchange as package ring speaks it (the challenge-response login). The fakes run the server half
+// from internal/fakelogin, which is written from the spec and not from the driver's client half, so a fake that logs a Client in is a second reading.
 
 import (
 	"bytes"
@@ -266,7 +265,7 @@ func notAuthenticatedPayload(t *testing.T) []byte {
 
 // TestNotAuthenticatedRedialsWithAFreshExchangeAndResendsOnce: a pooled connection whose login the
 // server revoked is discarded, a new one logs in with a fresh exchange from the kept keys, and the
-// call is sent again once under its own request id (spec section 17 item 3).
+// call is sent again once under its own request id.
 func TestNotAuthenticatedRedialsWithAFreshExchangeAndResendsOnce(t *testing.T) {
 	derivations := countDerivations(t)
 	var logins, sends atomic.Int32

@@ -46,7 +46,7 @@ type Cluster struct {
 	seeds, pins []string
 }
 
-// StartCluster runs n nodes (handbook/testing.md section 3.2) and returns when
+// StartCluster runs n nodes (handbook/testing.md) and returns when
 // every node's HEALTH_CHECK answers "membership: confirmed". The nodes are
 // stopped when the test ends.
 func StartCluster(t testing.TB, n int, opts Options) *Cluster {
@@ -111,7 +111,7 @@ func StartCluster(t testing.TB, n int, opts Options) *Cluster {
 }
 
 // StartUnjoined runs one node configured as the first of a three-node cluster
-// whose other two members never start (handbook/testing.md section 3.2, with
+// whose other two members never start (handbook/testing.md, with
 // only node1 running). No member ever confirms it, so it stays a node that has
 // not been added to its cluster: it answers PING, AUTH and HEALTH_CHECK, and
 // refuses anything that names a database or bucket with UNAVAILABLE
@@ -164,7 +164,7 @@ func StartUnjoined(t testing.TB, opts Options) *Server {
 
 // StartNewcomer runs a fourth node, "newcomer", beside the running cluster: its
 // seed list is the cluster's nodes and itself, and no member adds it with
-// "join" (handbook/testing.md section 3.2). It answers PING, AUTH and
+// "join" (handbook/testing.md). It answers PING, AUTH and
 // HEALTH_CHECK ("not added yet") and refuses anything that names a database or
 // bucket with UNAVAILABLE. Its RingAddress is the address its own sentences
 // name. It is stopped when the test ends.
@@ -273,7 +273,7 @@ const (
 // awaitReplication returns once a write with concern "all" through node 1 is
 // confirmed by want copies. Every node being "confirmed" does not mean every
 // peer link is up: right after formation a first write can reach fewer
-// replicas (handbook/testing.md section 3.2 item 5). On timeout it fails with
+// replicas (handbook/testing.md). On timeout it fails with
 // the last copy count seen.
 func (cluster *Cluster) awaitReplication(t testing.TB, want int) {
 	t.Helper()

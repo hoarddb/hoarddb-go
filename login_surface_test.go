@@ -33,7 +33,7 @@ import (
 // TestNoLoginFrameCarriesAPasswordOrToken records every login frame a client
 // sends over several connections and checks that each one is the exchange's:
 // an opening AUTH with the mechanism and a client-first, then a client-final.
-// No frame carries a password, a token or a user name member (spec section 4.1).
+// No frame carries a password, a token or a user name member.
 func TestNoLoginFrameCarriesAPasswordOrToken(t *testing.T) {
 	account := fakelogin.For("admin", "fake-password")
 	var (
@@ -108,7 +108,7 @@ func TestNoLoginFrameCarriesAPasswordOrToken(t *testing.T) {
 }
 
 // retiredLoginSymbols are the names of the token and plaintext login that
-// GAP-50 deletes from the driver (spec section 6.1), with no alias left.
+// the challenge-response login deleted from the driver, with no alias left.
 var retiredLoginSymbols = regexp.MustCompile(`\b(WithToken|AuthToken|CapabilityAuthToken|AuthReasonToken\w*|AuthFailToken\w*|` +
 	`TokenExpiresAt|TokenDeadline|NeedsRefresh|Reauthenticate|ErrLoginSpent|NewSession|plaintextLoginForTests|WithExchangeLogin|exchangeLoginForTests)\b`)
 

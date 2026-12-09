@@ -239,6 +239,15 @@ type DatabaseInfo struct {
 	ID      int64
 	RF      int32
 	Storage string
+	// Durability is "buffered" for a buffered database and "" for a durable one.
+	Durability string
+}
+
+// DatabaseSync answers SyncDatabase and AlterDatabaseDurable: the database and how many members
+// confirmed their log is on disk.
+type DatabaseSync struct {
+	ID          int64
+	SyncedNodes int32
 }
 
 // DatabaseAlter is the answer to AlterDatabase: the database, the factor now in force, the factor before
@@ -246,6 +255,8 @@ type DatabaseInfo struct {
 type DatabaseAlter struct {
 	ID                                  int64
 	RF, WasRF, CopiesReady, CopiesTotal int32
+	// SyncedNodes is set when the alter made a database durable: the members that confirmed their log.
+	SyncedNodes int32
 }
 
 // DatabaseSummary is one row of a ShowDatabases page.
@@ -265,10 +276,12 @@ type DatabasePage struct {
 // DatabaseDescription is a database and one page of its buckets. When More is true, pass
 // Cursor back to DescribeDatabase for the next page of buckets.
 type DatabaseDescription struct {
-	Name                        string
-	ID                          int64
-	RF                          int32
-	Storage                     string
+	Name    string
+	ID      int64
+	RF      int32
+	Storage string
+	// Durability is "buffered" for a buffered database and "" for a durable one.
+	Durability                  string
 	MemoryBytes, MemoryCapBytes int64
 	// CopiesReady and CopiesTotal are the progress of the database's copies after a raise of its
 	// replication factor: the slot copies already seeded out of all of them. Both are 0 when the

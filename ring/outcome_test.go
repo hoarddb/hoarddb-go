@@ -163,7 +163,7 @@ func TestIsUnknownOutcomeForALinkThatEnded(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "the connection to") {
 			t.Fatalf("a create_bucket whose link ended failed with %v, want the connection-ended error", err)
 		}
-		if !IsUnknownOutcome(fmt.Errorf("cutover: %w", err)) {
+		if !IsUnknownOutcome(fmt.Errorf("wrapped: %w", err)) {
 			t.Fatalf("IsUnknownOutcome(%v) = false, want true: the frame was written and the link ended", err)
 		}
 	})
@@ -178,7 +178,7 @@ func TestIsUnknownOutcomeForALinkThatEnded(t *testing.T) {
 		if !errors.As(err, &refusal) {
 			t.Fatalf("the create_bucket failed with %v, want the server's refusal", err)
 		}
-		if IsUnknownOutcome(fmt.Errorf("cutover: %w", err)) {
+		if IsUnknownOutcome(fmt.Errorf("wrapped: %w", err)) {
 			t.Fatalf("IsUnknownOutcome(%v) = true, want false: the server refused it", err)
 		}
 	})

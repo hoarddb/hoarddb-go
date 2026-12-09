@@ -35,7 +35,7 @@ import (
 )
 
 // bsonCorpusPath is clients/testdata/bson-vectors/v1.json from this package
-// directory (handbook/testing.md section 1.3). The driver keeps no copy; the
+// directory (handbook/testing.md). The driver keeps no copy; the
 // file is data and is read, never written.
 const bsonCorpusPath = "../../testdata/bson-vectors/v1.json"
 

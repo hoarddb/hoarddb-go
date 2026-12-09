@@ -15,10 +15,12 @@
 package examples_test
 
 import (
-	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,24 +28,61 @@ import (
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
 )
 
+// rootPackage is the client of the deleted single-engine server. A ring node
+// refuses its opcodes, so no example may import it.
+const rootPackage = "github.com/hoarddb/hoarddb-go"
+
+// TestNoExampleImportsTheRootPackage fails while any program under examples
+// still imports the root package: a developer who copies such an example gets
+// a refusal from every current server instead of a working program.
+func TestNoExampleImportsTheRootPackage(t *testing.T) {
+	sources, err := filepath.Glob(filepath.Join("*", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sources) == 0 {
+		t.Fatal("found no example sources; the test read nothing")
+	}
+	for _, source := range sources {
+		file, err := parser.ParseFile(token.NewFileSet(), source, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Errorf("%s: %v", source, err)
+			continue
+		}
+		for _, spec := range file.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				t.Errorf("%s: the import %s: %v", source, spec.Path.Value, err)
+				continue
+			}
+			if path == rootPackage {
+				t.Errorf("%s imports %q, the client of the deleted single-engine server; port it to %q", source, path, rootPackage+"/ring")
+			}
+		}
+	}
+}
+
 // What each example must print, in part. Every example is a main package that
-// reads HOARDDB_URI, so the test is the way a reader runs it.
+// reads the HOARDDB_* variables package example describes, so the test is the
+// way a reader runs it.
 var expectedOutput = map[string][]string{
 	"hash":      {"stored ada", "read back: Ada, 36", "deleted ada: true", "gone: not found"},
-	"placement": {"events placement: spread", "fifo refused: true"},
-	"upsert":    {"put refused: ada is taken", "ada is now: Ada Lovelace"},
+	"placement": {"events placement: spread by key over the ring"},
+	"upsert":    {"insert refused: ada is taken", "ada is now: Ada Lovelace"},
 	"btree":     {"smallest key: apple", "largest key: pear", "a to c: apple, banana, cherry"},
 	"fifo":      {"pushed 3 orders", "shipping order 1", "shipping order 3", "queue drained"},
 	"lifo":      {"pushed 3 pages", "back to page 3", "back to page 1", "stack drained"},
-	"consume":   {"claimed 2 jobs", "acknowledged 2", "consumed 2 jobs; stopped: true"},
+	"consume":   {"claimed 2 jobs", "acknowledged 2", "consumed 2 jobs"},
 	"heap":      {"pushed 3 jobs", "next job: backup (priority 9)", "next job: report (priority 5)", "next job: cleanup (priority 1)", "heap drained"},
-	"blob":      {"stored 11 bytes", "read back: hello world", "type: text/plain"},
-	"fields":    {"ada's purchases: 1", "ada bought: tea for ada", "bob bought: tea for bob", "bob's friend: Ada"},
-	"errors":    {"not found:", "Run '", "duplicate key: ada@example.com is taken"},
-	"trust":     {"connected: hoardDB"},
-	// One node has no second node to copy to, so the example prints the server's
-	// refusal; TestAlterExampleOnACluster runs it where the alter is accepted.
-	"alter": {"refused:", "standalone"},
+	// The ring package has no blob read or write yet: a blobStore field takes a
+	// count, and the example says so rather than inventing a call.
+	"blob":   {"declared a blobStore field", "blob files counted: 0", "no blob put or get yet"},
+	"fields": {"ada's purchases: 1", "ada bought: tea for ada", "bob bought: tea for bob", "bob's friend: Ada"},
+	"errors": {"not found:", "Run '", "duplicate id: ada is taken"},
+	"trust":  {"connected: hoardDB"},
+	// One node has no second member to copy to, so the example prints the
+	// server's refusal and the sentence that names the way to a cluster.
+	"alter": {"refused:", "needs at least 3 voters"},
 }
 
 // storeTypeExamples is the six store types, each of which must have an example
@@ -77,7 +116,6 @@ func TestEveryExampleIsUnderSixtyLines(t *testing.T) {
 }
 
 func TestEveryExampleRunsAgainstAServer(t *testing.T) {
-	t.Skip("every example is a root-package program that creates its bucket with CREATE_BUCKET, which a ring node refuses; port the examples to the ring client")
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +128,9 @@ func TestEveryExampleRunsAgainstAServer(t *testing.T) {
 		if entry.Name() == "gin" {
 			t.Log("skipping gin: it is a separate module with its own go.mod; CI runs 'cd examples/gin && go test ./...'")
 			continue
+		}
+		if entry.Name() == "internal" {
+			continue // the helper package every example shares, not a program
 		}
 		found = append(found, entry.Name())
 	}
@@ -111,8 +152,11 @@ func TestEveryExampleRunsAgainstAServer(t *testing.T) {
 				t.Fatalf("building example %s: %v\n%s", name, err, built)
 			}
 			command := exec.Command(program)
-			command.Env = append(os.Environ(), fmt.Sprintf("HOARDDB_URI=hoarddb://%s:%s@%s/examples?fingerprint=%s",
-				server.User, server.Password, server.Address, server.Fingerprint))
+			command.Env = append(os.Environ(),
+				"HOARDDB_ADDR="+server.Address,
+				"HOARDDB_ROOT_USER="+server.User,
+				"HOARDDB_ROOT_PASSWORD="+server.Password,
+				"HOARDDB_FINGERPRINT="+server.Fingerprint)
 			timer := time.AfterFunc(60*time.Second, func() { _ = command.Process.Kill() })
 			defer timer.Stop()
 			output, err := command.CombinedOutput()
@@ -133,29 +177,5 @@ func TestEveryExampleRunsAgainstAServer(t *testing.T) {
 				t.Errorf("running example %s a second time: %v\n%s", name, err, output)
 			}
 		})
-	}
-}
-
-// TestAlterExampleOnACluster runs the alter example where the alter is
-// accepted: three nodes, a bucket created with the node's default factor.
-func TestAlterExampleOnACluster(t *testing.T) {
-	t.Skip("servertest.StartCluster starts the old replicated mode (seed fingerprints, a cluster token), which a server no longer accepts (rule 12); the example also uses the root package")
-	cluster := servertest.StartCluster(t, 3, servertest.Options{})
-	node := cluster.Node(0)
-	program := filepath.Join(t.TempDir(), "alter")
-	if built, err := exec.Command("go", "build", "-o", program, "./alter").CombinedOutput(); err != nil {
-		t.Fatalf("building the example: %v\n%s", err, built)
-	}
-	command := exec.Command(program)
-	command.Env = append(os.Environ(), fmt.Sprintf("HOARDDB_URI=hoarddb://%s:%s@%s/examples?fingerprint=%s",
-		node.User, node.Password, node.Address, node.Fingerprint))
-	timer := time.AfterFunc(60*time.Second, func() { _ = command.Process.Kill() })
-	defer timer.Stop()
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("running the example: %v\n%s", err, output)
-	}
-	if !strings.Contains(string(output), "invoices keeps 3 copies") {
-		t.Fatalf("the example should print that invoices keeps 3 copies; it printed:\n%s", output)
 	}
 }

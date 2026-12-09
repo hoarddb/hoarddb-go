@@ -1,43 +1,35 @@
 # hoardDB driver handbook
 
-<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the server tree's `hoardDB/ringclient`, the Go client of this repository); that wording differs on purpose. -->
 
-Everything a hoardDB client driver is built from, in one place. It is written for a developer, or an
-agent, who has a driver repository, this handbook and the frozen test vectors, and nothing else: no
-server source, no internal documents, no network path to the people who wrote the server.
+Everything a hoardDB client driver is built from: this handbook and the frozen test vectors. It is
+written for a developer, or an agent, who has a driver repository, this handbook and the vectors, and
+nothing else: no server source, no internal documents, no network path to the people who wrote the
+server.
 
 Licensed under the Apache License, Version 2.0, like the drivers it describes. Copyright 2026
 Boeger IT Sh.p.k.
+
+## Published modules
+
+The Go driver is `github.com/hoarddb/hoarddb-go`, package `ring`, at v0.4.0. The wire codec it shares
+is `github.com/hoarddb/hoarddb-wire`, at v0.4.0. A driver in another language is written from this
+handbook and the vectors; `clients/` holds only what the drivers share, and a driver under `clients/`
+never imports a server package.
 
 ## Precedence
 
 1. **The frozen test vectors win** (`testdata/driver-vectors/v1.json`, `testdata/uri-vectors/v1.json`).
    They were produced by driving a real hoardDB server with its own encoder. Where this handbook and a
    vector disagree, the vector is right and this handbook has a bug: report it (see "Changing this
-   handbook" below).
+   handbook").
 2. **Then this handbook.** The language-neutral chapters bind every driver. A language chapter
    (`api-go.md`) binds only its driver.
 3. **Nothing else.** Not another database's driver, documentation, option names or error text. hoardDB
-   drivers are clean-room: see "Clean room" below.
+   drivers are clean-room: see "Clean room".
 
-A vector marked `"status": "provisional: <reason>"` is informative, never a failure; the reason names
-what it waits for.
-
-This holds for the vectors that are the driver contract: all of `driver-vectors/v1.json`. The rows captured
-from the server's earlier single-store engine were retired on 2026-11-28 (`testing.md` section 1 says which);
-the few `decode` rows that still carry that engine's codes decide nothing here.
-
-**Where the client libraries are.** They are pre-release, and their APIs can still change.
-
-- The Go ring client is the package `ring` of the module `github.com/hoarddb/hoarddb-go` (`api-go.md`).
-  It speaks the ring opcodes this handbook describes. Its codec is the module
-  `github.com/hoarddb/hoarddb-wire`.
-- The root package `hoarddb` of the same Go module, the Node.js driver (`hoarddb-node`) and the Python
-  driver (`hoarddb-python`) were written for the server's earlier single-store engine. They send that
-  engine's opcodes, which this handbook does not document (`wire.md` section 4). A server still answers
-  them, from a store of its own that the ring opcodes and the `hoarddb` command line never see.
-
-A driver never imports a server package.
+All of `driver-vectors/v1.json` is the driver contract. A vector marked `"status": "provisional:
+<reason>"` is informative, never a failure; the reason names what it waits for.
 
 ## The chapters
 
@@ -47,9 +39,9 @@ A driver never imports a server package.
 | [`trust.md`](trust.md) | TLS 1.3 trust without a certificate authority: fingerprints, pinning, the shared `known_servers` file, the named insecure mode; the connection URI | every driver |
 | [`auth.md`](auth.md) | the challenge-response login (four frames, `server_final` checked by the client), the refusal reasons 1 to 9 and what to do on each, one derivation per session, the failed-login limiter, roles | every driver |
 | [`errors.md`](errors.md) | the error frame, the ring codes, the outcomes that are not errors, the write outcome, the retry table, which connection survives which error | every driver |
-| [`operations.md`](operations.md) | the model (a bucket declares fields, a field can be a store of any of the six types per document), what each ring verb means, which verbs each store answers, what is not available yet, cluster behaviour, request ids and retry | every driver |
+| [`operations.md`](operations.md) | the model (a bucket declares fields, a field can be a store of any of the six types per document), what each ring verb means, which verbs each store answers, cluster behaviour, request ids and retry | every driver |
 | [`testing.md`](testing.md) | the vector format, the conformance legs, how to get a real server (one node and three) to test against, CI | every driver |
-| [`api-go.md`](api-go.md) | the Go ring client's public API (package `ring`) | the Go driver |
+| [`api-go.md`](api-go.md) | the Go client's public API (`ringclient`) | the Go driver |
 
 ## Words
 
@@ -64,7 +56,7 @@ scheme is `hoarddb://`, the ALPN string is `hoarddb/1`.
   Every user document carries its own queue, its own table, its own heap. The developer picks the
   type of each field; the server never chooses it.
 - **Node**: one server process. A **cluster** is several nodes; each bucket has an **owner node** (the
-  ring node that holds it) and replicas.
+  ring node that holds it) and replicas. A node started with no peers is a cluster of one.
 - **Entity**: the thing a document describes (a user, an order, a device). Data lives with the entity
   it describes.
 
@@ -82,7 +74,7 @@ must not name another database product in code, identifiers, error messages, doc
 BSON is a data format; using it is not a claim of compatibility with anything. A published library may
 be used through its public API as a black box (the BSON codec is one); its source is not read.
 
-Every contribution to a driver carries this attestation:
+Every builder's report ends with this attestation:
 
     Clean-room attestation. I implemented this from the hoardDB driver handbook, the frozen test
     vectors in testdata/, and the behaviour of a hoardDB server I ran. I did not read, copy or
@@ -92,14 +84,12 @@ Every contribution to a driver carries this attestation:
 
 ## Changing this handbook
 
-The handbook and `testdata/` are maintained beside the server and **copied into the Go driver's
-repository**, where they are read-only: a driver's build never edits them. The Node.js and Python
-repositories carry an earlier handbook and earlier vectors, which describe the earlier engine's opcodes
-those drivers send. If something here is wrong, missing, or
+The handbook and `testdata/` are **synced into each driver repository from upstream** and are
+read-only there. A driver's build never edits them. If something here is wrong, missing, or
 contradicted by a server you ran, stop and say so in the pull request (what you read, what you
 observed, and the test or command that shows it); the maintainers fix it upstream and re-sync. A
 driver that "fixes" a vector to make its own test pass has hidden a wire change from every other
 driver.
 
-This handbook describes the hoardDB server of release v1.1.0. The vectors record the server commit they
-were generated from (`server_commit` in `testdata/driver-vectors/v1.json`).
+This handbook was derived from the hoardDB server at the commit recorded in
+`testdata/driver-vectors/v1.json` (`server_commit`).

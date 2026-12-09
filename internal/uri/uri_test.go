@@ -583,7 +583,7 @@ func TestParseEscapeAndLeftoverRefusals(t *testing.T) {
 	}
 }
 
-// TestURIAuthTokenIsRefused: resumption tokens are gone (GAP-50), so authToken
+// TestURIAuthTokenIsRefused: resumption tokens are gone, so authToken
 // is refused by name with what to write instead, and is no longer listed among
 // the accepted parameters.
 func TestURIAuthTokenIsRefused(t *testing.T) {

@@ -161,7 +161,7 @@ func adminRepeats(cmd string) bool {
 	case ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket,
 		ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
 		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
-		ringwire.AdminShowUsers, ringwire.AdminDescribeUser:
+		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase:
 		return true
 	}
 	return false
@@ -205,13 +205,19 @@ func (c *Client) boundedCall(ctx context.Context) (context.Context, context.Canc
 // returns it. When the deadline ends the waiting, the last refusal is returned, not the context's
 // error. With Options.NoResend nothing is sent again.
 func (c *Client) callRepeating(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte) ([]byte, error) {
+	return c.callRepeatingUnless(ctx, op, id, payload, nil)
+}
+
+// callRepeatingUnless is callRepeating that also returns at once when stop(err) is true: a refusal
+// that sending again cannot change.
+func (c *Client) callRepeatingUnless(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte, stop func(error) bool) ([]byte, error) {
 	ctx, cancel := c.boundedCall(ctx)
 	defer cancel()
 	notifier := c.newRetryNotifier(ctx)
 	for resends := 0; ; resends++ {
 		reply, err := c.call(ctx, op, id, payload)
 		refusal := passingRefusal(err, repeatUntilDeadline)
-		if refusal == nil || c.opts.NoResend {
+		if refusal == nil || c.opts.NoResend || (stop != nil && stop(err)) {
 			return reply, err
 		}
 		delay := c.retryWait(resends + 1)

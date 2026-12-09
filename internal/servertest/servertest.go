@@ -69,7 +69,7 @@ func Binary(t testing.TB) string {
 // Options tunes a started server.
 type Options struct {
 	// Env is added to the server's environment after the defaults, for the
-	// operator limits a test needs (handbook/testing.md section 3.1).
+	// operator limits a test needs (handbook/testing.md).
 	Env map[string]string
 	// Password is the root password; empty means the default. The replay of the
 	// shared vectors sets the one their requests carry.

@@ -131,7 +131,7 @@ const (
 // the connection it came on (handbook/errors.md section 6). A connection runs
 // one login exchange, so it is discarded; once per call, a read is sent again
 // on a new connection in its place, which logs in with a fresh exchange from
-// the keys the client holds (GAP-50 spec section 17 item 3). A write is not
+// the keys the client holds. A write is not
 // resent; the next call dials.
 func (c *Client) attempt(ctx context.Context, request call, payload []byte, budget *retryBudget) (sentStage, error) {
 	lease, err := c.poolFor(request.lane).Acquire(ctx)

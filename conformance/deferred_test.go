@@ -60,8 +60,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 310 {
-		t.Errorf("the corpus has %d vectors, want 310", len(file.Vectors))
+	if len(file.Vectors) != 316 {
+		t.Errorf("the corpus has %d vectors, want 316", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)
@@ -123,7 +123,7 @@ func TestARefuseVectorWithNoCheckIsAnError(t *testing.T) {
 
 // TestTheStrictDecodersOnlyRowIsSkippedNotDeferred: the corpus row that refuses a RING_REPLY with an unknown
 // top-level member opens its notes with the tag "applies to strict decoders only (the server's decoder; ...)" (handbook
-// testing.md section 1.1). The Go driver is lenient by owner ruling (A10), so it reads the tag and does not run
+// testing.md). The Go driver is lenient by design, so it reads the tag and does not run
 // the row: it is neither passed nor deferred, and the one row is the only one that carries the tag. The driver
 // does accept the row's payload, which is the rule the tag names.
 func TestTheStrictDecodersOnlyRowIsSkippedNotDeferred(t *testing.T) {

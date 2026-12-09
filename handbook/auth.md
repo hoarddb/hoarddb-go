@@ -1,6 +1,6 @@
 # Authentication
 
-<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the `ring` package of `github.com/hoarddb/hoarddb-go`, the Go driver); that wording differs on purpose. -->
+<!-- handbook-sync: this file exists in two trees, the server tree's `clients/handbook` and the Go driver tree's. What it says about the corpus, the codec and the server's refusal texts is the same in both and is changed in both. What it says about a client names the Go client of its own tree (the server tree's `hoardDB/ringclient`, the Go client of this repository); that wording differs on purpose. -->
 
 The first frame on every connection. Language-neutral; binds every driver.
 
@@ -35,9 +35,9 @@ frame that carries a `password` or a `token` is refused `EXCHANGE`.
 |---|---|---|
 | `mechanism` | string | exactly `scram-argon2id` |
 | `message` | string | client-first |
-| `protocol_version` | integer | `1`, the protocol major (the ALPN `hoarddb/1`); `0` means the client did not say, and the Go ring client sends `0` |
-| `capabilities` | array of strings | what the client supports; send `[]` today. **Never send `pipeline_window=<n>`**: it was never implemented. Unknown strings are ignored by the server |
-| `client` | string | the driver's name and version, for the server's logs (the Go ring client sends `hoarddb-go`); a program may append its own name (the URI's `clientName`) |
+| `protocol_version` | integer | `1`, the protocol major (the ALPN `hoarddb/1`); `0` means the client did not say, and the Go client sends `0` |
+| `capabilities` | array of strings | what the client supports; send `[]`. Unknown strings are ignored by the server |
+| `client` | string | the driver's name and version, for the server's logs (the Go client sends `ringclient`); a program may append its own name (the URI's `clientName`) |
 
 **The derivation.** With the password's UTF-8 bytes as given (no normalisation), the salt `s` and the work
 factor `t` passes, `m` KiB and `p` lanes from server-first:
@@ -96,7 +96,7 @@ step. An **empty** `AUTH_FAIL` payload is read as `CREDENTIALS`; zero is not a v
 | `reason` | Name | What the driver does |
 |---|---|---|
 | 1 | `CREDENTIALS` | stop. Never retry the same password. The error says which user and that the driver does not retry |
-| 2, 3, 4 | retired | named the login tokens that no longer exist (`TOKEN_EXPIRED`, `TOKEN_INVALID`, `TOKEN_UNSUPPORTED`). The server never sends them and they are never reassigned; a driver that receives one reports a refusal with its number, and never treats it as a credential failure or a prompt to retry |
+| 2, 3, 4 | `TOKEN_EXPIRED`, `TOKEN_INVALID`, `TOKEN_UNSUPPORTED` | the server never sends them and they are never reassigned; a driver that receives one reports a refusal with its number, and never treats it as a credential failure or a prompt to retry |
 | 5 | `PROTOCOL_MISMATCH` | stop; the message names both versions; the error names the upgrade to do |
 | 6 | `RATE_LIMITED` | back off; **no credential was checked**; do not loop (section 4) |
 | 7 | `ALREADY_AUTHED` | a second login on a connection that is logged in or already used its one exchange (section 2): a driver bug, or a retry on the same connection |
@@ -150,40 +150,38 @@ fresh exchange from the cached keys, and retries the call once under the retry r
 **There is no resume credential and no API key.** A driver offers none: a connection string with an
 `authToken` parameter is refused naming the parameter (`trust.md`).
 
-**Limit, stated plainly.** A driver cannot wipe the string the caller passed it, nor Argon2's own
-buffers. It holds no copy of its own after the first derivation.
+A driver cannot wipe the string the caller passed it, nor Argon2's own buffers. It holds no copy of its
+own after the first derivation.
 
 ## 4. The failed-login limiter
 
 The server counts consecutive authentication failures **per source address**:
 
 - from the 5th failure, the next attempt is delayed 1 s, doubling per failure to a cap of 30 s;
-- at 20 failures (operator-tunable; 0 disables the limiter) the address is refused outright for 60 s with
-  `RATE_LIMITED`, and the connection is closed (the refusal's message says so: `The server is closing
-  this connection; wait out the window, then reconnect and retry with the correct password.`);
+- at 20 failures (operator-tunable by `HOARDDB_TCP_AUTH_MAX_FAILS`; 0 disables the limiter) the address
+  is refused outright for 60 s with `RATE_LIMITED`, and the connection is closed (the refusal's message
+  says so: `The server is closing this connection; wait out the window, then reconnect and retry with the
+  correct password.`);
 - the count is forgotten after 15 minutes without a failure, and **a successful login does not clear it**,
   so guesses cannot be hidden between logins to an account of one's own. An IPv6 address is counted
-  together with the others in its /64; an IPv4 address is counted alone. The count is per node, so a cluster
-  of N nodes allows up to N times the limit before every node refuses the address;
+  together with the others in its /64; an IPv4 address is counted alone. The count is per node, so a
+  cluster of N nodes allows up to N times the limit before every node refuses the address;
 - a failed proof (a wrong password, or an account that is unknown or disabled) counts; a `client-first`
   frame counts nothing, since it checks no credential, but a locked-out address is refused before it is
   given a salt; a `RATE_LIMITED` refusal does not count.
 
-A driver's own hold after a `RATE_LIMITED` refusal is **5 seconds, with jitter**, before it tries again
-(at all). That is the handbook's rule for every driver (owner ruling, 2026-10-19), so two of them behave
-alike against one server. The server names no figure and will not: its refusal says only "a jittered
-backoff".
-The refusal already says which refusal it is: the ledger's text names the failure count and the 60 s
-window, and the other, which closes the connection too, says that too many logins from the address were
-being checked at once, that this one was not checked and that it counts toward no limit. A driver
-reports that message and waits out the hold; it does not shorten the hold because its own deadline is
-shorter — it reports the refusal when the deadline expires instead.
+A driver's own hold after a `RATE_LIMITED` refusal is **5 seconds, with jitter**, before it tries that
+address again, so two drivers behave alike against one server. The server names no figure and will not:
+its refusal says only "a jittered backoff". The refusal says which refusal it is: one text names the
+failure count and the 60 s window, and the other, which closes the connection too, says that too many
+logins from the address were being checked at once, that this one was not checked and that it counts
+toward no limit. A driver reports that message and waits out the hold; it does not shorten the hold
+because its own deadline is shorter — it reports the refusal when the deadline expires instead.
 
 **A driver never retries a failed AUTH in a loop**, and never retries `CREDENTIALS`, `RATE_LIMITED` or
-`PROTOCOL_MISMATCH` at all. A failed login in a loop is the credential-stuffing pattern the limiter
-exists to stop, and it locks out every other process on the same machine. For the same reason, a test
-suite that exercises failed logins runs them against **its own server**, never one shared with other
-tests.
+`PROTOCOL_MISMATCH` at all: a failed login in a loop locks out every other process on the same machine.
+For the same reason, a test suite that exercises failed logins runs them against **its own server**, never
+one shared with other tests.
 
 **What "never retries at all" is scoped to.** The rule is about **the credential and the host that
 answered**, not about the client process. Nothing in a refusal ends the client, and a driver does not
@@ -216,34 +214,34 @@ tear its pool down because one AUTH was refused.
   cannot reach the cluster's majority to confirm that its users are current, each with a message saying
   so. A driver may retry it, bounded by the caller's deadline, preferably on another host; it never
   retries it against the same host in a tight loop.
-- **Reasons 2 to 4 are retired.** A driver that receives one reports it with its number; it is not a
-  fallback and not a retry.
+- **A reason 2, 3 or 4 is reported with its number.** It is not a fallback and not a retry.
 - **`EXCHANGE` and `ALREADY_AUTHED` are never retried on the same connection.** They mean the driver
   broke the exchange; a new connection with a fresh exchange is the only way on.
 
 ## 5. Users and roles
 
 Every user holds grants of `{role, database}`. Roles: `reader`, `writer`, `db-manager`, `user-manager`,
-`cluster-manager`, `backup-operator`, `restore-operator`, `root`. Every request is checked against the user's grants before
-it runs; a refusal is `PERMISSION_DENIED` (`0x03`) with a message of the form `permission denied: user
-"<user>" lacks "<action>" on "<resource>"`, followed by the user's roles and the `grant role …`
-command an administrator would run. A driver's documentation says a refused call is a **role** problem,
-never that every user is an administrator.
+`cluster-manager`, `backup-operator`, `restore-operator`, `root`. Every request is checked against the
+user's grants before it runs; a refusal is `PERMISSION_DENIED` (`0x03`) with a message of the form
+`permission denied: user "<user>" lacks "<action>" on "<resource>"`, followed by the user's roles and the
+`grant role …` command an administrator would run. A driver's documentation says a refused call is a
+**role** problem, never that every user is an administrator.
 
 The root user exists from the first start: `admin` by default (`HOARDDB_ROOT_USER`), with the password
 from `HOARDDB_ROOT_PASSWORD` (or the file named by `HOARDDB_ROOT_PASSWORD_FILE`); when neither is set on
 a first start from a terminal the server asks for one, and a first start with no terminal refuses,
-writes nothing and says to set one. Only a salted record that cannot log in by itself is stored; the password is never written to disk,
-so a driver's tests supply `HOARDDB_ROOT_PASSWORD` rather than read it back.
+writes nothing and says to set one. Only a salted record that cannot log in by itself is stored; the
+password is never written to disk, so a driver's tests supply `HOARDDB_ROOT_PASSWORD` rather than read it
+back.
 
 When a user is dropped or disabled, the server closes that user's live connections (`wire.md`
 section 8).
 
 A driver that offers user administration derives the Argon2id credential itself and sends only that, so
 the server never sees the new password and cannot measure it; section 6.2 gives the derivation, the
-payloads and the policy the driver applies. (The credential of section 6.2 is the salt and the two keys
-of section 1: the driver sends `StoredKey` and `ServerKey`, never `SaltedPassword` or `ClientKey`, and the
-server masks the two keys under a key of its own and keeps those.)
+payloads and the policy the driver applies. (The credential of section 6.2 is the `SaltedPassword` of
+section 1: the server computes `StoredKey` and `ServerKey` from it, masks them under its own key and
+keeps those.)
 
 ## 6. User administration: the seven `RING_ADMIN` commands
 
@@ -281,26 +279,21 @@ and applied once (the server remembers an ID for ten minutes). The reads need no
 
 ### 6.2 The credential the driver derives
 
-`credential` is `{algo, salt, stored_key, server_key, memory, iterations, parallelism}`, members in that
-order:
+`credential` is `{algo, salt, hash, memory, iterations, parallelism}`, members in that order:
 
 | Member | Type | Value |
 |---|---|---|
-| `algo` | string | exactly `scram-argon2id` |
+| `algo` | string | exactly `argon2id` |
 | `salt` | binary | 16 to 64 bytes, fresh and random; a salt another account already stores is refused |
-| `stored_key` | binary | exactly 32 bytes, `SHA-256(ClientKey)` |
-| `server_key` | binary | exactly 32 bytes, `HMAC-SHA256(SaltedPassword, "Server Key")` |
-| `memory` | int64 | KiB, 65,536 to 131,072 |
-| `iterations` | int64 | 3 to 6 |
-| `parallelism` | int32 | 1 to 16 |
+| `hash` | binary | exactly 32 bytes, the Argon2id output |
+| `memory` | int64 | KiB, 1 to 2^32-1 |
+| `iterations` | int64 | 1 to 2^32-1 |
+| `parallelism` | int32 | 1 to 255 |
 
-Derive with **Argon2id version `0x13`** and the password, exactly as section 1 does, and send the salt
-and the two keys the derivation leaves. A client derives at the floor of the window above — 64 MiB, 3
-passes, 4 lanes, a 16-byte salt — which is what the Go ring client sends. **Only the two keys go on the
-wire**: never the password, and never the Argon2id output (`SaltedPassword`), which logs in by itself; a
-credential member named `hash` is refused by name for that reason. The window is fixed by the cluster,
-not by a setting: a value outside it is refused `INVALID_ARGUMENT` with a message naming the permitted
-range. The salt and the keys are binary, not base64.
+Derive with **Argon2id version `0x13`** and the password. The wire checks the shape only: the work-factor
+window an account may use is the server's (`auth.argon2_memory` and `auth.argon2_iterations`), and a value
+outside it is refused `INVALID_ARGUMENT` with a message naming the permitted range. The salt and the hash
+are binary, not base64.
 
 A driver does not send the password, so **the server cannot measure it**: the driver applies the password
 policy itself, before deriving. It refuses a password shorter than `AUTH_OK`'s `password_min_length`,
@@ -317,12 +310,12 @@ rather than guess.
 | `show_users` | `revision`, `user_drop_seq`, `users` |
 | `describe_user` | `user_drop_seq`, `user` |
 
-A `user` is `{name, roles, enabled, login_generation, created_ms, password_changed_ms, revision}`; the
-times are Unix milliseconds. `login_generation` counts how often the account's login changed and nothing
-else: a new password, or a disable, moves it, and it is not carried in any login frame. `revision` is what
-a later change of that account sends as `expect_seq`. **No reply carries a salt, a key or anything else a
-login proof could be built from.** `describe_user`, or a change, of a user that does not exist is
-`NOT_FOUND`.
+A `user` is `{name, roles, enabled, epoch, created_ms, password_changed_ms, revision}`; the times are Unix
+milliseconds. `epoch` is the account's **login generation**, which the CLI prints as `login_generation`: a
+new password, or a disable, moves it. It counts how often the account's login changed and nothing else; it
+is not carried in any login frame. `revision` is what a later change of that account sends as `expect_seq`.
+**No reply carries a salt, a hash or a key.** `describe_user`, or a change, of a user that does not exist
+is `NOT_FOUND`.
 
 ## 7. User-administration refusals
 
@@ -346,14 +339,13 @@ it, and an `alter_user` or `revoke_role` that leaves it without those roles are 
 
 **Retry.** Resend a change under the same request ID (section 6.1) after a lost answer or `UNAVAILABLE`:
 a repeat of an applied change is answered success and is not applied twice. Every other code in the table
-is `never` in `errors.md` section 6. In a cluster, users are the cluster's and `limitations.md` lists the
-limits of this build (a member cut off from the majority refuses logins).
+is `never` in `errors.md` section 6. Users are the cluster's, and a member cut off from the majority
+refuses logins.
 
 ## 8. What a user change does to a live session
 
 A user change reaches a live session at its next login, never in the middle of a request, and the refusal
-a driver sees depends on which kind of change it was. This is the part a driver's session handling depends
-on, so it is stated rather than left to the server's internals.
+a driver sees depends on which kind of change it was. A driver's session handling depends on this:
 
 | The change | A connection logged in before it | A login after it |
 |---|---|---|
@@ -364,8 +356,8 @@ on, so it is stated rather than left to the server's internals.
 | one grant **added or removed** by `grant_role` / `revoke_role` | not closed; it keeps the roles it logged in with | the new roles |
 
 A closed connection answers its next request `NOT_AUTHENTICATED` and is closed; the driver opens a new one
-with a fresh exchange (section 3). On a node without a cluster the sessions a user holds on other nodes are
-not touched; in a cluster every member ends its own sessions of that user when it applies the change.
+with a fresh exchange (section 3). Every member of the cluster ends its own sessions of that user when it
+applies the change.
 
 Two consequences a driver states in its own documentation:
 

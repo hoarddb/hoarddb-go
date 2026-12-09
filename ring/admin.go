@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,7 +41,22 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding: %w", err)
 	}
 	var payload []byte
-	if adminRepeats(request.Cmd) {
+	if confirmsLogs(request) {
+		// The server waits up to syncServerWait for each member before it answers, so a caller that set no
+		// deadline gets that wait on top of RequestTimeout: its own deadline must not hide the server's answer.
+		var cancel context.CancelFunc
+		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+			timeout := c.opts.RequestTimeout
+			if timeout <= 0 {
+				timeout = defaultRequestTimeout
+			}
+			ctx, cancel = context.WithTimeout(ctx, timeout+syncServerWait)
+			defer cancel()
+		}
+	}
+	if request.Cmd == ringwire.AdminSyncDatabase {
+		payload, err = c.callRepeatingUnless(ctx, hoarddbwire.OpRingAdmin, id, body, logFailedRefusal)
+	} else if adminRepeats(request.Cmd) {
 		payload, err = c.callRepeating(ctx, hoarddbwire.OpRingAdmin, id, body)
 	} else {
 		payload, err = c.call(ctx, hoarddbwire.OpRingAdmin, id, body)
@@ -51,7 +67,9 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		clear(body)
 	}
 	if err != nil {
-		if adminWrites(request.Cmd) {
+		// An alter to durable is idempotent: the server commits nothing the second time and confirms again, and
+		// its UNAVAILABLE says "ask again", so it is not an unknown outcome.
+		if adminWrites(request.Cmd) && !confirmsLogs(request) {
 			err = unknownAdminOnUnavailable(err, request.Cmd, id)
 		}
 		return ringwire.RingAdminReply{}, fmt.Errorf("%s: %w", request.Cmd, err)
@@ -64,6 +82,23 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		return ringwire.RingAdminReply{}, &unreadableReply{cause: fmt.Errorf("ring: asked %s and the server answered %s. Check that the server is a hoarddb server of this version", request.Cmd, reply.Cmd)}
 	}
 	return reply, nil
+}
+
+// syncServerWait is how long the server waits for each member's log to be confirmed (its 30 s bound), with
+// a second of slack, added to the call's bound when the caller sets no deadline.
+const syncServerWait = 31 * time.Second
+
+// confirmsLogs says a request makes the members confirm their logs: sync_database, and an alter to durable.
+// The server repeats both safely.
+func confirmsLogs(request ringwire.RingAdminRequest) bool {
+	return request.Cmd == ringwire.AdminSyncDatabase || (request.Cmd == ringwire.AdminAlterDatabase && request.Durability != "")
+}
+
+// logFailedRefusal is true for the server's UNAVAILABLE that says a member's log failed an fsync and
+// refuses writes until it restarts: it does not clear by itself, so sending again only waits for the deadline.
+func logFailedRefusal(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Code == ringwire.CodeUnavailable && strings.Contains(refusal.Message, "refuses every write until")
 }
 
 // CreateDatabase creates database name on disk. rf is the replication factor; 0 leaves it to the
@@ -98,7 +133,48 @@ func (c *Client) CreateDatabaseWithStorage(ctx context.Context, name string, rf 
 	if err != nil {
 		return DatabaseInfo{}, err
 	}
-	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage}, nil
+	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability}, nil
+}
+
+// CreateDatabaseBuffered creates a buffered database: it keeps one copy and answers a write before
+// its log entry is fsynced, so a power cut can lose the last moments of writes. SyncDatabase makes
+// everything acknowledged so far durable, and AlterDatabaseDurable turns the mode off. storage and rf
+// are as CreateDatabaseWithStorage's; the server refuses a buffered database with rf above 1.
+func (c *Client) CreateDatabaseBuffered(ctx context.Context, name string, rf int32, storage string) (DatabaseInfo, error) {
+	request := ringwire.RingAdminRequest{Cmd: ringwire.AdminCreateDatabase, Name: name, Storage: storage, Durability: ringwire.AdminDurabilityBuffered}
+	if rf != 0 {
+		request.RF = &rf
+	}
+	reply, err := c.admin(ctx, request)
+	if err != nil {
+		return DatabaseInfo{}, err
+	}
+	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability}, nil
+}
+
+// SyncDatabase makes every write acknowledged to database so far durable on every member. It
+// answers how many members confirmed; a member that is silent, behind or whose fsync failed is an
+// UNAVAILABLE *Error that names it, and running it again is safe. A member that is silent or behind is
+// asked again until the call's deadline; a member whose log failed an fsync is not, because it refuses
+// until it restarts, and its refusal comes back at once. A call with no deadline waits the server's
+// 30 s per member on top of Options.RequestTimeout.
+func (c *Client) SyncDatabase(ctx context.Context, database string) (DatabaseSync, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminSyncDatabase, Database: database})
+	if err != nil {
+		return DatabaseSync{}, err
+	}
+	return DatabaseSync{ID: reply.DatabaseID, SyncedNodes: reply.SyncedNodes}, nil
+}
+
+// AlterDatabaseDurable makes a buffered database durable. The server syncs every member's log
+// before it answers, even when the database is already durable; an UNAVAILABLE refusal means the
+// sync did not finish, and the call is safe to run again. It is sent once and never resent.
+func (c *Client) AlterDatabaseDurable(ctx context.Context, database string) (DatabaseSync, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterDatabase, Database: database, Durability: ringwire.AdminDurabilityDurable})
+	if err != nil {
+		return DatabaseSync{}, err
+	}
+	return DatabaseSync{ID: reply.DatabaseID, SyncedNodes: reply.SyncedNodes}, nil
 }
 
 // CreateBucket declares bucket name in database with the given fields and caches its header.
@@ -256,7 +332,7 @@ func (c *Client) AlterDatabase(ctx context.Context, database string, rf int32) (
 	if err != nil {
 		return DatabaseAlter{}, err
 	}
-	return DatabaseAlter{ID: reply.DatabaseID, RF: reply.RF, WasRF: reply.WasRF, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal}, nil
+	return DatabaseAlter{ID: reply.DatabaseID, RF: reply.RF, WasRF: reply.WasRF, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal, SyncedNodes: reply.SyncedNodes}, nil
 }
 
 // DescribeDatabase reads a database's id and replication factor and one page of its buckets,
@@ -271,7 +347,7 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 	if err != nil {
 		return DatabaseDescription{}, err
 	}
-	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage,
+	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability,
 		MemoryBytes: reply.MemoryBytes, MemoryCapBytes: reply.MemoryCapBytes, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal, Buckets: make([]BucketSummary, len(reply.Buckets)),
 		More: reply.More, Cursor: reply.Cursor}
 	for i, listed := range reply.Buckets {

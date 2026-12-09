@@ -51,7 +51,7 @@ const (
 // uniqueness.
 var defaultSalt = []byte("hoarddb-fake-salt-16")
 
-// CredentialsText is the server's CREDENTIALS sentence (spec section 4.5).
+// CredentialsText is the server's CREDENTIALS sentence.
 const CredentialsText = "invalid username or password. Check both; if the password was changed, connect with the new one; " +
 	"an administrator can set a new one with 'alter user <name> password'"
 

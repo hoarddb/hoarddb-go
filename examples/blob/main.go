@@ -12,47 +12,43 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command blob stores a file's bytes, with metadata, in a blob bucket and reads
-// them back. A blob travels in one frame, so keep it under the server's limit.
+// Command blob declares a blob store field: the field that keeps a file's bytes
+// beside its document, with metadata, so a large file never counts against the
+// document size limit.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+// The ring package has no blob read or write yet: a blobStore field takes a
+// count and nothing else, so this example declares one and counts it. When the
+// calls arrive this example grows with them.
+//
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/blob
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	files, err := database.CreateBucket(ctx, "files", hoarddb.Blob, hoarddb.WithIfNotExists())
-	fail("creating the bucket", err)
+	files := client.Bucket(example.Database, "Files")
+	_, err = client.CreateBucket(ctx, example.Database, "Files", []ring.FieldDecl{
+		{Name: "Name", Type: "string"}, {Name: "Data", Type: "blobStore"}})
+	example.Fail("creating the bucket", err)
+	fmt.Println("declared a blobStore field: Data keeps a file's bytes beside the document")
 
-	receipt, err := files.PutBlob(ctx, "greeting.txt", []byte("hello world"),
-		hoarddb.WithMetadata(hoarddb.Map{"Type": "text/plain"}))
-	fail("storing the blob", err)
-	fmt.Println("stored", receipt.Size, "bytes")
-	stored, err := files.GetBlob(ctx, "greeting.txt")
-	fail("reading the blob", err)
-	fmt.Printf("read back: %s\n", stored.Data)
-	kind, _ := stored.Metadata.Lookup("Type")
-	text, _ := kind.AsString()
-	fmt.Println("type:", text)
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
-	}
+	_, err = files.Upsert(ctx, "greeting", ring.Doc{"Name": "greeting.txt"}) // the document owns the blobs
+	example.Fail("storing the document", err)
+	stored, err := files.Field("greeting", "Data").Count(ctx) // the one blob call the ring has
+	example.Fail("counting the blobs", err)
+	fmt.Println("blob files counted:", stored)
+	fmt.Println("the ring package has no blob put or get yet: a blobStore field takes a count")
 }

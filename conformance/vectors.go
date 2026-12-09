@@ -34,7 +34,7 @@ import (
 // this harness runs. The driver keeps no copy of its own.
 const DriverVectorsPath = "../testdata/driver-vectors/v1.json"
 
-// File is clients/testdata/driver-vectors/v1.json (handbook/testing.md section 1.1).
+// File is clients/testdata/driver-vectors/v1.json (handbook/testing.md).
 type File struct {
 	Format        string            `json:"format"`
 	ServerCommit  string            `json:"server_commit"`

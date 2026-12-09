@@ -109,6 +109,9 @@ func ringSteps() []ringStep {
 		{"Client.NextRequestID", stepNextRequestID},
 		{"Client.CreateDatabase", stepCreateDatabase},
 		{"Client.CreateDatabaseWithStorage", stepCreateDatabaseWithStorage},
+		{"Client.CreateDatabaseBuffered", nextOr(stepBufferedDatabase, skipOnARelease)},
+		{"Client.SyncDatabase", nextOr(stepSyncDatabase, skipOnARelease)},
+		{"Client.AlterDatabaseDurable", nextOr(stepAlterDatabaseDurable, skipOnARelease)},
 		{"Client.ShowDatabases", stepShowDatabases},
 		{"Client.CreateBucket", stepCreateBucket},
 		{"Client.CreateBucketExpiring", stepCreateBucketExpiring},
@@ -499,6 +502,41 @@ func stepCreateDatabaseWithStorage(t *testing.T, scene *ringScene) {
 	created, err := scene.client.CreateDatabaseWithStorage(scene.ctx, "cache", 0, "disk")
 	if err != nil || created.Storage != "disk" {
 		t.Fatalf("CreateDatabaseWithStorage cache disk: %+v, %v", created, err)
+	}
+}
+
+// skipOnARelease is the release leg of a step for a command a v1.1.x server does not have.
+func skipOnARelease(*testing.T, *ringScene) {}
+
+// stepBufferedDatabase creates a buffered database and reads its durability back from describe.
+func stepBufferedDatabase(t *testing.T, scene *ringScene) {
+	created, err := scene.client.CreateDatabaseBuffered(scene.ctx, "stream", 0, "")
+	if err != nil || created.Durability != "buffered" {
+		t.Fatalf("CreateDatabaseBuffered stream: %+v, %v", created, err)
+	}
+	described, err := scene.client.DescribeDatabase(scene.ctx, "stream", ring.PageRequest{})
+	if err != nil || described.Durability != "buffered" {
+		t.Fatalf("DescribeDatabase stream: %+v, %v; want durability buffered", described, err)
+	}
+}
+
+// stepSyncDatabase syncs the buffered database: every member of the one-node cluster confirms.
+func stepSyncDatabase(t *testing.T, scene *ringScene) {
+	synced, err := scene.client.SyncDatabase(scene.ctx, "stream")
+	if err != nil || synced.SyncedNodes < 1 {
+		t.Fatalf("SyncDatabase stream: %+v, %v; want at least one confirmed member", synced, err)
+	}
+}
+
+// stepAlterDatabaseDurable makes the buffered database durable and reads that back from describe.
+func stepAlterDatabaseDurable(t *testing.T, scene *ringScene) {
+	synced, err := scene.client.AlterDatabaseDurable(scene.ctx, "stream")
+	if err != nil || synced.SyncedNodes < 1 {
+		t.Fatalf("AlterDatabaseDurable stream: %+v, %v; want at least one confirmed member", synced, err)
+	}
+	described, err := scene.client.DescribeDatabase(scene.ctx, "stream", ring.PageRequest{})
+	if err != nil || described.Durability != "" {
+		t.Fatalf("DescribeDatabase stream after the alter: %+v, %v; want a durable database", described, err)
 	}
 }
 

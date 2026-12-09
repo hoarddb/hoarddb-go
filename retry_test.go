@@ -391,7 +391,7 @@ func TestCancelledCallDoesNotPoisonThePool(t *testing.T) {
 // exchange: the driver discards it and opens a new one, which runs a fresh
 // exchange from the keys the client holds (the password is wiped after the
 // first one, so it cannot derive again), and sends a read once more on it; a
-// write is not resent. Once per call (GAP-50 spec section 17 item 3).
+// write is not resent. Once per call.
 func TestNotAuthenticatedRedialsWithAFreshExchange(t *testing.T) {
 	type served struct {
 		log      frameLog

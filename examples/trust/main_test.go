@@ -30,7 +30,9 @@ func TestRunWithNothingListeningExplainsTheFix(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	err := run(ctx, []string{"-uri", "hoarddb://admin:pw@127.0.0.1:1/"}, environment(nil), &stdout, &stderr)
+	values := map[string]string{"HOARDDB_ADDR": "127.0.0.1:1", "HOARDDB_ROOT_PASSWORD": "pw",
+		"HOARDDB_FINGERPRINT": "SHA256:" + strings.Repeat("ab", 32)}
+	err := run(ctx, nil, environment(values), &stdout, &stderr)
 	if err == nil {
 		t.Fatal("connecting to a closed port must fail")
 	}
@@ -47,19 +49,19 @@ func TestRunWithNothingListeningExplainsTheFix(t *testing.T) {
 func TestRunRejectsAMalformedFingerprintBeforeDialling(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := run(ctx, nil, environment(map[string]string{"HOARDDB_FINGERPRINT": "not-a-fingerprint"}), &bytes.Buffer{}, &bytes.Buffer{})
+	err := run(ctx, nil, environment(map[string]string{"HOARDDB_ROOT_PASSWORD": "pw", "HOARDDB_FINGERPRINT": "not-a-fingerprint"}), &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "SHA256:") {
 		t.Fatalf("err = %v; the message should show the expected fingerprint shape", err)
 	}
 }
 
-func TestRunUsesTheEnvironmentURI(t *testing.T) {
+func TestRunUsesTheEnvironmentAddress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := run(ctx, nil, environment(map[string]string{
-		"HOARDDB_URI": "hoarddb://admin:pw@127.0.0.1:2/", "HOARDDB_FINGERPRINT": "SHA256:" + strings.Repeat("ab", 32),
+		"HOARDDB_ADDR": "127.0.0.1:2", "HOARDDB_ROOT_PASSWORD": "pw", "HOARDDB_FINGERPRINT": "SHA256:" + strings.Repeat("ab", 32),
 	}), &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:2") {
-		t.Fatalf("err = %v; HOARDDB_URI should have chosen the address", err)
+		t.Fatalf("err = %v; HOARDDB_ADDR should have chosen the address", err)
 	}
 }

@@ -12,20 +12,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command heap uses a heap bucket as a priority queue: the job with the
-// highest priority is popped first, whatever order the jobs went in.
+// Command heap uses a heap store as a priority queue: the job with the highest
+// priority is popped first, whatever order the jobs went in.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/heap
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 type job struct {
@@ -36,34 +38,31 @@ type job struct {
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	jobs, err := database.CreateBucket(ctx, "jobs", hoarddb.Heap, hoarddb.WithIfNotExists())
-	fail("creating the bucket", err)
+	runner := client.Bucket(example.Database, "Runner")
+	_, err = client.CreateBucket(ctx, example.Database, "Runner", []ring.FieldDecl{
+		{Name: "Name", Type: "string"}, {Name: "Jobs", Type: "heapStore"}})
+	example.Fail("creating the bucket", err)
+	_, err = runner.Upsert(ctx, "nightly", ring.Doc{"Name": "nightly"}) // the document owns the heap
+	example.Fail("creating the document", err)
+	jobs := runner.Field("nightly", "Jobs")
 
 	for _, queued := range []job{{"cleanup", 1}, {"backup", 9}, {"report", 5}} {
-		_, err = jobs.Push(ctx, queued, hoarddb.WithPriority(queued.Priority)) // a heap push needs a priority
-		fail("pushing "+queued.Task, err)
+		_, err = jobs.PushHeap(ctx, queued.Task, queued.Priority, queued) // a heap push needs a priority
+		example.Fail("pushing "+queued.Task, err)
 	}
 	fmt.Println("pushed 3 jobs")
 	for {
-		popped, err := jobs.Pop(ctx)
-		fail("popping", err)
+		popped, err := jobs.PopN(ctx, 1) // a heap pops into a list, highest priority first
+		example.Fail("popping", err)
 		if len(popped) == 0 { // nothing left is an empty list, not an error
 			fmt.Println("heap drained")
 			return
 		}
 		var next job
-		fail("decoding a job", popped[0].Decode(&next))
+		example.Fail("decoding a job", bson.Unmarshal(popped[0], &next))
 		fmt.Printf("next job: %s (priority %d)\n", next.Task, next.Priority)
-	}
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
 	}
 }

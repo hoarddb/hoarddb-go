@@ -676,6 +676,10 @@
         "value": "alter_database"
       },
       {
+        "name": "AdminSyncDatabase",
+        "value": "sync_database"
+      },
+      {
         "name": "AdminJoin",
         "value": "join"
       },
@@ -758,6 +762,16 @@
       {
         "name": "CredentialAlgo",
         "value": "scram-argon2id"
+      }
+    ],
+    "durability": [
+      {
+        "name": "AdminDurabilityDurable",
+        "value": "durable"
+      },
+      {
+        "name": "AdminDurabilityBuffered",
+        "value": "buffered"
       }
     ],
     "not_applied_reason": [
@@ -1220,7 +1234,13 @@
         },
         {
           "name": "rf",
-          "type": "int32"
+          "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1250,6 +1270,16 @@
         {
           "name": "copies_total",
           "type": "int32"
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "synced_nodes",
+          "type": "int32",
+          "optional": true
         }
       ]
     },
@@ -1438,6 +1468,11 @@
           "name": "storage",
           "type": "string",
           "optional": true
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1459,6 +1494,11 @@
         {
           "name": "storage",
           "type": "string"
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1510,6 +1550,11 @@
         {
           "name": "storage",
           "type": "string"
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         },
         {
           "name": "buckets",
@@ -2202,6 +2247,36 @@
           "name": "cursor",
           "type": "binary",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminSyncDatabaseDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminSyncDatabaseReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database_id",
+          "type": "int64"
+        },
+        {
+          "name": "synced_nodes",
+          "type": "int32"
         }
       ]
     },

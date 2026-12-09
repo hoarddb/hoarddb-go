@@ -29,7 +29,7 @@ import (
 
 // These tests run the login exchange against a real server, because the unit
 // tests only prove the driver agrees with its own reading of the spec. They
-// need HOARDDB_SERVER_BIN, a server of the exchange (GAP-50).
+// need HOARDDB_SERVER_BIN, a server of the exchange.
 
 func dialPinned(server *servertest.Server) func(context.Context) (*hoarddbwire.Conn, error) {
 	return func(ctx context.Context) (*hoarddbwire.Conn, error) {
