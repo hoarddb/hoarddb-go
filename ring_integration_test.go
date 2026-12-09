@@ -2267,3 +2267,58 @@ func stepFinalize(t *testing.T, scene *ringScene) {
 		t.Fatalf("Finalize to %d = %v; want the refusal that says there is nothing to finalize", report.ClusterVersion, refusal)
 	}
 }
+
+// TestBatchOfMoreThan255AgainstAServer sends 600 operations as one Batch: three frames of at most
+// 255, all applied, answered in the order queued, written in order for a document that two frames
+// hold, and applied once only when the same Batch is sent again.
+func TestBatchOfMoreThan255AgainstAServer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{})}
+	client, err := ringDial(t, scene, scene.server.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if _, err := client.CreateDatabase(ctx, "app", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CreateBucket(ctx, "app", "User", []ring.FieldDecl{{Name: "Name", Type: "string"}, {Name: "Purchases", Type: "fifoStore"}}); err != nil {
+		t.Fatal(err)
+	}
+	users := client.Bucket("app", "User")
+	batch := client.NewBatch()
+	queued := users.In(batch)
+	for position := range 600 {
+		if _, err := queued.Upsert(ctx, fmt.Sprintf("u%03d", position), ring.Doc{"Name": fmt.Sprintf("User %d", position)}); err != nil {
+			t.Fatalf("queueing operation %d: %v", position, err)
+		}
+	}
+	// One document written by operations in the first and the last frame: the pushes apply in order.
+	for _, entry := range []string{"first", "second"} {
+		if _, err := queued.Push(ctx, "u000", "Purchases", ringLabelled(entry)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if batch.Len() != 602 {
+		t.Fatalf("%d operations queued, want 602", batch.Len())
+	}
+	for _, round := range []string{"applied", "deduped"} {
+		sent, err := batch.Send(ctx)
+		if err != nil || sent.Outcome != "ok" || len(sent.Answers) != 602 {
+			t.Fatalf("Send (%s): %+v, %v; want ok and 602 answers", round, sent.Outcome, err)
+		}
+		for position, answer := range sent.Answers {
+			if answer.Err != nil || !answer.Write.Applied() || (round == "deduped") != answer.Write.Deduped {
+				t.Fatalf("Send (%s) answer %d: %+v", round, position, answer)
+			}
+		}
+	}
+	last, err := users.Get(ctx, "u599")
+	if err != nil || ringText(last, "Name") != "User 599" {
+		t.Fatalf("u599 after Send: %v, %v", last, err)
+	}
+	if count, err := users.StoreCount(ctx, "u000", "Purchases"); err != nil || count != 2 {
+		t.Fatalf("u000's Purchases: %d, %v; want 2, each push applied once", count, err)
+	}
+}

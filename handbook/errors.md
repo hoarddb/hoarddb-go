@@ -182,7 +182,7 @@ what to do. Codes for these are the driver's own (outside the wire range), and e
 | `RATE_LIMITED` | that it is not a credential failure; to wait; that the driver stopped retrying |
 | Unreachable | the address, the network error, and (for `localhost`) that the server listens on loopback by default and the container image on every interface |
 | A request over 32 MiB | the arithmetic (`1 + 16 + payload` against 33,554,432), and the remedy (fewer writes in a batch, or a smaller value) |
-| A batch of more than 255 operations | `at most 255 ... Split it into batches of 255 or fewer` |
+| A batch of more than 255 operations, in a driver that does not cut it into frames (the Go driver does) | `at most 255 ... Split it into batches of 255 or fewer` |
 | The caller's deadline passed | the operation and target; for a write, that the outcome is unknown and that a resend must use the same request ID |
 | A bad URI | the part that is wrong and the expected shape (`trust.md` section 6) |
 

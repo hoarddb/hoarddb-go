@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.5.0 (2026-12-09, needs hoarddb-wire v0.5.0)
+
+### Changed
+
+- **A `ring.Batch` takes more than 255 operations.** Queuing no longer stops at the 256th. `Send` cuts each node's
+  operations, in the order queued, into frames of at most 255 and sends them together over the pool, each frame
+  under its own request id kept on the `Batch`, so `Send` again after a lost answer resends the same frames and the
+  server's de-duplication holds. The only bound is memory, since the `Batch` keeps every queued operation until it
+  is dropped. A frame of 255 never grows: operations queued after a `Send` join the owner's last frame while it has
+  room, else they get a frame under a fresh id. Operations on one document keep their order: a frame that holds a
+  document an earlier frame holds is sent after that one is answered, and frames that share no document are in flight
+  together. A frame the node refuses whole is sent again, byte for byte, to the same node. **`WithRequestID` on a
+  `Send` that needs more than one frame is refused** before anything is sent, as for a batch split by owner; a batch
+  of at most 255 operations with one owner is one frame and takes it as before. `BatchAnswer.Err` and
+  `IsUnknownOutcome` report a failed frame as they do for a split by owner. A frame is not sent when an earlier
+  frame that holds one of its documents failed: its operations answer a not-sent failure (not an unknown outcome)
+  and a `Send` again sends the frames in order under their own ids, so a document's writes are never inverted.
+  A `Send` with a different `WithRequestID` on a `Batch` already sent is refused, since the resend must keep the
+  first id. `WithWriteDeadline` bounds each frame's wait for its writes to reach their copies; frames that wait
+  for one another can take up to that many times it.
+
+- **`ring.Batch.Send` sends one frame per owner node, in parallel.** With a view of the cluster, the driver groups
+  a batch's operations by the node that owns their slot and sends each group as its own frame, so the server no
+  longer forwards most operations to their owners; a frame of 64 operations or more over three nodes was measured
+  1.7 to 3 times faster. Answers still come back in the order the operations were queued. A batch whose operations
+  have one owner is one frame, sent to that owner, and with no view the one frame still goes to the dialled node.
+  Each frame has its own request id, kept on the `Batch` so `Send` again resends the same frames; operations queued after a `Send` join the frame of their owner at the next place, or get a frame under a fresh id, and never change an existing frame's id or places. A frame
+  the node refuses whole is sent once more, byte for byte, to the same node, which forwards; operations are never regrouped, so the server's de-duplication holds.
+  When some frames fail and others do not, `Send` returns every answer together with an error: the operations of a
+  failed frame carry its failure in `BatchAnswer.Err`, and `IsUnknownOutcome` says whether they may have been
+  applied. **`WithRequestID` on a `Send` that would split is now refused before anything is sent**, with the fix
+  in the message: send one owner's operations per `Batch`, or drop the id. A one-frame batch accepts it as before.
+
 ## v0.4.0 (2026-12-09, needs hoarddb-wire v0.5.0)
 
 ### Added

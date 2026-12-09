@@ -348,8 +348,8 @@ func TestIntegrationCancelledPingRecovers(t *testing.T) {
 	}
 }
 
-// TestIntegrationTrustExampleFollowsTheREADME runs examples/trust as the README
-// quick-start tells a developer to, against the real server.
+// TestIntegrationTrustExampleFollowsTheREADME runs examples/trust as the README's
+// trust quick-start tells a developer to, against the real server.
 func TestIntegrationTrustExampleFollowsTheREADME(t *testing.T) {
 	server := startServer(t)
 	example := filepath.Join(t.TempDir(), "trust")
@@ -358,9 +358,12 @@ func TestIntegrationTrustExampleFollowsTheREADME(t *testing.T) {
 	}
 	run := func(extraEnv []string, args ...string) (string, error) {
 		command := exec.Command(example, args...)
+		// The example is a ring program, so it reads the address from HOARDDB_ADDR, as
+		// every program under examples/ does and as the README's trust quick start says:
+		// HOARDDB_URI belongs to the root package's Connect, which no example calls.
 		command.Env = append([]string{
 			"PATH=" + os.Getenv("PATH"), "HOME=" + server.Home,
-			"HOARDDB_URI=hoarddb://" + server.Address,
+			"HOARDDB_ADDR=" + server.Address,
 			"HOARDDB_ROOT_USER=" + server.User, "HOARDDB_ROOT_PASSWORD=" + server.Password,
 		}, extraEnv...)
 		output, err := command.CombinedOutput()
@@ -377,14 +380,19 @@ func TestIntegrationTrustExampleFollowsTheREADME(t *testing.T) {
 	if err == nil || !strings.Contains(output, "not trusted yet") || !strings.Contains(output, server.Fingerprint) {
 		t.Fatalf("unpinned run should fail naming the fingerprint (err %v):\n%s", err, output)
 	}
-	// 3. First sight, typed on purpose, then remembered.
+	// 3. First sight, typed on purpose: the example connects, and the driver warns
+	// with the key it could not check. Nothing is written down, because the driver
+	// never records a server (the command line tool does), so this trust lasts one run.
 	output, err = run(nil, "-first-sight")
-	if err != nil || !strings.Contains(output, "connected: hoardDB") || !strings.Contains(output, "level=WARN") {
+	if err != nil || !strings.Contains(output, "connected: hoardDB") ||
+		!strings.Contains(output, "WARN") || !strings.Contains(output, server.Fingerprint) {
 		t.Fatalf("first-sight run: %v\n%s", err, output)
 	}
+	// 4. The run after it is refused again: first sight trusted that run and nothing
+	// after it, so an unchecked key can never become a silent default.
 	output, err = run(nil)
-	if err != nil || !strings.Contains(output, "connected: hoardDB") {
-		t.Fatalf("a remembered server should need no flag: %v\n%s", err, output)
+	if err == nil || !strings.Contains(output, "not trusted yet") || !strings.Contains(output, server.Fingerprint) {
+		t.Fatalf("a run after first sight must still refuse the unchecked key: %v\n%s", err, output)
 	}
 }
 

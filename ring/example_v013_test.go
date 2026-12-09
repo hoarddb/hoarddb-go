@@ -226,11 +226,12 @@ func ExampleStore_PutMany() {
 	fmt.Println(result.Outcome, "in", result.Copies, "copies")
 }
 
-// ExampleClient_NewBatch writes three operations on two buckets as one request of at most 255
-// operations, then reads one answer per operation in the order they were queued. A batch is not a
-// transaction: a refused operation does not stop the others, and an answer for one operation is
-// that operation's own. Sending the same Batch again reuses its request id, so the operations that
-// were applied answer Deduped and the rest run. It needs a server holding
+// ExampleClient_NewBatch writes three operations on two buckets as one request (a batch of more
+// than 255 operations per node is cut into frames of 255 by Send), then reads one answer per
+// operation in the order they were queued. A batch is not a transaction: a refused operation does
+// not stop the others, and an answer for one operation is that operation's own. Sending the same
+// Batch again reuses its request id, so the operations that were applied answer Deduped and the
+// rest run. It needs a server holding
 //
 //	create bucket User in app { Name string, Purchases fifoStore, Friends hashStore }
 //	create bucket Order in app { Total int }

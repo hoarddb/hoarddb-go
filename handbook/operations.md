@@ -86,7 +86,7 @@ vector rows `ring admin: ...`.
 
 | Operation | Opcode | What it does |
 |---|---|---|
-| batch | `RING_BATCH` | 1 to 255 writes, to any buckets, in one request. The nine write classes only |
+| batch | `RING_BATCH` | 1 to 255 writes, to any buckets, in one frame (the Go driver sends more as several frames). The nine write classes only |
 | get many | `RING_GET_MANY` | 1 to 255 `get` or `get fields` reads in one request; a miss is `found: false`; no snapshot, no atomicity |
 | list | `RING_LIST` | one page of a bucket's documents, optionally filtered by scalar-field equality and projected with `fields`. It reads **every** document of the bucket: O(documents). Page with `cursor` while `more` is true (100 documents by default, at most 10,000, and at most 16 MiB). A cursor is not a snapshot |
 | count | `RING_COUNT` | how many documents a bucket holds, or how many match a `filter` |

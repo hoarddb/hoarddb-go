@@ -103,6 +103,24 @@ Then run it:
 
 Running it twice fails with `CONFLICT`, because `app` already exists.
 
+### 4. Trust the server by hand
+
+`examples/trust` is the same connection written out: it pins the fingerprint before it sends a
+password and otherwise reads `~/.hoarddb/known_servers`, the file the `hoarddb` command line tool
+writes when you trust a server there.
+
+    export HOARDDB_ADDR='127.0.0.1:7433'   # the address the server logged
+    go run ./examples/trust
+
+    connected: hoardDB <version> on 127.0.0.1:7433, 1 member(s), serving ok
+
+`HOARDDB_ADDR` names the address from that log line, and `localhost:7433` when it is unset; the
+example reads it with the same `HOARDDB_ROOT_USER`, `HOARDDB_ROOT_PASSWORD` and `HOARDDB_FINGERPRINT`
+as every other program under `examples/`.
+
+For a throwaway node on this machine, `-first-sight` accepts a key it cannot check, says so at
+WARN, and writes nothing: the next run without a pin is refused again. Use it only there.
+
 ## Store fields
 
 A bucket declares fields, and a field can be a store. Every document gets its
@@ -122,7 +140,7 @@ Use `StoreCount` on any store. Use `StoreList` on any of the stores in this tabl
   `CreateBucket`, `AlterBucket`, `DropBucket`, `DescribeBucket`, `ShowBuckets`
 - **Documents:** `Insert`, `Upsert`, `Update`, `Delete`, `Get`, `GetFields`,
   `GetMany`, `List`, `Count`
-- **Batches:** `NewBatch` sends up to 255 writes at once. It is not a transaction.
+- **Batches:** `NewBatch` sends writes at once, as one frame per node that owns some of them. A frame carries at most 255 operations, so a larger batch is cut into frames of 255 and sent together; a batch has no limit of its own except memory. It is not a transaction, and operations on different documents are not ordered. `WithRequestID` works only when one frame carries the whole batch: at most 255 operations, all owned by one node.
 - **Users:** `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`,
   `ShowUsers`, `DescribeUser`
 

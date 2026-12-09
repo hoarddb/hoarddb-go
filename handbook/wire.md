@@ -185,7 +185,7 @@ A driver enforces **only the frame limit** itself and passes the server's refusa
 | Frame | 32 MiB (33,554,432 bytes), fixed | refused by the driver before sending (section 2) |
 | A request before AUTH succeeds | 64 KiB, fixed | `INVALID_ARGUMENT`, then the server closes the connection |
 | A document | no limit of its own: it and everything else in its request stay under the frame limit | `INVALID_ARGUMENT` |
-| One `RING_BATCH` or `RING_GET_MANY` | 255 operations, fixed | refused by the driver before sending; the server refuses the frame with `INVALID_ARGUMENT`, nothing written |
+| One `RING_BATCH` or `RING_GET_MANY` | 255 operations, fixed | the server refuses a bigger frame with `INVALID_ARGUMENT`, nothing written; the Go driver cuts a bigger `Batch` into frames of 255 before sending, and a driver that does not refuses it when it is queued |
 | The answers of one batch | 16 MiB kept whole | answers past the budget are not kept whole; error answers are always kept (section 11.8) |
 | One page of `RING_LIST` | 100 documents by default, at most 10,000 and at most 16 MiB | the page ends early and its cursor continues from there |
 | One page of a store list | 1 to 1000 elements | `INVALID_ARGUMENT` |
@@ -514,8 +514,9 @@ operation, and a lost reply is never a driver guess.
 - Only the nine write classes of section 11.3; a read class is refused. A count of 0, a count past the bodies,
   a truncated body and a byte after the last body are each `INVALID_ARGUMENT`, and so is a payload that is not
   a prologue and a count: one `ERROR`, nothing done (vectors `ring batch refused: ...`).
-- A 256th operation cannot be written (the count and the operation index are one byte each): a driver refuses
-  it when it is queued, before sending, with `at most 255 ... Split it into batches of 255 or fewer`
+- A 256th operation cannot be written in one frame (the count and the operation index are one byte each). The Go
+  driver cuts a larger batch into frames of at most 255, each under its own request ID; a driver that does not
+  cut refuses it when it is queued, before sending, with `at most 255 ... Split it into batches of 255 or fewer`
   (vector `ring batch: 255 operations, the most a frame holds`).
 - **Reply.** A `RING_REPLY` `{outcome, answers, epoch, state_seq}`. `outcome` is `ok` when every operation was
   answered with a reply and `partial` when any was answered with an error. `answers` holds exactly `Count`

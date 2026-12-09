@@ -189,11 +189,11 @@ func (c *Client) GetMany(ctx context.Context, keys []Key, options ...CallOption)
 func (b *Bucket) GetMany(ctx context.Context, ids []string, fields []string, options ...CallOption) ([]GetAnswer, error)
 ```
 
-A batch sends up to **255** writes, to any buckets, in one request. It is **not a transaction**: each
+A batch sends writes to any buckets. A frame carries at most **255**, so a larger batch is cut into frames of 255 (in queue order, per owner node) and sent together; the only bound on a batch is memory. It is **not a transaction**: each
 operation is applied or refused on its own, a refused one does not stop the others, and operations on one
 document apply in the order queued. `Send` returns one answer per operation in queue order. To retry
 after a lost answer, call `Send` again on the same `Batch`: it reuses the request ID, the applied
-operations answer `Deduped`, and the rest run. A subset retry is not offered. `WithRequestID` and
+operations answer `Deduped`, and the rest run. A subset retry is not offered. A batch that needs more than one frame cannot take `WithRequestID`: each frame has its own ID. Operations on one document keep their order across frames; frames that share no document are in flight together. `WithRequestID` and
 `WithWriteDeadline` go to `Send`, not to the queued methods. `GetMany` returns one `GetAnswer` per key in
 order (`Found` false for a miss, `Err` for a key the server refused); more than 255 keys are sent as
 concurrent frames and rejoined in order, and the keys are not one snapshot.

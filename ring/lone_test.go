@@ -77,9 +77,9 @@ func TestALoneCallWithNoViewGoesToTheDialledNode(t *testing.T) {
 	}
 }
 
-// TestABatchedWriteStaysOnTheDialledNode: a write queued on a batch is not a lone call, and a
-// batch frame is not routed: it goes to the dialled node.
-func TestABatchedWriteStaysOnTheDialledNode(t *testing.T) {
+// TestABatchedWriteGoesToItsOwnerAsABatchFrame: a write queued on a batch is not a lone call: it
+// travels in a batch frame, and the frame goes to the node that owns the write.
+func TestABatchedWriteGoesToItsOwnerAsABatchFrame(t *testing.T) {
 	scene := newRouteScene(t)
 	id := scene.keysOwnedBy("app", "node-c", 1)[0]
 	batch := scene.client.NewBatch()
@@ -89,8 +89,8 @@ func TestABatchedWriteStaysOnTheDialledNode(t *testing.T) {
 	if _, err := batch.Send(testContext(t)); err == nil {
 		t.Fatal("the scene refuses a batch frame, yet Send reported success")
 	}
-	if a, c := scene.members["node-a"].batches.Load(), scene.members["node-c"].batches.Load(); a != 1 || c != 0 {
-		t.Fatalf("the dialled node-a received %d batch frames and node-c %d, want 1 and 0", a, c)
+	if a, c := scene.members["node-a"].batches.Load(), scene.members["node-c"].batches.Load(); a != 0 || c != 1 {
+		t.Fatalf("the dialled node-a received %d batch frames and the owner node-c %d, want 0 and 1", a, c)
 	}
 	if got := scene.loneTotal(); got != 0 {
 		t.Fatalf("a batched write was sent as %d lone requests", got)
