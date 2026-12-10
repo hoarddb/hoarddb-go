@@ -185,7 +185,7 @@ A driver enforces **only the frame limit** itself and passes the server's refusa
 | Frame | 32 MiB (33,554,432 bytes), fixed | refused by the driver before sending (section 2) |
 | A request before AUTH succeeds | 64 KiB, fixed | `INVALID_ARGUMENT`, then the server closes the connection |
 | A document | no limit of its own: it and everything else in its request stay under the frame limit | `INVALID_ARGUMENT` |
-| One `RING_BATCH` or `RING_GET_MANY` | 255 operations, fixed | the server refuses a bigger frame with `INVALID_ARGUMENT`, nothing written; the Go driver cuts a bigger `Batch` into frames of 255 before sending, and a driver that does not refuses it when it is queued |
+| One `RING_BATCH` or `RING_GET_MANY` | 255 operations, fixed | refused by the driver before sending; the server refuses the frame with `INVALID_ARGUMENT`, nothing written |
 | The answers of one batch | 16 MiB kept whole | answers past the budget are not kept whole; error answers are always kept (section 11.8) |
 | One page of `RING_LIST` | 100 documents by default, at most 10,000 and at most 16 MiB | the page ends early and its cursor continues from there |
 | One page of a store list | 1 to 1000 elements | `INVALID_ARGUMENT` |
@@ -400,7 +400,7 @@ means the lease ran out and the messages are back in the field, so claim again w
 
 ### 11.5 Errors: the payload, the detail and the new codes
 
-The payload of an `ERROR` answer to a ring opcode is BSON `{code: int32, message: string, detail?: document}`
+The payload of an `ERROR` answer to a ring opcode is BSON `{code: int32, message: string, detail?: document, write_outcome?: string}`
 (the vectors encode `code` as int32). The `uint8` codes `0x01` to `0x12` keep
 their meaning where the ring registers the same number; a ring code above `0x12` is only ever sent in this
 BSON form. **A driver acts on `code` and `detail`, never on the text.** `detail` is one shape per code:
@@ -415,6 +415,27 @@ BSON form. **A driver acts on `code` and `detail`, never on the text.** `detail`
   the database`).
 - Every other code, `RESULT_TOO_LARGE`, `FIELD_TYPE` and `DOCUMENT_EXISTS` included, carries a message and no
   detail; a ring error with any other member is not canonical.
+- `write_outcome` is the last member, after `detail`, and a node writes it on an `UNAVAILABLE` that answers a keyed
+  write, an operation of `RING_BATCH` or a state-changing `RING_ADMIN` command, never on a read or on a read command
+  (`describe_*`, `show_*`, `seeding_status`, `upgrade_status`): `not_applied` (nothing was written;
+  any resend is safe), `applied` (the write took its position; resend only under the same request ID, which the
+  owner answers from its dedupe entry) or `unknown` (the node cannot tell). A node that predates it writes the frame
+  without it, which a driver reads as `unknown`, so an absent member is never `not_applied`. A decoder that
+  does not know the member drops it and reads the rest of the frame as before. The decoder of the server accepts the
+  member on any code and refuses an empty string, a word outside the three, a non-string and a member that is not last.
+  The word describes this frame, one attempt, not the request: a retry of a request whose first attempt applied can meet
+  a hold and answer `not_applied` for that frame. A driver keeps the least certain word across all attempts of one
+  request ID (`unknown` over `applied` over `not_applied`) and resends only under that same ID.
+  Vectors: `ring error: UNAVAILABLE of a write, not_applied`, `..., applied`, `..., unknown`,
+  `ring batch: the not-attempted tail carries not_applied`, `ring error: write_outcome on another code decodes` and the
+  three `ring error refused: write_outcome ...` rows.
+  A `create_bucket`, `alter_bucket` or `drop_bucket` is several writes, and the word describes one attempt: only a refusal
+  before the first write says `not_applied`, and every later step says `unknown` because an earlier step is already stored.
+  `applied` is answered only by a command's last write (a create's declaration insert); an earlier committed step says `unknown`.
+  When an `alter_bucket` finds its change already in force, its `not_applied` means "this attempt changed nothing", not "the change is absent".
+  The membership, seeding, `finalize`, `sync_database` and alter-to-durable commands always say `unknown`. Vectors:
+  `ring admin: create_bucket that did not start`, `ring admin: create_bucket unknown outcome` and
+  `ring admin: create_bucket that partly ran`.
 
 The ring also uses the codes `NOT_FOUND` `0x01`, `PERMISSION_DENIED` `0x03`, `INVALID_ARGUMENT` `0x04`,
 `UNAVAILABLE` `0x06`, `RESULT_TOO_LARGE` `0x0E` and `FIELD_TYPE` `0x10`. The codes
@@ -449,6 +470,7 @@ is a refusal the caller corrects, exit 8 one that clears by retrying, waiting or
 | `0x29` | `CORRUPT_KEY` | 2 | no: restart the node and let it be seeded |
 | `0x2A` | `SEED_HELD` | 8 | an operator's: `seeding retry <db> <slot>` |
 | `0x2B` | `USER_EXISTS` | 2 | no: a user of that name exists; describe it, or choose another name |
+| `0x2C` | `STOPPING` | 8 | yes, same request ID: the node is stopping and wrote nothing; the retry reaches the node after its restart or the slot's new owner. The Go driver retries it for every request, a write included, on the backoff of `UNAVAILABLE` |
 
 A forwarded write
 whose owner could not be reached is `UNAVAILABLE` `0x06`, exit 8, and **whether it was applied is unknown**: the
@@ -514,9 +536,8 @@ operation, and a lost reply is never a driver guess.
 - Only the nine write classes of section 11.3; a read class is refused. A count of 0, a count past the bodies,
   a truncated body and a byte after the last body are each `INVALID_ARGUMENT`, and so is a payload that is not
   a prologue and a count: one `ERROR`, nothing done (vectors `ring batch refused: ...`).
-- A 256th operation cannot be written in one frame (the count and the operation index are one byte each). The Go
-  driver cuts a larger batch into frames of at most 255, each under its own request ID; a driver that does not
-  cut refuses it when it is queued, before sending, with `at most 255 ... Split it into batches of 255 or fewer`
+- A 256th operation cannot be written (the count and the operation index are one byte each): a driver refuses
+  it when it is queued, before sending, with `at most 255 ... Split it into batches of 255 or fewer`
   (vector `ring batch: 255 operations, the most a frame holds`).
 - **Reply.** A `RING_REPLY` `{outcome, answers, epoch, state_seq}`. `outcome` is `ok` when every operation was
   answered with a reply and `partial` when any was answered with an error. `answers` holds exactly `Count`
@@ -562,7 +583,7 @@ What a reply decoder must refuse, and what it may skip:
 - An `ERROR` payload's message is never refused for its bytes: a driver keeps the code and the detail and
   escapes unsafe bytes in the text (`errors.md` section 1).
 
-**Vector coverage.** The group named `ring` holds 274 rows, and no other group carries a ring opcode
+**Vector coverage.** The group named `ring` holds 287 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
 request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
 rows, which are node to node and not a ring opcode.
@@ -571,18 +592,18 @@ rows, which are node to node and not a ring opcode.
 |---|---|---|---|
 | `RING_LIST` | 17 | 7 | 10 |
 | `RING_COUNT` | 5 | 2 | 3 |
-| `RING_KEYED` | 74 | 66 | 8 |
-| `RING_ADMIN` | 113 | 82 | 31 |
+| `RING_KEYED` | 79 | 71 | 8 |
+| `RING_ADMIN` | 117 | 86 | 31 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
-| `RING_BATCH` | 12 | 7 | 5 |
+| `RING_BATCH` | 13 | 8 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
 | `RING_REPLY`, rows with no request | 23 | 0 | 23 |
-| `ERROR`, rows with no request | 1 | 0 | 1 |
+| `ERROR`, rows with no request | 4 | 0 | 4 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **274** | **181** | **93** |
+| **Total** | **287** | **191** | **96** |
 
-Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 74
+Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 79
 `RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and
 `0x87` to `0x8B` all appear. One row carries the unknown class `0x7f`, which is refused, and one is too short
 to have a class byte. Two of the write rows are the acknowledgements whose `write_outcome` is not `applied`:

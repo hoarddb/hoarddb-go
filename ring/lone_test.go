@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
@@ -281,5 +282,91 @@ func TestLoneCallsDoNotDialAMemberMarkedDead(t *testing.T) {
 	}
 	if a, total := scene.loneAt("node-a"), scene.loneTotal(); a != 21 || total != 21 {
 		t.Fatalf("node-a received %d of the 21 writes and all members %d, want 21 and 21", a, total)
+	}
+}
+
+// staleViewScene is the routing scene after database fresh (RF 1) was created: every member now
+// answers the topology request with a view that lists it, at state_seq 10, while the Client still
+// holds the view of state_seq 9, which does not. It returns the scene and a document id of fresh
+// whose owner, by the new view, is node-c.
+func staleViewScene(t *testing.T) (*routeScene, string) {
+	t.Helper()
+	scene := newRouteScene(t)
+	if scene.client.routingView(testContext(t)) == nil {
+		t.Fatal("the Client fetched no view")
+	}
+	var reply hoarddbwire.RingTopologyReply
+	if err := bson.Unmarshal(topologyFixtureBytes(t, "topology-three-members.bin"), &reply); err != nil {
+		t.Fatal(err)
+	}
+	reply.StateSeq = 10
+	reply.Databases = append(reply.Databases, hoarddbwire.RingDatabase{Name: "fresh", ID: 99, RF: 1})
+	fresh, err := bson.Marshal(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := hoarddbwire.DecodeRingTopology(fresh)
+	if err != nil {
+		t.Fatalf("decoding the view that lists fresh: %v", err)
+	}
+	for _, member := range scene.members {
+		member.setFixture(fresh)
+	}
+	scene.topology = topologyOf(decoded)
+	return scene, scene.keysOwnedBy("fresh", "node-c", 1)[0]
+}
+
+// claimIn sends one lone claim of the document id of the scene's bucket in database under
+// requestID, as Bucket.Claim does after it has the bucket's header.
+func claimIn(t *testing.T, scene *routeScene, database, id string, requestID [16]byte) error {
+	t.Helper()
+	encoded, err := hoarddbwire.EncodeStringID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := ringwire.RingKeyedRequest{Op: ringwire.Op{Class: ringwire.OpClaim, EncID: encoded, Count: 1, Fields: []ringwire.FieldOp{{FieldID: 1}}}}
+	body, err := ringwire.EncodeRingKeyed(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trail outcomeTrail
+	_, err = scene.client.callKeyed(testContext(t), scene.bucket(database), request, requestID, body, &trail)
+	return err
+}
+
+// TestClaimResendsAfterNotOwnerFromAStaleView (BUG-1123): a claim routed by a view that does not
+// list its database goes to the dialled node, which does not forward a claim and refuses it
+// NOT_OWNER ("Nothing was written"). The driver fetches the view at once and sends the claim
+// once more, under the same request id, to the owner the new view names.
+func TestClaimResendsAfterNotOwnerFromAStaleView(t *testing.T) {
+	scene, id := staleViewScene(t)
+	scene.refuseKeyed("node-a", ringwire.CodeNotOwner, -1)
+	scene.refuseKeyed("node-c", ringwire.CodeNotOwner, 0)
+	requestID := scene.client.NextRequestID()
+	if err := claimIn(t, scene, "fresh", id, requestID); err != nil {
+		t.Fatalf("the claim returned %v, want the lease from the owner node-c", err)
+	}
+	a, c := scene.keyedIDs("node-a"), scene.keyedIDs("node-c")
+	if len(a) != 1 || len(c) != 1 || scene.loneTotal() != 2 {
+		t.Fatalf("the dialled node-a received %d sends and the owner node-c %d (all members %d), want one each", len(a), len(c), scene.loneTotal())
+	}
+	if a[0] != requestID || c[0] != requestID {
+		t.Fatalf("the two sends carried the ids %x and %x, want the caller's %x on both", a[0], c[0], requestID)
+	}
+}
+
+// TestASecondNotOwnerOfAClaimIsReturned (BUG-1123): the resend after a NOT_OWNER is the only
+// one. When the owner the fresh view names refuses NOT_OWNER too, that refusal is returned.
+func TestASecondNotOwnerOfAClaimIsReturned(t *testing.T) {
+	scene, id := staleViewScene(t)
+	scene.refuseKeyed("node-a", ringwire.CodeNotOwner, -1)
+	scene.refuseKeyed("node-c", ringwire.CodeNotOwner, -1)
+	err := claimIn(t, scene, "fresh", id, scene.client.NextRequestID())
+	var refusal *Error
+	if !errors.As(err, &refusal) || refusal.Code != ringwire.CodeNotOwner {
+		t.Fatalf("the claim returned %v, want the second NOT_OWNER refusal", err)
+	}
+	if got := scene.loneTotal(); got != 2 {
+		t.Fatalf("the members received the claim %d times between them, want 2", got)
 	}
 }

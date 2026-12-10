@@ -44,6 +44,16 @@ type Error struct {
 	Message string
 	// Detail is the structured detail of the code, or nil.
 	Detail *ringwire.Detail
+	// Outcome is what the server said about the write this refusal answers, from the
+	// write_outcome member of the error frame: [ringwire.WriteNotApplied] (nothing was written),
+	// [ringwire.WriteApplied] (the write took its position) or [ringwire.WriteUnknown]. It is empty
+	// when the server did not say: an older node, a read, an admin command, a list or a get-many,
+	// and every refusal whose code is its own contract. Empty is never "not applied". Read it with
+	// [WriteOutcomeOf].
+	//
+	// The word describes the one frame it came on. A call that sent its request more than once
+	// reports the least certain word of all its sends (unknown over applied over not_applied).
+	Outcome ringwire.WriteOutcome
 }
 
 // Error returns the code and message.
@@ -54,12 +64,56 @@ func (e *Error) Is(target error) bool {
 	return target == ErrNotFound && e.Code == ringwire.CodeNotFound
 }
 
-// refusalError decodes the payload of an OpError frame, ring or legacy shape.
+// refusalError decodes the payload of an OpError frame. It never reads the write_outcome member:
+// a login, a read, a list, a get-many and an admin command other than a create do not carry one that this driver acts
+// on (writeRefusalError is the decoder of a keyed write and a batch).
 func refusalError(payload []byte) error {
-	if refusal, err := ringwire.DecodeRingError(payload); err == nil {
-		return &Error{Code: refusal.Code, Message: refusal.Message, Detail: refusal.Detail}
+	refusal, err := ringwire.DecodeRingError(payload)
+	if err != nil {
+		return notARingError(payload, err)
 	}
-	return fmt.Errorf("the server refused the request with an error frame of %d bytes that is not a ring error", len(payload))
+	return &Error{Code: refusal.Code, Message: refusal.Message, Detail: refusal.Detail}
+}
+
+// writeRefusalError is refusalError for the answer to a keyed request or a batch frame, which is
+// the only place a server writes write_outcome. The word goes to Error.Outcome.
+func writeRefusalError(payload []byte) error {
+	refusal, err := ringwire.DecodeRingError(payload)
+	if err != nil {
+		return notARingError(payload, err)
+	}
+	failure := &Error{Code: refusal.Code, Message: refusal.Message, Detail: refusal.Detail}
+	// The codec takes the member on any code, but a server writes it on UNAVAILABLE only, and a word
+	// of one frame on another code would be passed through raw: only UNAVAILABLE is read.
+	if refusal.Code == ringwire.CodeUnavailable {
+		failure.Outcome = refusal.WriteOutcome
+	}
+	return failure
+}
+
+// notARingError is the error of an error frame the codec refused. The codec's reason is in the
+// text, so a malformed write_outcome is named.
+func notARingError(payload []byte, reason error) error {
+	return fmt.Errorf("the server refused the request with an error frame of %d bytes that is not a ring error: %v", len(payload), reason)
+}
+
+// WriteOutcomeOf reports what is known about whether a failed write was applied. ok is true for a
+// refusal from the server that carries a write_outcome (the word is [ringwire.WriteNotApplied],
+// [ringwire.WriteApplied] or [ringwire.WriteUnknown]), and for a write this driver declared unknown
+// ([IsUnknownOutcome]), whose word is [ringwire.WriteUnknown]. ok is false when the outcome is not
+// stated: an older server, a read, an admin command other than a create, a refusal whose code is its own contract, and
+// an error that is not a refusal. A false ok is not "not applied".
+//
+// It matches through wrapping, so fmt.Errorf("...: %w", err) keeps its answer.
+func WriteOutcomeOf(err error) (ringwire.WriteOutcome, bool) {
+	if declaredUnknownOutcome(err) {
+		return ringwire.WriteUnknown, true
+	}
+	var refusal *Error
+	if errors.As(err, &refusal) && refusal.Outcome != "" {
+		return refusal.Outcome, true
+	}
+	return "", false
 }
 
 // frameError names an unexpected opcode.

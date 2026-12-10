@@ -71,22 +71,25 @@ func (c *Client) lonePool(ctx context.Context, database, bucket string, encID []
 // callKeyed sends one lone keyed request, already encoded as body, under the call's one request
 // id, and returns the payload of its reply. It is sendKeyed, tried again while the server refuses
 // the request with a refusal a later send may follow (repeat.go: NO_QUORUM, LEASE_LAPSED and
-// DECL_UNAVAILABLE for any request; UNAVAILABLE only for a read or a write that applies to the
-// same effect, because on the ring that answer does not say the write was not applied): a read,
-// and a write that repeats to the same effect, until the caller's deadline; a write that would
-// apply again, once for the three admission-time refusals and never for UNAVAILABLE. Before each
+// DECL_UNAVAILABLE for any request; UNAVAILABLE for a read, a write that applies to the same
+// effect, and any write whose frame says write_outcome not_applied): a read, and a write that
+// repeats to the same effect, until the caller's deadline; a write that would apply again, once
+// for the three admission-time refusals, as often as the deadline allows after a frame that says
+// not_applied, and never after one that says applied, unknown or nothing. Before each
 // new attempt it waits a random time below a limit that starts at 100 ms and doubles to 5 s. Every
 // attempt takes the route again, so it goes to the node that refused it, or to the new owner when
 // the view changed meanwhile. Every other refusal, and every failure that is not a refusal, is
 // returned at once. An attempt of a write whose connection ended after it was sent resends it once
 // inside the attempt (sendKeyed) and, when that is lost too, fails with the unknown-outcome error;
 // the refusal retry never follows that failure. A write that ends on an answered UNAVAILABLE is
-// returned declared unknown (endKeyedAnswer).
+// returned by the least certain write_outcome of its attempts (endKeyedAnswer).
 //
 // A context with no deadline gets Options.RequestTimeout for the whole call, so the waiting is
-// bounded. When the deadline ends the waiting, the last refusal is returned, not the context's
+// bounded. trail is the least certain word of every attempt of this request id, kept by the caller
+// so that a call sent again after a header refresh does not forget what an earlier call left unknown.
+// When the deadline ends the waiting, the last refusal is returned, not the context's
 // error: it names what the node is doing and the fix. With Options.NoResend nothing is sent again.
-func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.RingKeyedRequest, id [16]byte, body []byte) ([]byte, error) {
+func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.RingKeyedRequest, id [16]byte, body []byte, trail *outcomeTrail) ([]byte, error) {
 	ctx, cancel := c.boundedCall(ctx)
 	defer cancel()
 	notifier := c.newRetryNotifier(ctx)
@@ -95,11 +98,17 @@ func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 	for resends := 0; ; resends++ {
 		reply, err := c.sendKeyed(ctx, b, request, id, body)
 		refusal := passingRefusal(err, kind)
-		if refusal == nil || c.opts.NoResend || (kind == repeatOnce && resends >= 1) {
+		if request.Read == nil {
+			trail.noteAnswered(err)
+		}
+		// A write that applies again is sent once more after an admission refusal, and as often as the
+		// deadline allows after a frame that says nothing was written.
+		afterNotApplied := refusal != nil && (refusal.Code == ringwire.CodeStopping || (refusal.Code == ringwire.CodeUnavailable && refusal.Outcome == ringwire.WriteNotApplied))
+		if refusal == nil || c.opts.NoResend || (kind == repeatOnce && resends >= 1 && !afterNotApplied) {
 			if lastRefusal != nil && endedByCallerContext(ctx, err, request) {
-				return nil, endKeyedAnswer(lastRefusal, request, id)
+				return nil, endKeyedAnswer(lastRefusal, request, id, trail)
 			}
-			return reply, endKeyedAnswer(err, request, id)
+			return reply, endKeyedAnswer(err, request, id, trail)
 		}
 		lastRefusal = err
 		if refusal.Code == ringwire.CodeLeaseLapsed {
@@ -112,11 +121,11 @@ func (c *Client) callKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 		select {
 		case <-ctx.Done():
 			wait.Stop()
-			return nil, endKeyedAnswer(err, request, id)
+			return nil, endKeyedAnswer(err, request, id, trail)
 		case <-wait.C:
 			// Both cases can be ready at once, and select picks one of them at random.
 			if ctx.Err() != nil {
-				return nil, endKeyedAnswer(err, request, id)
+				return nil, endKeyedAnswer(err, request, id, trail)
 			}
 		}
 	}
@@ -135,20 +144,29 @@ func endedByCallerContext(ctx context.Context, err error, request ringwire.RingK
 }
 
 // sendKeyed is one attempt of a lone keyed call: it sends the request to the node that should
-// hear it first (lonePool), at most twice, and a second time only in three cases:
+// hear it first (lonePool), at most twice, and a second time only in four cases:
 //
 //   - no byte of the first send left this process (errNotSent: the dial failed, the member could
 //     not be used). The request cannot have been applied, so a read and a write alike go to the
 //     next node. The caller's own deadline or cancel, and a frame over the size limit, are
 //     returned: sending again would end the same way.
+//
 //   - the connection ended after the request may have left, and the request is a read. A read may
 //     be repeated (not with Options.NoResend, whose contract is one frame per request).
+//
 //   - the connection ended after the request may have left, and the request is a write: it is
 //     sent once more at once, under the same request id, to the same node, while the call's
 //     context is alive and not with Options.NoResend. The owner remembers the last 8,192 request
 //     ids per slot and database, so the resend is applied at most once. It goes only to the node
 //     that heard the first send, never to another copy: whether a copy that becomes owner holds
 //     that window is not something the driver can know.
+//
+//   - the request is a claim, and the node refused it NOT_OWNER or STALE_EPOCH (BUG-1123). Nothing
+//     was written, and a node that does not own the slot never forwards a claim (every other
+//     keyed request it forwards), so a claim routed by an old view, such as one taken before its
+//     database was created, could not succeed until the background refresh ran. The view is
+//     fetched at once and the claim sent once more, under the same request id, to the owner the
+//     view now names. A second refusal is returned as it came. Not with Options.NoResend.
 //
 // When the resend cannot be made, or is lost too, the write's outcome is unknown and the error
 // says so and names the id to retry with. A write that lost a race with its connection's own
@@ -172,11 +190,19 @@ func (c *Client) sendKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 			return nil, fmt.Errorf("ring: no node of the cluster could be reached for %s: %w. "+
 				"Check that the servers are running and that this host can reach the addresses they publish", b.where(), c.home.lastDialErr())
 		}
-		payload, err := c.callAt(ctx, pool, hoarddbwire.OpRingKeyed, id, body)
+		payload, err := c.callAtFor(ctx, pool, hoarddbwire.OpRingKeyed, id, body, request.Read == nil)
 		if err == nil {
 			return payload, nil
 		}
 		if staleView(err) {
+			if send == 1 && rerouteOnStale(request) && !c.opts.NoResend && ctx.Err() == nil {
+				// The node refused before the claim took effect, and a non-owner never forwards a
+				// claim, so only a fresh view gets it to its owner: fetch it now and send once more.
+				refresh, cancel := context.WithTimeout(ctx, memberDialTimeout)
+				c.pollViewWithin(refresh)
+				cancel()
+				continue
+			}
 			c.wakeRefresh()
 		}
 		if lostWrite != nil {
@@ -199,14 +225,24 @@ func (c *Client) sendKeyed(ctx context.Context, b *Bucket, request ringwire.Ring
 	}
 }
 
+// rerouteOnStale reports whether request is sent once more, by a fresh view, after a refusal that
+// says the view is old: only a claim, the one keyed request a non-owner refuses instead of
+// forwarding.
+func rerouteOnStale(request ringwire.RingKeyedRequest) bool {
+	return request.Read == nil && request.Op.Class == ringwire.OpClaim
+}
+
 // endKeyedAnswer is the failure a lone keyed call hands back. A write that ends on the server's
-// answered UNAVAILABLE is declared unknown: that answer does not say the write was not applied.
-// A read, which has no effect to be unsure of, and every other failure, come back as they are.
-func endKeyedAnswer(err error, request ringwire.RingKeyedRequest, id [16]byte) error {
+// answered UNAVAILABLE comes back by what its attempts said (settleWriteUnavailable): the
+// refusal as it came when every attempt said not_applied, the refusal with Outcome applied when
+// the write took its position, and declared unknown when any attempt said unknown or nothing. A
+// read, which has no effect to be unsure of, comes back as the node's refusal without the
+// write_outcome word, and every other failure comes back as it is.
+func endKeyedAnswer(err error, request ringwire.RingKeyedRequest, id [16]byte, trail *outcomeTrail) error {
 	if request.Read != nil {
-		return err
+		return withoutOutcome(err)
 	}
-	return unknownOnUnavailable(err, id)
+	return settleWriteUnavailable(err, id, trail)
 }
 
 // unknownWriteError is err, the failure of a write that may have been applied, with the way to
@@ -214,15 +250,6 @@ func endKeyedAnswer(err error, request ringwire.RingKeyedRequest, id [16]byte) e
 func unknownWriteError(err error, id [16]byte) error {
 	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The write was sent, so the server may or may not have applied it (request id %x). "+
 		"To retry it safely, pass WithRequestID(%x)", err, id, id)}
-}
-
-// unknownOnUnavailable is err, declared unknown when it is the server's answered UNAVAILABLE of a
-// write, and err itself otherwise.
-func unknownOnUnavailable(err error, id [16]byte) error {
-	if declaredUnknownOutcome(err) || !answeredUnavailable(err) {
-		return err
-	}
-	return unknownWriteError(err, id)
 }
 
 // answeredUnavailable reports whether err is the server's UNAVAILABLE refusal, the one ring answer

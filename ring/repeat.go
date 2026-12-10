@@ -33,16 +33,26 @@ import (
 // bounded by the call's deadline. A read, and a write that repeats to the same effect, is sent
 // again after any of the four under the same request id until the caller's deadline.
 //
-// UNAVAILABLE is the one that does not promise nothing was written: on the ring surface the server
-// also answers it for a write that is already applied or whose apply failed
-// (cluster/wire/ringserve.go:ringRefusalOf, cluster/wire/writepath.go:notSyncedAnswer), and the
-// ring error frame carries no outcome. So the driver sends a request again after it only when the
-// owner dedupes the resend under the same request id, which is repeatUntilDeadline; a write that
-// would apply again if the owner's dedupe window lost the first send is never sent again after it,
-// and keeps resending only after the three refusals decided at admission. The window is the last
-// 8,192 applied records per slot and database (replication.dedupe_window), which a busy pair can
-// use up inside the wait, so a write that ends on an answered UNAVAILABLE is returned declared
-// unknown rather than as a refusal that says a resend is safe. The wait between sends is a random
+// UNAVAILABLE is the one that does not always promise nothing was written: on the ring surface the
+// server also answers it for a write that is already applied or whose apply failed
+// (cluster/wire/ringserve.go:ringRefusalOf, cluster/wire/writepath.go:notSyncedAnswer). Its frame
+// carries a write_outcome word for a keyed write and a batch operation, and the driver acts on it:
+//
+//   - not_applied: nothing was written on that attempt, so any write is sent again under the same
+//     request id until the deadline, a push, pop, take, claim or increment included.
+//   - applied: the write took its position. A write that would apply again if the owner's dedupe
+//     window lost the first send is never sent again, and comes back as the refusal with Outcome
+//     applied; a write the owner dedupes (repeatUntilDeadline) is sent again as before.
+//   - unknown, or no word (an older node): the interim rule, unchanged. Only a write the owner
+//     dedupes is sent again; any other comes back declared unknown.
+//
+// The word describes one frame, one attempt, not the request. A retry whose first attempt applied
+// can meet a hold and answer not_applied, so the driver keeps the least certain word across all
+// the attempts of one request id (outcomeTrail) and resends only under that id. A write that ends
+// on an answered UNAVAILABLE comes back by that word (settleWriteUnavailable): as the refusal when
+// every attempt said not_applied or one said applied, declared unknown otherwise. The window is the
+// last 8,192 applied records per slot and database (replication.dedupe_window), which a busy pair
+// can use up inside the wait; a frame that says not_applied needs no window. The wait between sends is a random
 // duration below a limit that starts at 100 ms and doubles to 5 s. Every other refusal is returned
 // at once. The names are the ones the server's own ring client uses for the same rule, so the two
 // can be compared line for line.
@@ -101,8 +111,9 @@ func opRepeatKind(op ringwire.Op) repeatKind {
 // one. kind is what a second send of the request may do. A refusal that came after a lost send of
 // a write is not one: that write's outcome is unknown, and a later send would be a third.
 //
-// NO_QUORUM, LEASE_LAPSED and DECL_UNAVAILABLE are decided at admission, before the request takes
-// effect, so a later send is safe for any request. UNAVAILABLE is not: on the ring surface the
+// NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE and STOPPING are decided at admission, before the request
+// takes effect, so a later send is safe for any request. STOPPING is the refusal of a node in a clean
+// stop; it is sent before the write is ordered, and a later send goes to a node that serves it. UNAVAILABLE is not: on the ring surface the
 // server also answers it for a write that is already applied or whose apply failed, and its code
 // says the caller cannot know which (cluster/wire/ringserve.go:ringRefusalOf,
 // cluster/wire/writepath.go:notSyncedAnswer). A later send is therefore safe only for a request
@@ -114,10 +125,12 @@ func passingRefusal(err error, kind repeatKind) *Error {
 		return nil
 	}
 	switch refusal.Code {
-	case ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable:
+	case ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable, ringwire.CodeStopping:
 		return refusal
 	case ringwire.CodeUnavailable:
-		if kind == repeatUntilDeadline {
+		// not_applied says nothing was written on this attempt, so any write may be sent again.
+		// Every other word, and no word, keeps the interim rule: only a write the owner dedupes.
+		if kind == repeatUntilDeadline || refusal.Outcome == ringwire.WriteNotApplied {
 			return refusal
 		}
 	}
@@ -234,6 +247,67 @@ func (c *Client) callRepeatingUnless(ctx context.Context, op hoarddbwire.Opcode,
 			}
 		}
 	}
+}
+
+// adminCreateReadsOutcome says an admin command is read for write_outcome: a create. It is
+// repeated after any UNAVAILABLE under its one request id, as before, because a create is safe to
+// repeat and answers already-exists when it finds its bucket. The word decides only how the call
+// ends. alter_database and drop_bucket are sent once and their word is not read (adminRepeats).
+func adminCreateReadsOutcome(cmd string) bool {
+	return cmd == ringwire.AdminCreateDatabase || cmd == ringwire.AdminCreateBucket
+}
+
+// callRepeatingCreate is callRepeating for a create, whose error frames are read for write_outcome
+// and whose attempts keep the least certain word. It repeats after any UNAVAILABLE, whatever the
+// word; the word decides only how the call ends. A create is several writes, so only a word of
+// not_applied on every attempt says nothing was written: the call then ends as the refusal itself,
+// and a refusal of any other word, or of none, ends as an unknown outcome (foldAdminTrail).
+func (c *Client) callRepeatingCreate(ctx context.Context, cmd string, id [16]byte, payload []byte) ([]byte, error) {
+	ctx, cancel := c.boundedCall(ctx)
+	defer cancel()
+	notifier := c.newRetryNotifier(ctx)
+	var trail outcomeTrail
+	for resends := 0; ; resends++ {
+		reply, err := c.callAtFor(ctx, c.home, hoarddbwire.OpRingAdmin, id, payload, true)
+		trail.noteAnswered(err)
+		refusal := passingRefusal(err, repeatUntilDeadline)
+		if err == nil {
+			return reply, nil
+		}
+		if refusal == nil || c.opts.NoResend {
+			return reply, foldAdminTrail(err, cmd, id, &trail)
+		}
+		delay := c.retryWait(resends + 1)
+		notifier.refused(ctx, resends, refusal, delay)
+		wait := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return nil, foldAdminTrail(err, cmd, id, &trail)
+		case <-wait.C:
+			if ctx.Err() != nil {
+				return nil, foldAdminTrail(err, cmd, id, &trail)
+			}
+		}
+	}
+}
+
+// foldAdminTrail is the final failure of a create whose sends ended on err, given the words its
+// earlier sends left in trail. Only the ends that do not say whether a step ran fold into an
+// unknown outcome: the answered UNAVAILABLE, STOPPING (which says nothing of an attempt before it)
+// and a transport end. A coded refusal other than
+// UNAVAILABLE (CONFLICT, BUCKET_EXISTS, NOT_FOUND, PERMISSION_DENIED, NO_QUORUM, ...) is sent only
+// before the server applies anything, so it is returned as it came: the caller can act on it, and
+// an admin call has no request id to retry under.
+func foldAdminTrail(err error, cmd string, id [16]byte, trail *outcomeTrail) error {
+	if trail.word == "" || trail.word == ringwire.WriteNotApplied || declaredUnknownOutcome(err) || IsUnknownOutcome(err) {
+		return err
+	}
+	var refusal *Error
+	if errors.As(err, &refusal) && refusal.Code != ringwire.CodeUnavailable && refusal.Code != ringwire.CodeStopping {
+		return err
+	}
+	return unknownAdminError(err, cmd, id)
 }
 
 // retryNotifier calls Options.OnRetry for one repeating call.

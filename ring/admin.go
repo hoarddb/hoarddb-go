@@ -56,6 +56,8 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 	}
 	if request.Cmd == ringwire.AdminSyncDatabase {
 		payload, err = c.callRepeatingUnless(ctx, hoarddbwire.OpRingAdmin, id, body, logFailedRefusal)
+	} else if adminCreateReadsOutcome(request.Cmd) {
+		payload, err = c.callRepeatingCreate(ctx, request.Cmd, id, body)
 	} else if adminRepeats(request.Cmd) {
 		payload, err = c.callRepeating(ctx, hoarddbwire.OpRingAdmin, id, body)
 	} else {
@@ -67,9 +69,12 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		clear(body)
 	}
 	if err != nil {
+		if request.User == nil {
+			err = withoutRequestIDAdvice(err, request.Cmd, id)
+		}
 		// An alter to durable is idempotent: the server commits nothing the second time and confirms again, and
 		// its UNAVAILABLE says "ask again", so it is not an unknown outcome.
-		if adminWrites(request.Cmd) && !confirmsLogs(request) {
+		if adminWrites(request.Cmd) && !confirmsLogs(request) && (!adminCreateReadsOutcome(request.Cmd) || !notAppliedRefusal(err)) {
 			err = unknownAdminOnUnavailable(err, request.Cmd, id)
 		}
 		return ringwire.RingAdminReply{}, fmt.Errorf("%s: %w", request.Cmd, err)
@@ -117,6 +122,13 @@ func unknownAdminOnUnavailable(err error, cmd string, id [16]byte) error {
 	if declaredUnknownOutcome(err) || !answeredUnavailable(err) {
 		return err
 	}
+	return unknownAdminError(err, cmd, id)
+}
+
+// unknownAdminError declares err the unknown outcome of admin command cmd. The advice reads the
+// state back: most admin commands take no WithRequestID, so a retry under the same id is not the
+// caller's to make.
+func unknownAdminError(err error, cmd string, id [16]byte) error {
 	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The whole command was sent, and UNAVAILABLE on the ring does not say that nothing was written: %s may or may not have been applied (request id %x). "+
 		"Read the cluster's state back before running it again", err, cmd, id)}
 }
@@ -696,4 +708,23 @@ func (c *Client) membership(ctx context.Context, request ringwire.RingAdminReque
 		return MembershipResult{}, fmt.Errorf("ring: the server answered %s without a result. Check that the server is a hoarddb server of this version", request.Cmd)
 	}
 	return MembershipResult{Epoch: reply.Membership.Epoch, StateSeq: reply.Membership.StateSeq, Result: reply.Membership.Result}, nil
+}
+
+// notAppliedRefusal is true for the server's UNAVAILABLE that says nothing was written, as
+// callRepeatingCreate leaves it only when every attempt of the create said so.
+func notAppliedRefusal(err error) bool {
+	refusal := unavailableRefusal(err)
+	return refusal != nil && refusal.Outcome == ringwire.WriteNotApplied && !declaredUnknownOutcome(err)
+}
+
+// withoutRequestIDAdvice rewrites the text of a lost answer for an admin command that takes no
+// WithRequestID: the link's text tells the caller to pass one, which only the user commands and
+// the keyed writes can. err is returned unchanged when it is not a lost answer.
+func withoutRequestIDAdvice(err error, cmd string, id [16]byte) error {
+	var unanswered *noAnswerError
+	if !errors.As(err, &unanswered) {
+		return err
+	}
+	return &noAnswerError{cause: fmt.Errorf("ring: no answer to %s (request id %x) before the deadline, so the server may or may not have applied it. "+
+		"Read the cluster's state back before running it again: %w", cmd, id, errors.Unwrap(unanswered.cause))}
 }

@@ -453,6 +453,12 @@
       "name": "USER_EXISTS",
       "exit": 2,
       "ring": true
+    },
+    {
+      "value": 44,
+      "name": "STOPPING",
+      "exit": 8,
+      "ring": true
     }
   ],
   "limits": [
@@ -774,6 +780,20 @@
         "value": "buffered"
       }
     ],
+    "error_write_outcome": [
+      {
+        "name": "WriteNotApplied",
+        "value": "not_applied"
+      },
+      {
+        "name": "WriteApplied",
+        "value": "applied"
+      },
+      {
+        "name": "WriteUnknown",
+        "value": "unknown"
+      }
+    ],
     "not_applied_reason": [
       {
         "name": "ReasonGuard",
@@ -848,6 +868,10 @@
       {
         "name": "ServingDiverged",
         "value": "diverged"
+      },
+      {
+        "name": "ServingStopping",
+        "value": "stopping"
       }
     ],
     "storage": [
@@ -1038,7 +1062,8 @@
         {
           "name": "copies_confirmed",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "served_by",
@@ -1058,7 +1083,8 @@
         {
           "name": "found",
           "type": "bool",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "elements",
@@ -1087,12 +1113,14 @@
         {
           "name": "scanned",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "skipped",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "entries",
@@ -1107,7 +1135,8 @@
         {
           "name": "count",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "more",
@@ -1147,12 +1176,14 @@
         {
           "name": "epoch",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "state_seq",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "outcome",
@@ -1175,7 +1206,8 @@
         {
           "name": "expand_filtered",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "served_from",
@@ -1235,7 +1267,8 @@
         {
           "name": "rf",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "durability",
@@ -1462,7 +1495,8 @@
         {
           "name": "rf",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "storage",
@@ -1714,17 +1748,20 @@
         {
           "name": "load_1",
           "type": "double",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "load_5",
           "type": "double",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "load_15",
           "type": "double",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "mem_used",
@@ -1744,12 +1781,14 @@
         {
           "name": "process_used",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "process_limit",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         }
       ]
     },
@@ -2168,12 +2207,14 @@
         {
           "name": "slot",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",
@@ -2218,7 +2259,8 @@
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",
@@ -2241,7 +2283,8 @@
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",
@@ -2485,6 +2528,11 @@
           "name": "detail",
           "type": "document",
           "optional": true
+        },
+        {
+          "name": "write_outcome",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -2544,7 +2592,8 @@
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",

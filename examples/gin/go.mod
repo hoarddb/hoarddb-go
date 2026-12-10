@@ -4,8 +4,8 @@ go 1.26.0
 
 require (
 	github.com/gin-gonic/gin v1.12.0
-	github.com/hoarddb/hoarddb-bson v0.8.4
-	github.com/hoarddb/hoarddb-wire v0.5.0
+	github.com/hoarddb/hoarddb-bson v0.8.10
+	github.com/hoarddb/hoarddb-wire v0.6.0
 	github.com/hoarddb/hoarddb-go v0.0.0
 )
 

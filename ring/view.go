@@ -141,8 +141,12 @@ func notOlder(got, held *Topology) bool {
 // replaceView makes topology the view the Client routes with, unless it is older than the one
 // held. Members that are new get a pool. The pool of a member that left is retired and forgotten,
 // except the pool Dial opened: every un-routed call goes out on that one whatever the view says.
-// Only the background goroutine calls it once a view is held.
+// The background goroutine and a claim refused NOT_OWNER (sendKeyed) both call it, so replaceLock
+// makes the load, the comparison, the store and the retiring of pools one step: an older view is
+// never stored over a newer one, and a pool is retired once.
 func (c *Client) replaceView(topology *Topology) {
+	c.replaceLock.Lock()
+	defer c.replaceLock.Unlock()
 	held := c.view.Load()
 	if held != nil && !notOlder(topology, held.topology) {
 		return

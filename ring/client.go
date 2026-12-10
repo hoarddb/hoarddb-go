@@ -121,6 +121,9 @@ type Client struct {
 	// the pool of Options.Addr. poolsLock guards it.
 	pools     map[string]*memberPool
 	poolsLock sync.Mutex
+	// replaceLock makes one replaceView at a time: the background poll and a claim's synchronous
+	// poll (BUG-1123) may both store a view, and the older must never be stored last.
+	replaceLock sync.Mutex
 
 	// state guards fatal and inFlight, which belong to the Client rather than to one
 	// connection: a login the server rejected ends every link, and a request id in flight is
@@ -487,6 +490,12 @@ func (c *Client) call(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, p
 // callAt is call on one pool: the routing steps send a keyed call to the pool of the member
 // that owns the key instead of the one Dial opened.
 func (c *Client) callAt(ctx context.Context, pool *memberPool, op hoarddbwire.Opcode, id [16]byte, payload []byte) ([]byte, error) {
+	return c.callAtFor(ctx, pool, op, id, payload, op == hoarddbwire.OpRingKeyed || op == hoarddbwire.OpRingBatch)
+}
+
+// callAtFor is callAt that says whether the request is a write, the only kind whose error frame is
+// read for write_outcome: a keyed read, a list, a get-many and an admin command are not.
+func (c *Client) callAtFor(ctx context.Context, pool *memberPool, op hoarddbwire.Opcode, id [16]byte, payload []byte, write bool) ([]byte, error) {
 	frame, err := pool.roundtrip(ctx, op, id, payload)
 	if err != nil {
 		return nil, err
@@ -495,7 +504,16 @@ func (c *Client) callAt(ctx context.Context, pool *memberPool, op hoarddbwire.Op
 	case hoarddbwire.OpRingReply:
 		return frame.Payload, nil
 	case hoarddbwire.OpError:
-		return nil, refusalError(frame.Payload)
+		if !write {
+			return nil, refusalError(frame.Payload)
+		}
+		failure := writeRefusalError(frame.Payload)
+		var refusal *Error
+		if !errors.As(failure, &refusal) {
+			// A frame arrived for a request that may be a write, and its answer cannot be used.
+			return nil, &unreadableReply{cause: failure}
+		}
+		return nil, failure
 	}
 	return nil, &unreadableReply{cause: frameError(frame.Op, op.String())}
 }

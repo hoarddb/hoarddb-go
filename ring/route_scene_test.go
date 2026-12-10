@@ -55,6 +55,8 @@ type sceneMember struct {
 
 	lock  sync.Mutex
 	asked []hoarddbwire.RingTopologyRequest // the topology requests it saw, in order
+	// moved is set by setFixture: the held numbers 4 and 9 no longer get "unchanged".
+	moved bool
 	// keyedIDs is the request id of every lone keyed frame the member received, in order.
 	keyedIDs [][16]byte
 	// onKeyed, when set, sees each lone keyed frame before the fake refuses it; when it returns
@@ -106,15 +108,25 @@ func (m *sceneMember) handle(conn *fakeConn, frame hoarddbwire.Frame) {
 	}
 	m.lock.Lock()
 	m.asked = append(m.asked, request)
+	fixture, moved := m.fixture, m.moved
 	m.lock.Unlock()
 	switch {
 	case m.refuseTopology.Load():
 		conn.refuse(frame, ringwire.CodeUnavailable, "the scene refuses the topology request")
-	case request.Epoch == 4 && request.StateSeq == 9:
+	case request.Epoch == 4 && request.StateSeq == 9 && !moved:
 		conn.reply(frame, m.unchanged)
 	default:
-		conn.reply(frame, m.fixture)
+		conn.reply(frame, fixture)
 	}
+}
+
+// setFixture makes the member answer every topology request with fixture from now on: the view
+// moved past the fixture's epoch 4 and state_seq 9, so a request carrying them is no longer
+// answered "unchanged".
+func (m *sceneMember) setFixture(fixture []byte) {
+	m.lock.Lock()
+	m.fixture, m.moved = fixture, true
+	m.lock.Unlock()
 }
 
 // dropConnectionOnGetMany makes the member close the connection, without an answer, under the

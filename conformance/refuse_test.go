@@ -56,6 +56,9 @@ var namedRefuseChecks = []struct {
 	prefix string
 	check  refuseCheck
 }{
+	// A write_outcome member is a ring member only: the legacy error decoder reads the word of its own
+	// frame and would take these payloads, so the ring decoder alone decides.
+	{"ring error refused: write_outcome", refusedBy(ringwire.DecodeRingError)},
 	{"ring topology reply refused", refusedBy(hoarddbwire.DecodeRingTopology)},
 	{"ring admin reply refused", refusedBy(ringwire.DecodeRingAdminReply)},
 	{"ring batch reply refused", refusedBy(ringwire.DecodeRingReply)},
