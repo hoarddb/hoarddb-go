@@ -98,6 +98,14 @@ func staleView(err error) bool {
 // asks the dialled node while that is reachable, else the reachable member with the smallest id.
 // A failed poll changes nothing: the next one asks again.
 func (c *Client) pollView() {
+	ctx, cancel := context.WithTimeout(c.life, memberDialTimeout)
+	defer cancel()
+	c.pollViewWithin(ctx)
+}
+
+// pollViewWithin is pollView bounded by ctx: the background goroutine's poll, and the one a claim
+// refused NOT_OWNER waits for before it is sent again (sendKeyed).
+func (c *Client) pollViewWithin(ctx context.Context) {
 	held := c.view.Load()
 	if held == nil {
 		return
@@ -115,8 +123,6 @@ func (c *Client) pollView() {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(c.life, memberDialTimeout)
-	defer cancel()
 	topology, err := c.topologyAt(ctx, pool, held.topology)
 	if err != nil || topology == held.topology {
 		return

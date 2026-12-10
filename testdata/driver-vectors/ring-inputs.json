@@ -9,13 +9,13 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 166,
+    "inputs": 176,
     "intents": 19,
     "held": {
       "awaiting_codec": 0,
       "no_request_codec": 9,
       "not_a_ring_request": 3,
-      "reply_or_error_direction": 25,
+      "reply_or_error_direction": 28,
       "server_canonical": 43,
       "undecodable_request": 9
     }
@@ -5907,7 +5907,7 @@
       "row": "ring update: every operator code",
       "opcode": 220,
       "opcode_name": "RING_KEYED",
-      "payload_hex": "0000000000000004000000000000000900001388021f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000009020002000000010a0300030000000510020000000400040000000510030000000500050000000f040e000000023000020000006300000600060000000f040e0000000230000200000064000007000700000005100100000008000800000005100900000009000900000002000a01000a0000000d0208000000736869707065640000",
+      "payload_hex": "0000000000000004000000000000000900001388021f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000009020002000000000300030000000510020000000400040000000510030000000500050000000f040e000000023000020000006300000600060000000f040e0000000230000200000064000007000700000005100100000008000800000005100900000009000900000002000a01000a0000000d0208000000736869707065640000",
       "input": {
         "opcode": 220,
         "prologue": {
@@ -5924,8 +5924,7 @@
           "fields": [
             {
               "id": 2,
-              "op": 2,
-              "value_hex": "0a"
+              "op": 2
             },
             {
               "id": 3,
@@ -7291,6 +7290,287 @@
           "cmd": "alter_database",
           "database": "log",
           "durability": "buffered"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a member that is catching up",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring error: UNAVAILABLE of a write, not_applied",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 1,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "id_value_hex": "020400000061646100",
+          "fields": [
+            {
+              "id": 2,
+              "value_hex": "020400000041646100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring error: UNAVAILABLE of a write, applied",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 1,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "id_value_hex": "020400000061646100",
+          "fields": [
+            {
+              "id": 2,
+              "value_hex": "020400000041646100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring error: UNAVAILABLE of a write, unknown",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 1,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "id_value_hex": "020400000061646100",
+          "fields": [
+            {
+              "id": 2,
+              "value_hex": "020400000041646100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring batch: the not-attempted tail carries not_applied",
+      "opcode": 224,
+      "opcode_name": "RING_BATCH",
+      "payload_hex": "000000000000000400000000000000090000138803031f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100031f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100031f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+      "input": {
+        "opcode": 224,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "ops": [
+          {
+            "class": 3,
+            "bucket_id": 2254663609795936277,
+            "decl_version": 1,
+            "schema_seen": 1,
+            "id_hex": "506164610000",
+            "id_value_hex": "020400000061646100",
+            "fields": [
+              {
+                "id": 2,
+                "value_hex": "020400000041646100"
+              }
+            ]
+          },
+          {
+            "class": 3,
+            "bucket_id": 2254663609795936277,
+            "decl_version": 1,
+            "schema_seen": 1,
+            "id_hex": "506164610000",
+            "id_value_hex": "020400000061646100",
+            "fields": [
+              {
+                "id": 2,
+                "value_hex": "020400000041646100"
+              }
+            ]
+          },
+          {
+            "class": 3,
+            "bucket_id": 2254663609795936277,
+            "decl_version": 1,
+            "schema_seen": 1,
+            "id_hex": "506164610000",
+            "id_value_hex": "020400000061646100",
+            "fields": [
+              {
+                "id": 2,
+                "value_hex": "020400000041646100"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "row": "ring error: write_outcome on another code decodes",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 1,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "id_value_hex": "020400000061646100",
+          "fields": [
+            {
+              "id": 2,
+              "value_hex": "020400000041646100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring keyed: a claim on a node that is stopping",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900001388061f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000050001000000000000000000000000000000000000000000000000",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 5000
+        },
+        "write": {
+          "class": 6,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            {
+              "id": 5
+            }
+          ],
+          "count": 1
+        }
+      }
+    },
+    {
+      "row": "ring admin: create_bucket that did not start",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "a200000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500050000005573657200046669656c6473005d00000003300025000000026e616d6500050000004e616d650002747970650007000000737472696e6700000331002d000000026e616d65000a000000507572636861736573000274797065000a0000006669666f53746f726500000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "User",
+          "fields": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Purchases",
+              "type": "fifoStore"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: create_bucket unknown outcome",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "a200000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500050000005573657200046669656c6473005d00000003300025000000026e616d6500050000004e616d650002747970650007000000737472696e6700000331002d000000026e616d65000a000000507572636861736573000274797065000a0000006669666f53746f726500000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "User",
+          "fields": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Purchases",
+              "type": "fifoStore"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: create_bucket that partly ran",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "a200000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500050000005573657200046669656c6473005d00000003300025000000026e616d6500050000004e616d650002747970650007000000737472696e6700000331002d000000026e616d65000a000000507572636861736573000274797065000a0000006669666f53746f726500000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "User",
+          "fields": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Purchases",
+              "type": "fifoStore"
+            }
+          ]
         }
       }
     }

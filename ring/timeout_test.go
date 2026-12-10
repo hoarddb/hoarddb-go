@@ -111,24 +111,33 @@ func TestRequestTimeoutBoundsTheAcquireDial(t *testing.T) {
 	}
 	t.Run("an admin call", func(t *testing.T) {
 		client, _ := holed(t)
-		wantWithin(t, limit, "DescribeBucket against a node that stopped answering", func(ctx context.Context) error {
+		err := wantWithin(t, limit, "DescribeBucket against a node that stopped answering", func(ctx context.Context) error {
 			_, err := client.DescribeBucket(ctx, "app", "User")
 			return err
 		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("DescribeBucket against a node that stopped answering: %v, want context.DeadlineExceeded", err)
+		}
 	})
 	t.Run("a get-many", func(t *testing.T) {
 		_, users := holed(t)
-		wantWithin(t, limit, "GetMany against a node that stopped answering", func(ctx context.Context) error {
+		err := wantWithin(t, limit, "GetMany against a node that stopped answering", func(ctx context.Context) error {
 			_, err := users.GetMany(ctx, idList("u", 3), nil)
 			return err
 		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("GetMany against a node that stopped answering: %v, want context.DeadlineExceeded", err)
+		}
 	})
 	t.Run("a get-many that would be routed", func(t *testing.T) {
 		_, users := holed(t)
-		wantWithin(t, limit, "GetMany of 20 keys against a node that stopped answering", func(ctx context.Context) error {
+		err := wantWithin(t, limit, "GetMany of 20 keys against a node that stopped answering", func(ctx context.Context) error {
 			_, err := users.GetMany(ctx, idList("u", 20), nil)
 			return err
 		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("GetMany of 20 keys against a node that stopped answering: %v, want context.DeadlineExceeded", err)
+		}
 	})
 	t.Run("a batch", func(t *testing.T) {
 		client, users := holed(t)
@@ -136,10 +145,13 @@ func TestRequestTimeoutBoundsTheAcquireDial(t *testing.T) {
 		if _, err := users.In(batch).Insert(testContext(t), "ada", Doc{"Name": "Ada"}); err != nil {
 			t.Fatal(err)
 		}
-		wantWithin(t, limit, "Batch.Send against a node that stopped answering", func(ctx context.Context) error {
+		err := wantWithin(t, limit, "Batch.Send against a node that stopped answering", func(ctx context.Context) error {
 			_, err := batch.Send(ctx)
 			return err
 		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Batch.Send against a node that stopped answering: %v, want context.DeadlineExceeded", err)
+		}
 	})
 	t.Run("a slot held at the server's connection limit", func(t *testing.T) {
 		var logins atomic.Int64

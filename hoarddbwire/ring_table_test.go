@@ -58,14 +58,6 @@ func rotation(count int) func(slot int) []uint64 {
 	}
 }
 
-func idsOf(members []RingMember) string {
-	ids := make([]string, len(members))
-	for index, member := range members {
-		ids[index] = member.ID
-	}
-	return strings.Join(ids, ",")
-}
-
 // TestATableDecodesItsRanks reads a table of three members and one of 130,
 // whose rank indices past 127 take two bytes, and checks the first, a middle
 // and the last slot against the rotation that wrote them.

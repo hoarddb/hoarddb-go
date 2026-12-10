@@ -144,6 +144,7 @@ func ringSteps() []ringStep {
 		{"Error.Is", stepErrorIs},
 		{"Error.Error", stepErrorError},
 		{"IsUnknownOutcome", stepIsUnknownOutcome},
+		{"WriteOutcomeOf", stepWriteOutcomeOf},
 		{"Bucket.Push", stepPush},
 		{"Bucket.StoreCount", stepStoreCount},
 		{"Bucket.Peek", stepPeek},
@@ -1065,6 +1066,24 @@ func stepErrorError(t *testing.T, scene *ringScene) {
 	refusal := ringRefusal(t, "DescribeBucket of a bucket nobody declared", err)
 	if refusal.Message == "" || refusal.Error() != fmt.Sprintf("%s: %s", refusal.Code, refusal.Message) {
 		t.Fatalf("Error() = %q; want the code, a colon and the server's message %q", refusal.Error(), refusal.Message)
+	}
+}
+
+// WriteOutcomeOf states an outcome only where the server or the driver did: not for nil, and not
+// for the refusal of an admin command, which never carries write_outcome; yes for a refusal that
+// does.
+func stepWriteOutcomeOf(t *testing.T, scene *ringScene) {
+	if word, stated := ring.WriteOutcomeOf(nil); stated {
+		t.Fatalf("WriteOutcomeOf(nil) = (%q, true); want not stated", word)
+	}
+	_, err := scene.client.DescribeBucket(scene.ctx, "app", "Nobody")
+	refusal := ringRefusal(t, "DescribeBucket of a bucket nobody declared", err)
+	if word, stated := ring.WriteOutcomeOf(refusal); stated {
+		t.Fatalf("WriteOutcomeOf(%v) = (%q, true); want not stated: an admin refusal carries no write_outcome", refusal, word)
+	}
+	said := fmt.Errorf("the push: %w", &ring.Error{Code: ringwire.CodeUnavailable, Message: "held", Outcome: ringwire.WriteNotApplied})
+	if word, stated := ring.WriteOutcomeOf(said); !stated || word != ringwire.WriteNotApplied {
+		t.Fatalf("WriteOutcomeOf(%v) = (%q, %v); want (not_applied, true), through wrapping", said, word, stated)
 	}
 }
 

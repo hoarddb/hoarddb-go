@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
@@ -193,8 +194,20 @@ type BatchResult struct {
 // send fails, the operations the first answered keep their answers and only the ones sent again
 // carry the failure. A frame the node refuses whole is sent once more to the same node, which
 // forwards: a frame is never regrouped, so the server's de-duplication holds. [Options.NoResend]
-// turns both resends off. A frame is not sent when an earlier frame of the batch that holds one of
-// its documents failed: its operations answer a failure that is not [IsUnknownOutcome], and a Send
+// turns both resends off.
+//
+// An operation the server refused UNAVAILABLE carries a write_outcome word in [Error.Outcome]
+// (read it with [WriteOutcomeOf]). When every UNAVAILABLE answer of a frame says not_applied, the
+// whole frame is sent again, under the same request id and with the backoff of a lone write, until
+// the call's deadline: nothing in those operations was written, and each operation that applied on
+// an earlier send answers Deduped with the result the owner stored (a result too large to store is
+// [WriteResult.DocumentTruncated]). This resend depends on the owner's dedupe window, the last
+// 8,192 applied records per slot and database: a busy pair can outrun it, and then an operation
+// that applied is applied again, so a caller that cannot accept that sends with [Options.NoResend].
+// A frame with any UNAVAILABLE answer that says applied, unknown or nothing (an older node) is not
+// sent again. The word of an operation is the least certain word of all the sends of its frame.
+//
+// A frame is not sent when an earlier frame of the batch that holds one of its documents failed: its operations answer a failure that is not [IsUnknownOutcome], and a Send
 // again sends the frames in order. [WithWriteDeadline] bounds each frame's wait for its writes to
 // reach their copies, not the whole batch: every frame gets the full deadline, so frames that wait
 // for one another can take up to that many times it.
@@ -541,6 +554,12 @@ func (batch *Batch) runFrame(ctx context.Context, frame batchFrame, deadlineMs u
 	}
 	var first []BatchAnswer
 	resentView := false
+	// trail holds, per operation, the least certain word across every send of this frame; frameTrail
+	// is the same for a refusal of the whole frame. resends counts the sends of the refusal rule.
+	trail := make([]outcomeTrail, len(frame.ops))
+	var frameTrail outcomeTrail
+	resends := 0
+	var notifier *retryNotifier
 	for {
 		answers, outcome, moved, err := batch.exchange(ctx, frame, body)
 		if err != nil {
@@ -551,12 +570,39 @@ func (batch *Batch) runFrame(ctx context.Context, frame batchFrame, deadlineMs u
 					continue
 				}
 			}
-			err = unknownOnUnavailable(err, frame.id)
+			if refusal := unavailableRefusal(err); refusal != nil && !client.opts.NoResend && refusal.Outcome == ringwire.WriteNotApplied {
+				if notifier == nil {
+					var cancel context.CancelFunc
+					ctx, cancel = client.boundedCall(ctx)
+					defer cancel()
+					notifier = client.newRetryNotifier(ctx)
+				}
+				frameTrail.noteAnswered(err)
+				if client.waitToResend(ctx, notifier, resends, refusal) {
+					resends++
+					continue
+				}
+			}
+			err = batch.settleFrameFailure(err, frame, &frameTrail, trail)
 			if first == nil {
 				return nil, "", err
 			}
 			return keepFirstAnswers(first, err), "partial", err
 		}
+		noteAnswers(trail, answers)
+		if refusal := onlyNotApplied(answers); refusal != nil && !moved && !client.opts.NoResend {
+			if notifier == nil {
+				var cancel context.CancelFunc
+				ctx, cancel = client.boundedCall(ctx)
+				defer cancel()
+				notifier = client.newRetryNotifier(ctx)
+			}
+			if client.waitToResend(ctx, notifier, resends, refusal) {
+				resends++
+				continue
+			}
+		}
+		settleAnswers(answers, trail)
 		if !moved || first != nil || client.opts.NoResend {
 			return answers, outcome, nil
 		}
@@ -573,8 +619,16 @@ func keepFirstAnswers(first []BatchAnswer, failure error) []BatchAnswer {
 	kept := slices.Clone(first)
 	for position, answer := range kept {
 		var refusal *Error
-		if errors.As(answer.Err, &refusal) && staleHeader(refusal) {
+		switch {
+		case !errors.As(answer.Err, &refusal):
+		case staleHeader(refusal):
 			kept[position] = BatchAnswer{Err: failure}
+		case refusal.Code == ringwire.CodeUnavailable && refusal.Outcome != "":
+			// The frame was sent again whole, so this operation was carried by the send that failed:
+			// what the first send said about it (not_applied above all) no longer holds.
+			stale := *refusal
+			stale.Outcome = ringwire.WriteUnknown
+			kept[position].Err = &stale
 		}
 	}
 	return kept
@@ -623,7 +677,7 @@ func (batch *Batch) exchange(ctx context.Context, frame batchFrame, body []byte)
 	answers = make([]BatchAnswer, len(reply.Answers))
 	for position, answer := range reply.Answers {
 		if answer.Error != nil {
-			refusal := &Error{Code: answer.Error.Code, Message: answer.Error.Message, Detail: answer.Error.Detail}
+			refusal := &Error{Code: answer.Error.Code, Message: answer.Error.Message, Detail: answer.Error.Detail, Outcome: answer.Error.WriteOutcome}
 			answers[position].Err = refusal
 			if staleHeader(refusal) {
 				moved = true
@@ -642,4 +696,105 @@ func (batch *Batch) exchange(ctx context.Context, frame batchFrame, body []byte)
 		copy(answers[position].Lease[:], lone.Lease)
 	}
 	return answers, reply.Outcome, moved, nil
+}
+
+// noteAnswers adds the word of each operation's answer in one send to its trail: a refusal's own
+// word (unknown when the server stated none), and for an operation that was answered, what its
+// reply says, so a later send that meets a hold cannot make an applied operation look unapplied.
+func noteAnswers(trail []outcomeTrail, answers []BatchAnswer) {
+	for position, answer := range answers {
+		var refusal *Error
+		switch {
+		case errors.As(answer.Err, &refusal):
+			if refusal.Code == ringwire.CodeUnavailable {
+				trail[position].note(wordOf(refusal))
+			}
+		case answer.Err == nil:
+			trail[position].note(wordOfReply(answer.Write.Outcome))
+		}
+	}
+}
+
+// wordOfReply is the claim of a success reply's write_outcome, as a word of an error frame.
+func wordOfReply(outcome string) ringwire.WriteOutcome {
+	switch outcome {
+	case ringwire.OutcomeApplied, ringwire.OutcomeAppliedDegraded:
+		return ringwire.WriteApplied
+	case ringwire.OutcomeNotApplied:
+		return ringwire.WriteNotApplied
+	}
+	return ringwire.WriteUnknown
+}
+
+// onlyNotApplied returns the first UNAVAILABLE refusal of a frame's answers when there is at least
+// one and every UNAVAILABLE says not_applied: the case in which the whole frame is sent again under
+// its request id. It returns nil when no operation was refused UNAVAILABLE, and when any UNAVAILABLE
+// says applied, unknown or nothing (an older node), which keeps the frame's answers as they are.
+func onlyNotApplied(answers []BatchAnswer) *Error {
+	var first *Error
+	for _, answer := range answers {
+		refusal := unavailableRefusal(answer.Err)
+		if refusal == nil {
+			continue
+		}
+		if refusal.Outcome != ringwire.WriteNotApplied {
+			return nil
+		}
+		if first == nil {
+			first = refusal
+		}
+	}
+	return first
+}
+
+// settleAnswers writes, on each UNAVAILABLE refusal among the answers, the least certain word of
+// every send of its operation.
+func settleAnswers(answers []BatchAnswer, trail []outcomeTrail) {
+	for position, answer := range answers {
+		if refusal := unavailableRefusal(answer.Err); refusal != nil && refusal.Outcome != "" {
+			refusal.Outcome = trail[position].word
+		}
+	}
+}
+
+// settleFrameFailure is the failure of a frame the server refused whole, or whose answers could not
+// be had, after its sends: a refusal that is not UNAVAILABLE comes back as it is; an UNAVAILABLE
+// comes back by what every send said, as a lone write's does (settleWriteUnavailable).
+func (batch *Batch) settleFrameFailure(err error, frame batchFrame, frameTrail *outcomeTrail, trail []outcomeTrail) error {
+	refusal := unavailableRefusal(err)
+	if declaredUnknownOutcome(err) || refusal == nil {
+		return err
+	}
+	frameTrail.noteAnswered(err)
+	for _, seen := range trail {
+		if seen.word != "" {
+			frameTrail.note(seen.word)
+		}
+	}
+	// Only a frame every send of which said nothing was written comes back as the refusal. A frame
+	// refused whole with applied, unknown or no word is declared unknown (spec 5.3), as it always was.
+	if frameTrail.word == ringwire.WriteNotApplied {
+		return err
+	}
+	return unknownWriteError(err, frame.id)
+}
+
+// waitToResend waits the backoff before the refusal rule's next send of a frame and reports whether
+// that send is to be made: false when the call's context ended, or its deadline would pass during
+// the wait, so the answers in hand are the result.
+func (c *Client) waitToResend(ctx context.Context, notifier *retryNotifier, resends int, refusal *Error) bool {
+	delay := c.retryWait(resends + 1)
+	notifier.refused(ctx, resends, refusal, delay)
+	if deadline, ok := ctx.Deadline(); ok && time.Now().Add(delay).After(deadline) {
+		return false
+	}
+	wait := time.NewTimer(delay)
+	defer wait.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-wait.C:
+		// Both cases can be ready at once, and select picks one of them at random.
+		return ctx.Err() == nil
+	}
 }

@@ -7398,7 +7398,7 @@
       "group": "ring",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "replace_node takes node_id and data_addr, the member's own address, and gives a down or dead member's identity back to the node that lost its data there (BUG-0870). accept_loss is absent unless the operator accepts losing the pairs only that member held.",
+      "notes": "replace_node takes node_id and data_addr, the member's own address, and gives a down or dead member's identity back to the node that lost its data there. accept_loss is absent unless the operator accepts losing the pairs only that member held.",
       "topology": "static",
       "replay": false,
       "request": {
@@ -14149,14 +14149,14 @@
       "group": "ring",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "An update's field entry is the operator code, the 2-byte field id, a 4-byte value length and the value, one entry per field id in request order. The codes are 0x01 set (a typed value), 0x02 unset (the value is BSON null), 0x03 inc, 0x04 mul, 0x05 push and 0x06 add to set (an array), 0x07 min and 0x08 max, and 0x09 rename, whose value is the 2-byte target field id and no type byte. The reply is the ordinary write acknowledgement.",
+      "notes": "An update's field entry is the operator code, the 2-byte field id, a 4-byte value length and the value, one entry per field id in request order. The codes are 0x01 set (a typed value), 0x02 unset (it names the field and carries nothing, so its length is zero), 0x03 inc, 0x04 mul, 0x05 push and 0x06 add to set (an array), 0x07 min and 0x08 max, and 0x09 rename, whose value is the 2-byte target field id and no type byte. The reply is the ordinary write acknowledgement.",
       "topology": "static",
       "replay": false,
       "request": {
         "opcode": 220,
         "opcode_name": "RING_KEYED",
         "request_id_hex": "766563746f722d69642d76310000246a",
-        "payload_hex": "0000000000000004000000000000000900001388021f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000009020002000000010a0300030000000510020000000400040000000510030000000500050000000f040e000000023000020000006300000600060000000f040e0000000230000200000064000007000700000005100100000008000800000005100900000009000900000002000a01000a0000000d0208000000736869707065640000",
+        "payload_hex": "0000000000000004000000000000000900001388021f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000009020002000000000300030000000510020000000400040000000510030000000500050000000f040e000000023000020000006300000600060000000f040e0000000230000200000064000007000700000005100100000008000800000005100900000009000900000002000a01000a0000000d0208000000736869707065640000",
         "allowed_fields": []
       },
       "response": {
@@ -19358,6 +19358,890 @@
         "message_contains": [
           "is not supported in this release",
           "Nothing was changed"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: describe a member that is catching up",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_node on a member that is behind also answers catch_up after password_key and before host: pairs_behind, how many of its copies are not yet proven current with their owners; held, how many pairs it owns are held until it has caught up; seeding, how many pairs are still being copied to it; and checked, whether it has looked since it started. All four are always written, so 0 and false are answers and not absences, and a driver reads checked false as counts that say nothing yet.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000024f0",
+        "payload_json": {
+          "cmd": "describe_node"
+        },
+        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000024f0",
+        "payload_hex": "c702000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d61000276657273696f6e0006000000646576656c0012757074696d655f6d730080ee360000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d62001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a323261343830353135393463313934396465656437303430383530633166306638373634353337663531393162653536373332643136613534633164383135330002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000363617463685f757000440000001270616972735f626568696e640060000000000000001268656c640060000000000000001273656564696e6700020000000000000008636865636b656400010003686f737400b60000001063707573000400000010686f73745f637075730008000000016c6f61645f3100000000000000e03f016c6f61645f35009a9999999999d93f016c6f61645f313500333333333333d33f126d656d5f75736564000000004000000000126d656d5f746f74616c000000000002000000026d656d5f736f757263650005000000686f7374001270726f636573735f757365640000000010000000001270726f636573735f6c696d69740000000000010000000000",
+        "payload_json": {
+          "cmd": "describe_node",
+          "node_id": "node-a",
+          "version": "devel",
+          "uptime_ms": {
+            "$numberLong": "3600000"
+          },
+          "member_state": "active",
+          "members": {
+            "$numberInt": "3"
+          },
+          "voters": {
+            "$numberInt": "3"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "leader": "node-b",
+          "default_rf": {
+            "$numberInt": "2"
+          },
+          "serving": "ok",
+          "state_range": "1-4",
+          "key_id": "SHA256:22a48051594c1949deed7040850c1f0f8764537f5191be56732d16a54c1d8153",
+          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
+          "cluster_version": {
+            "$numberInt": "4"
+          },
+          "password_key": "held",
+          "catch_up": {
+            "pairs_behind": {
+              "$numberLong": "96"
+            },
+            "held": {
+              "$numberLong": "96"
+            },
+            "seeding": {
+              "$numberLong": "2"
+            },
+            "checked": true
+          },
+          "host": {
+            "cpus": {
+              "$numberInt": "4"
+            },
+            "host_cpus": {
+              "$numberInt": "8"
+            },
+            "load_1": {
+              "$numberDouble": "0.5"
+            },
+            "load_5": {
+              "$numberDouble": "0.4"
+            },
+            "load_15": {
+              "$numberDouble": "0.3"
+            },
+            "mem_used": {
+              "$numberLong": "1073741824"
+            },
+            "mem_total": {
+              "$numberLong": "8589934592"
+            },
+            "mem_source": "host",
+            "process_used": {
+              "$numberLong": "268435456"
+            },
+            "process_limit": {
+              "$numberLong": "4294967296"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "version",
+          "uptime_ms",
+          "member_state",
+          "members",
+          "voters",
+          "epoch",
+          "leader",
+          "default_rf",
+          "serving",
+          "state_range",
+          "refused_peers[]",
+          "key_id",
+          "cluster_identity",
+          "cluster_version",
+          "password_key",
+          "catch_up.pairs_behind",
+          "catch_up.held",
+          "catch_up.seeding",
+          "catch_up.checked",
+          "host.cpus",
+          "host.host_cpus",
+          "host.load_1",
+          "host.load_5",
+          "host.load_15",
+          "host.mem_used",
+          "host.mem_total",
+          "host.mem_source",
+          "host.process_used",
+          "host.process_limit"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring error: UNAVAILABLE of a write, not_applied",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "write_outcome not_applied: the node took no position and wrote nothing (a held pair, a pair that is not ready, a bucket it cannot yet resolve), so the write can be sent again, under the same request id or a new one, and no dedupe window is needed. The member is the last member of the error, after detail, and only UNAVAILABLE carries it. An older node writes the frame without it; read that as unknown.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d7631000024f2",
+        "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024f2",
+        "payload_hex": "ea00000010636f64650006000000026d65737361676500af00000074686520696e7365727420696e746f206170702e5573657220776173206e6f74206f726465726564206865726520626563617573652074686520706169722069732068656c6420666f7220612068616e646f66662e204e6f7468696e6720776173207772697474656e2e20526574727920697420696e206120666577207365636f6e64733a20612072657472792077697468207468652073616d6520726571756573742069642069732073616665000277726974655f6f7574636f6d65000c0000006e6f745f6170706c6965640000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the insert into app.User was not ordered here because the pair is held for a handoff. Nothing was written. Retry it in a few seconds: a retry with the same request id is safe",
+          "write_outcome": "not_applied"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "write_outcome": "not_applied",
+        "message_contains": [
+          "same request id"
+        ]
+      }
+    },
+    {
+      "name": "ring error: UNAVAILABLE of a write, applied",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "write_outcome applied: the write took its position and the node could not return its result (here the apply failed after the log append and the pair is replaying). Send the same request id again and the owner answers from its dedupe entry; a new request id would apply the write twice, so never resend a push, pop, take, claim or inc under a new one.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d7631000024f4",
+        "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024f4",
+        "payload_hex": "e100000010636f64650006000000026d65737361676500aa00000074686520777269746520746f206170702e557365722069732064757261626c6520617420343a393832313320627574206170706c79696e67206974206661696c65642c20736f20697420686173206e6f20726573756c742e2052657472792069742077697468207468652073616d65207265717565737420696420746f20726561642069747320616e73776572206f6e636520746865207061697220686173207265636f7665726564000277726974655f6f7574636f6d6500080000006170706c6965640000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the write to app.User is durable at 4:98213 but applying it failed, so it has no result. Retry it with the same request id to read its answer once the pair has recovered",
+          "write_outcome": "applied"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "write_outcome": "applied",
+        "message_contains": [
+          "same request id"
+        ]
+      }
+    },
+    {
+      "name": "ring error: UNAVAILABLE of a write, unknown",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "write_outcome unknown: the node cannot tell whether the write took effect (a store sync that failed after the commit, a forward whose connection broke, any error the node did not classify). Read the document first, or resend only an idempotent write under the same request id. The absence of the member means the same.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d7631000024f6",
+        "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024f6",
+        "payload_hex": "e000000010636f64650006000000026d65737361676500a9000000706f736974696f6e20343a3938323133206f6620726571756573742030306131206973206170706c6965642c2062757420746865206e6f64652073746f726520636f756c64206e6f742073796e6320697420746f206469736b2c20736f207768657468657220697420737572766976657320612072657374617274206973206e6f74206b6e6f776e3b2072657472792077697468207468652073616d652072657175657374206964000277726974655f6f7574636f6d650008000000756e6b6e6f776e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "position 4:98213 of request 00a1 is applied, but the node store could not sync it to disk, so whether it survives a restart is not known; retry with the same request id",
+          "write_outcome": "unknown"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "write_outcome": "unknown",
+        "message_contains": [
+          "same request id"
+        ]
+      }
+    },
+    {
+      "name": "ring batch: the not-attempted tail carries not_applied",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "Each refused operation of a batch carries the write_outcome of its own refusal, inside its error bytes: the operations the deadline never reached say not_applied, and the operation that ran is a reply, which has no error and so no member. The frame stays a RING_REPLY with outcome partial.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 224,
+        "opcode_name": "RING_BATCH",
+        "request_id_hex": "766563746f722d69642d7631000024f8",
+        "payload_hex": "000000000000000400000000000000090000138803031f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100031f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100031f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000024f8",
+        "payload_hex": "aa0200001265706f63680004000000000000001273746174655f736571000900000000000000026f7574636f6d6500080000007061727469616c0004616e73776572730065020000033000a1000000057265706c79009000000000900000000277726974655f6f7574636f6d6500080000006170706c6965640010636f706965735f636f6e6669726d65640001000000027365727665645f627900070000006e6f64652d610002706f736974696f6e0008000000343a3938323133000269640004000000616461001265706f63680004000000000000001273746174655f7365710009000000000000000000033100db000000056572726f7200ca00000000ca00000010636f64650006000000026d657373616765008f0000006f7065726174696f6e206e6f7420617474656d707465643a20746865206261746368277320646561646c696e6520776173207370656e74206265666f726520697420737461727465642e20497420776173206e6f74206170706c6965642e20526573656e64207468652077686f6c65206672616d652077697468207468652073616d652072657175657374206964000277726974655f6f7574636f6d65000c0000006e6f745f6170706c696564000000033200db000000056572726f7200ca00000000ca00000010636f64650006000000026d657373616765008f0000006f7065726174696f6e206e6f7420617474656d707465643a20746865206261746368277320646561646c696e6520776173207370656e74206265666f726520697420737461727465642e20497420776173206e6f74206170706c6965642e20526573656e64207468652077686f6c65206672616d652077697468207468652073616d652072657175657374206964000277726974655f6f7574636f6d65000c0000006e6f745f6170706c6965640000000000",
+        "payload_json": {
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          },
+          "outcome": "partial",
+          "answers": [
+            {
+              "reply": {
+                "$binary": {
+                  "base64": "kAAAAAJ3cml0ZV9vdXRjb21lAAgAAABhcHBsaWVkABBjb3BpZXNfY29uZmlybWVkAAEAAAACc2VydmVkX2J5AAcAAABub2RlLWEAAnBvc2l0aW9uAAgAAAA0Ojk4MjEzAAJpZAAEAAAAYWRhABJlcG9jaAAEAAAAAAAAABJzdGF0ZV9zZXEACQAAAAAAAAAA",
+                  "subType": "00"
+                }
+              }
+            },
+            {
+              "error": {
+                "$binary": {
+                  "base64": "ygAAABBjb2RlAAYAAAACbWVzc2FnZQCPAAAAb3BlcmF0aW9uIG5vdCBhdHRlbXB0ZWQ6IHRoZSBiYXRjaCdzIGRlYWRsaW5lIHdhcyBzcGVudCBiZWZvcmUgaXQgc3RhcnRlZC4gSXQgd2FzIG5vdCBhcHBsaWVkLiBSZXNlbmQgdGhlIHdob2xlIGZyYW1lIHdpdGggdGhlIHNhbWUgcmVxdWVzdCBpZAACd3JpdGVfb3V0Y29tZQAMAAAAbm90X2FwcGxpZWQAAA==",
+                  "subType": "00"
+                }
+              }
+            },
+            {
+              "error": {
+                "$binary": {
+                  "base64": "ygAAABBjb2RlAAYAAAACbWVzc2FnZQCPAAAAb3BlcmF0aW9uIG5vdCBhdHRlbXB0ZWQ6IHRoZSBiYXRjaCdzIGRlYWRsaW5lIHdhcyBzcGVudCBiZWZvcmUgaXQgc3RhcnRlZC4gSXQgd2FzIG5vdCBhcHBsaWVkLiBSZXNlbmQgdGhlIHdob2xlIGZyYW1lIHdpdGggdGhlIHNhbWUgcmVxdWVzdCBpZAACd3JpdGVfb3V0Y29tZQAMAAAAbm90X2FwcGxpZWQAAA==",
+                  "subType": "00"
+                }
+              }
+            }
+          ]
+        },
+        "fields": [
+          "write_outcome",
+          "copies_confirmed",
+          "served_by",
+          "position",
+          "id",
+          "found",
+          "elements",
+          "keys",
+          "priorities",
+          "scores",
+          "scanned",
+          "skipped",
+          "entries",
+          "lease",
+          "count",
+          "more",
+          "cursor",
+          "deduped",
+          "reason",
+          "guard_field",
+          "document",
+          "document_truncated",
+          "epoch",
+          "state_seq",
+          "outcome",
+          "answers",
+          "expanded",
+          "expand_filtered",
+          "served_from",
+          "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring error refused: write_outcome with a word outside the three",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "write_outcome is not_applied, applied or unknown. Any other word, applied_degraded included (a degraded data write is a success), is not an error a driver may act on.",
+      "topology": "static",
+      "replay": false,
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024fa",
+        "payload_hex": "5900000010636f64650006000000026d6573736167650024000000746865207772697465206d6179206e6f742068617665206265656e206170706c696564000277726974655f6f7574636f6d6500060000006d617962650000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the write may not have been applied",
+          "write_outcome": "maybe"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "refuse": {
+        "direction": "error",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring error refused: write_outcome empty",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "An empty write_outcome is refused: the member is absent when the server has nothing to say, never written empty.",
+      "topology": "static",
+      "replay": false,
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024fb",
+        "payload_hex": "5400000010636f64650006000000026d6573736167650024000000746865207772697465206d6179206e6f742068617665206265656e206170706c696564000277726974655f6f7574636f6d6500010000000000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the write may not have been applied",
+          "write_outcome": ""
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "refuse": {
+        "direction": "error",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring error refused: write_outcome before detail",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "write_outcome is the last member of the error, after detail. Placed before it the payload has no canonical layout and is refused, on any code.",
+      "topology": "static",
+      "replay": false,
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024fc",
+        "payload_hex": "ae00000010636f64650013000000026d657373616765001c000000736c6f7420353733372062656c6f6e677320746f206e6f64652d62000277726974655f6f7574636f6d65000c0000006e6f745f6170706c696564000364657461696c004f000000026f776e657200070000006e6f64652d6200026f776e65725f61646472000f0000003139322e302e322e323a34343333001265706f636800040000000000000010736c6f7400691600000000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "19"
+          },
+          "message": "slot 5737 belongs to node-b",
+          "write_outcome": "not_applied",
+          "detail": {
+            "owner": "node-b",
+            "owner_addr": "192.0.2.2:4433",
+            "epoch": {
+              "$numberLong": "4"
+            },
+            "slot": {
+              "$numberInt": "5737"
+            }
+          }
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "refuse": {
+        "direction": "error",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring error: write_outcome on another code decodes",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "The decoder takes write_outcome on any code, after detail, though a server writes it on UNAVAILABLE only: a later widening to another code is not a wire change. A driver ignores a member it has no use for on a code it does not branch on.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d7631000024fd",
+        "payload_hex": "0000000000000004000000000000000900001388011f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000000090204000000616461000001000200000009020400000041646100",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024fd",
+        "payload_hex": "ae00000010636f64650013000000026d657373616765001c000000736c6f7420353733372062656c6f6e677320746f206e6f64652d62000364657461696c004f000000026f776e657200070000006e6f64652d6200026f776e65725f61646472000f0000003139322e302e322e323a34343333001265706f636800040000000000000010736c6f740069160000000277726974655f6f7574636f6d65000c0000006e6f745f6170706c6965640000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "19"
+          },
+          "message": "slot 5737 belongs to node-b",
+          "detail": {
+            "owner": "node-b",
+            "owner_addr": "192.0.2.2:4433",
+            "epoch": {
+              "$numberLong": "4"
+            },
+            "slot": {
+              "$numberInt": "5737"
+            }
+          },
+          "write_outcome": "not_applied"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 19,
+        "name": "NOT_OWNER",
+        "write_outcome": "not_applied",
+        "message_contains": [
+          "node-b"
+        ]
+      }
+    },
+    {
+      "name": "ring keyed: a claim on a node that is stopping",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "STOPPING (0x2C, exit 8) is decided before the write takes effect, for every write kind (a claim here, and as well an insert, a push or an increment): the node drains its copies before it exits and wrote nothing. A driver sends the same request again under the same request id until its deadline; the retry is answered by the node after its restart, or by the slot's new owner, and an operation that was applied answers deduped.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d7631000024ff",
+        "payload_hex": "0000000000000004000000000000000900001388061f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000050001000000000000000000000000000000000000000000000000",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000024ff",
+        "payload_hex": "9901000010636f6465002c000000026d657373616765007d0100006e6f6465206e6f64652d622069732073746f7070696e6720616e64206f7264657273206e6f206e657720777269746573207768696c652069747320636f70696573206361746368207570207769746820776861742069742068617320616c72656164792061636b6e6f776c6564676564202873746f705f647261696e5f6d732038303030292e205468697320617474656d707420776173206e6f74207772697474656e2e2053656e642074686520777269746520616761696e2077697468207468652073616d6520726571756573742069642c20776869636820697320736166653a206e6f64652d6220616e737765727320616761696e2061667465722069742072657374617274732c20616e642074686520636c7573746572206d6f7665732069747320736c6f747320746f20616e6f7468657220636f7079206f6e636520697420697320636f6d6d697474656420646f776e2e2052756e20276e6f6465732720746f20736565207768657265206e6f64652d62207374616e64730000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "44"
+          },
+          "message": "node node-b is stopping and orders no new writes while its copies catch up with what it has already acknowledged (stop_drain_ms 8000). This attempt was not written. Send the write again with the same request id, which is safe: node-b answers again after it restarts, and the cluster moves its slots to another copy once it is committed down. Run 'nodes' to see where node-b stands"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 44,
+        "name": "STOPPING",
+        "message_contains": [
+          "stopping",
+          "same request id"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: create_bucket that did not start",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "write_outcome not_applied on a create_bucket: the first write of the create (the reverse-index document) was refused before it took a position, so nothing was stored and the same create can be sent again. This is the only step of a create that may say not_applied; the member is the last member of the error and only UNAVAILABLE carries it.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002501",
+        "payload_json": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "User",
+          "fields": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Purchases",
+              "type": "fifoStore"
+            }
+          ]
+        },
+        "payload_hex": "a200000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500050000005573657200046669656c6473005d00000003300025000000026e616d6500050000004e616d650002747970650007000000737472696e6700000331002d000000026e616d65000a000000507572636861736573000274797065000a0000006669666f53746f726500000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d763100002501",
+        "payload_hex": "5301000010636f64650006000000026d657373616765001801000074686520726576657273652d696e64657820696e73657274206f66206275636b65742022557365722220696e20646174616261736520226170702220776173206e6f74206f726465726564206865726520626563617573652069747320706169722069732068656c643a20612068616e646f66662069732066696e697368696e672e2052756e2027637265617465206275636b6574205573657220696e20617070207b20e280a6207d2720616761696e206f6e636520746861742068617320656e6465643a206974206973207361666520746f207265706561742c20616e6420276e6f646573272073686f77732077686574686572206120636f707920746865207061697220776169747320666f7220697320646f776e000277726974655f6f7574636f6d65000c0000006e6f745f6170706c6965640000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the reverse-index insert of bucket \"User\" in database \"app\" was not ordered here because its pair is held: a handoff is finishing. Run 'create bucket User in app { … }' again once that has ended: it is safe to repeat, and 'nodes' shows whether a copy the pair waits for is down",
+          "write_outcome": "not_applied"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "write_outcome": "not_applied",
+        "message_contains": [
+          "create bucket User in app"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: create_bucket unknown outcome",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "write_outcome unknown on a create_bucket: the node cannot tell whether the write it just made took effect. Send the same create again; it is safe to repeat, because every step is a state check followed by a write.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002503",
+        "payload_json": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "User",
+          "fields": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Purchases",
+              "type": "fifoStore"
+            }
+          ]
+        },
+        "payload_hex": "a200000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500050000005573657200046669656c6473005d00000003300025000000026e616d6500050000004e616d650002747970650007000000737472696e6700000331002d000000026e616d65000a000000507572636861736573000274797065000a0000006669666f53746f726500000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d763100002503",
+        "payload_hex": "cb00000010636f64650006000000026d657373616765009400000074686520726576657273652d696e64657820696e73657274206f66206275636b65742022557365722220696e2064617461626173652022617070222068617320616e20756e6b6e6f776e206f7574636f6d652e2052657472792027637265617465206275636b6574205573657220696e20617070207b20e280a6207d273a206974206973207361666520746f20726570656174000277726974655f6f7574636f6d650008000000756e6b6e6f776e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the reverse-index insert of bucket \"User\" in database \"app\" has an unknown outcome. Retry 'create bucket User in app { … }': it is safe to repeat",
+          "write_outcome": "unknown"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "write_outcome": "unknown",
+        "message_contains": [
+          "create bucket User in app"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: create_bucket that partly ran",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "write_outcome unknown on a create_bucket whose second write was refused: the reverse-index document of the first write is already stored, so the create has changed something and never says not_applied. Send the same create again and it finishes.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002505",
+        "payload_json": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "User",
+          "fields": [
+            {
+              "name": "Name",
+              "type": "string"
+            },
+            {
+              "name": "Purchases",
+              "type": "fifoStore"
+            }
+          ]
+        },
+        "payload_hex": "a200000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500050000005573657200046669656c6473005d00000003300025000000026e616d6500050000004e616d650002747970650007000000737472696e6700000331002d000000026e616d65000a000000507572636861736573000274797065000a0000006669666f53746f726500000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d763100002505",
+        "payload_hex": "4d01000010636f64650006000000026d6573736167650016010000746865206465636c61726174696f6e20696e73657274206f66206275636b65742022557365722220696e20646174616261736520226170702220776173206e6f74206f726465726564206865726520626563617573652069747320706169722069732068656c643a20612068616e646f66662069732066696e697368696e672e2052756e2027637265617465206275636b6574205573657220696e20617070207b20e280a6207d2720616761696e206f6e636520746861742068617320656e6465643a206974206973207361666520746f207265706561742c20616e6420276e6f646573272073686f77732077686574686572206120636f707920746865207061697220776169747320666f7220697320646f776e000277726974655f6f7574636f6d650008000000756e6b6e6f776e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "6"
+          },
+          "message": "the declaration insert of bucket \"User\" in database \"app\" was not ordered here because its pair is held: a handoff is finishing. Run 'create bucket User in app { … }' again once that has ended: it is safe to repeat, and 'nodes' shows whether a copy the pair waits for is down",
+          "write_outcome": "unknown"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail",
+          "write_outcome"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 6,
+        "name": "UNAVAILABLE",
+        "write_outcome": "unknown",
+        "message_contains": [
+          "create bucket User in app"
         ]
       }
     }

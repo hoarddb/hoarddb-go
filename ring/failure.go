@@ -247,13 +247,17 @@ func (e *unreadableReply) Unwrap() error { return e.cause }
 //     decode, a reply that names another command, a frame that is not a reply, or a batch reply
 //     that names another number of answers than the frame carried. A frame arrived, so the write
 //     may have been applied, whatever this client can make of it;
-//   - a write whose sends ended on the server's answered UNAVAILABLE, which a lone keyed call, a
-//     batch and an admin command return declared unknown. On the ring surface that answer is also
-//     the answer of a write that is already applied or whose apply failed
-//     (cluster/wire/ringserve.go:ringRefusalOf, cluster/wire/writepath.go:notSyncedAnswer), and the
-//     ring error frame carries no outcome, so no reader can tell those apart from the refusals
-//     that wrote nothing. A read has no effect to be unsure of, so its UNAVAILABLE stays a plain
-//     refusal.
+//   - a write whose sends ended on the server's answered UNAVAILABLE when the frame did not say
+//     whether it applied: a lone keyed call and an admin command return it declared unknown, and so
+//     does a batch frame the server refused whole. The ring error frame carries a write_outcome word
+//     for a keyed write and a batch operation: not_applied and applied are stated and are not
+//     unknown (see [Error.Outcome] and [WriteOutcomeOf]); unknown, and no word (an older node, or an
+//     admin command, which never carries one), leave the outcome unknown. A read has no effect to
+//     be unsure of, so its UNAVAILABLE stays a plain refusal.
+//
+// False does not mean the write was not applied. A refusal that states no outcome (an older
+// node's refusal that is not an UNAVAILABLE, a read, an admin command) is not declared unknown, and a
+// refusal that says applied or not_applied is not unknown either: ask [WriteOutcomeOf] what the server said, and read the state back when it says nothing.
 //
 // It is false for nil, for every other refusal a server sent, for a Client that was closed, and for
 // a request that never left this process: a dial that failed, a deadline or cancel that came

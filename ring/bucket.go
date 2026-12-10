@@ -143,6 +143,7 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 		return ringwire.RingReply{}, err
 	}
 	refreshedSchema, redescribed, relearned := false, false, false
+	var trail outcomeTrail // spans every callKeyed under this request id
 	for {
 		request, err := build(info)
 		var undeclared undeclaredField
@@ -165,7 +166,7 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 		if err != nil {
 			return ringwire.RingReply{}, fmt.Errorf("ring: encoding the request for %s: %w", b.where(), err)
 		}
-		payload, err := b.client.callKeyed(ctx, b, request, id, body)
+		payload, err := b.client.callKeyed(ctx, b, request, id, body, &trail)
 		if declaredUnknownOutcome(err) {
 			// The write may have applied: the refusal inside is not a reason to send it again.
 			return ringwire.RingReply{}, err
@@ -175,7 +176,7 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 			// One frame per call: the refusal goes back as it came. Forgetting the header
 			// makes the next call describe the bucket, so the caller is not stuck on it.
 			b.client.headers.forget(b.database, b.bucket)
-			return ringwire.RingReply{}, err
+			return ringwire.RingReply{}, foldTrail(err, id, &trail)
 		}
 		if errors.As(err, &refusal) && refusal.Code == ringwire.CodeSchemaNotCurrent && !refreshedSchema {
 			refreshedSchema = true
@@ -197,7 +198,7 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 			}
 		}
 		if err != nil {
-			return ringwire.RingReply{}, err
+			return ringwire.RingReply{}, foldTrail(err, id, &trail)
 		}
 		reply, err := ringwire.DecodeRingReply(payload)
 		if err != nil {

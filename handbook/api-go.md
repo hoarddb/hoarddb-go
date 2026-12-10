@@ -213,6 +213,19 @@ structured `Detail` for the codes that define one (`NOT_OWNER`, `STALE_EPOCH`, `
 ErrNotFound)` is true for `NOT_FOUND`, an expired one included. The codes and what to retry are
 `errors.md`.
 
+`*Error` also carries `Outcome`, the `write_outcome` word of the error frame (`ringwire.WriteNotApplied`,
+`WriteApplied` or `WriteUnknown`) for a keyed write or a batch operation that was refused `UNAVAILABLE`, and
+nothing for a read, an admin command or an older node. Ask the one question with:
+
+```go
+func WriteOutcomeOf(err error) (ringwire.WriteOutcome, bool) // ok: the outcome is stated; false is never "not applied"
+```
+
+`ok` is true for a refusal that carries the member and for a write the driver declared unknown
+(`IsUnknownOutcome`); the word then is `unknown`. The driver resends a write after `not_applied` and a batch
+frame whose every `UNAVAILABLE` answer is `not_applied`, under the same request ID (`errors.md` section 6); a
+write that ends on `applied` comes back as the refusal and is not `IsUnknownOutcome`.
+
 **To retry a write whose outcome you do not know** (a timeout, a dropped connection, `UNAVAILABLE`), take
 a request ID once and send every attempt under it:
 

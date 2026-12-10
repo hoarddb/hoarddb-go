@@ -60,8 +60,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 316 {
-		t.Errorf("the corpus has %d vectors, want 316", len(file.Vectors))
+	if len(file.Vectors) != 329 {
+		t.Errorf("the corpus has %d vectors, want 329", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)

@@ -1185,14 +1185,14 @@ func verbInfo(ctx context.Context, client *hoarddb.Client, request requestOf, ve
 		Name: reported.text("name"), Type: hoarddb.StoreType(reported.text("type")), Entries: reported.number("entries"),
 		Stores: stores, StoreFields: fields, ReplicationFactor: int(reported.number("replication_factor")), Inherited: inherited,
 	}
-	want.BucketCopies.InSync = int(reported.number("in_sync"))
-	want.BucketCopies.State = reported.text("state")
+	want.InSync = int(reported.number("in_sync"))
+	want.State = reported.text("state")
 	for _, name := range anyList(row["not_in_sync"]) {
-		want.BucketCopies.NotInSync = append(want.BucketCopies.NotInSync, fmt.Sprint(name))
+		want.NotInSync = append(want.NotInSync, fmt.Sprint(name))
 	}
 	for _, entry := range anyList(row["pending_copies"]) {
 		member, _ := entry.(map[string]any)
-		want.BucketCopies.PendingCopies = append(want.BucketCopies.PendingCopies,
+		want.PendingCopies = append(want.PendingCopies,
 			hoarddb.PendingCopy{Node: fmt.Sprint(member["node"]), Since: requestOf{tree: member}.number("since")})
 	}
 	if !reflect.DeepEqual(*got, want) {

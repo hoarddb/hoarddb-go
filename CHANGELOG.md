@@ -1,5 +1,56 @@
 # Changelog
 
+## Unreleased (needs a hoarddb-wire release after v0.5.0 that carries `write_outcome`)
+
+### Changed
+
+- **The driver retries `STOPPING`.** A node in a clean stop refuses a write with `STOPPING` before it orders it, so
+  nothing was written. The driver sends the request again, a push, pop, take, claim or increment included, under the
+  call's one request ID and with the backoff of `UNAVAILABLE`, until the deadline. A call that ends on it returns the
+  refusal, not an unknown outcome, unless an earlier attempt left the outcome unknown. `create_database` and
+  `create_bucket` repeat on it; an alter or a drop is sent once. Needs the hoarddb-wire release that carries
+  `CodeStopping`, and `describe_node` of a stopping node needs the same release for the serving word `stopping`.
+- **The driver reads `write_outcome` on the ring error frame.** A node writes it on an `UNAVAILABLE` that answers a
+  keyed write or an operation of a batch, and says what it knows: `not_applied` (nothing was written), `applied`
+  (the write took its position) or `unknown`. `ring.Error` has a new field `Outcome` (a `ringwire.WriteOutcome`),
+  and the new `ring.WriteOutcomeOf(err)` returns the word and whether the outcome is stated: stated for a refusal
+  that carries the member and for a write the driver declared unknown, not stated for an older server, a read, an
+  admin command or a refusal whose code is its own contract. Not stated is never `not_applied`.
+  - **`not_applied` is resent for any write.** A push, pop, take, claim or increment answered `UNAVAILABLE` with
+    `not_applied` is sent again, under the call's one request ID and with the same backoff, until the caller's
+    deadline (`Options.NoResend` still stops it). Before this release those writes were declared unknown at once.
+  - **`applied` is never resent for a write that would apply twice.** The call returns the `*Error` with
+    `Outcome` `applied`, and `IsUnknownOutcome` is false for it. A write the owner dedupes is resent as before.
+  - **`unknown` and no member are unchanged**: only a write the owner dedupes is resent, and any other write is
+    declared unknown with the request ID to retry with. `IsUnknownOutcome`'s fifth case, a write whose sends ended
+    on an answered `UNAVAILABLE`, now holds only for those two.
+  - **The word describes one frame, not the request.** A retry whose first attempt applied can meet a hold and
+    answer `not_applied`. The driver keeps the least certain word across all the attempts of one request ID
+    (`unknown` over `applied` over `not_applied`), counts an absent member as `unknown`, and resends only under
+    that ID. A write that ends on `UNAVAILABLE` after only `not_applied` answers comes back as the refusal, not as
+    unknown.
+  - **A batch frame is resent whole when every `UNAVAILABLE` answer in it is `not_applied`**, under the frame's
+    request ID, with backoff, until the deadline. The operations that applied the first time answer `Deduped` with
+    the result the owner stored, and an operation whose stored result was too large answers `DocumentTruncated`.
+    A frame with any `UNAVAILABLE` answer that says `applied`, `unknown` or nothing is not resent, and each
+    refused `BatchAnswer.Err` carries its `Outcome`. **This resend depends on the owner's dedupe window**, the last
+    8,192 applied records per slot and database: a busy pair can outrun it, and an operation that applied is then
+    applied again. Set `Options.NoResend` to send each frame once.
+  - A read, a list, a get-many and an admin command are never read for the member: a read's refusal has no
+    `Outcome`, and an admin write that ends on `UNAVAILABLE` is declared unknown as before.
+  - An error frame whose `write_outcome` is malformed (a word outside the three, an empty string, not a string, or
+    not the last member) is not a ring error. For a keyed write or a batch it is an answer the client could not use,
+    so `IsUnknownOutcome` is true, and the message names `write_outcome`.
+  - Drivers before v0.1.2 pin a wire module that cannot read the new frame; use v0.1.2 or later.
+
+### Fixed
+
+- **A claim refused `NOT_OWNER` by an old view is sent once more to the owner.** A node that does not own the slot
+  refuses a claim instead of forwarding it, so the first claim on a database the client's view did not list yet (the
+  usual create-the-database-then-claim flow) failed with `NOT_OWNER`. On `NOT_OWNER` or `STALE_EPOCH` for a claim the
+  driver now fetches the view at once and sends the claim once more, under the same request ID, to the owner the
+  view names. A second refusal is returned. Not with `Options.NoResend`. Every other keyed call is unchanged.
+
 ## v0.5.0 (2026-12-09, needs hoarddb-wire v0.5.0)
 
 ### Changed

@@ -14,7 +14,10 @@
 
 package ring
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 // TestTheViewIsFetchedOnceAndDialsNothing: the Client fetches the view it routes with once, from
 // the dialled node, and building it opens no connection: a member's first connection is paid for
@@ -79,5 +82,25 @@ func TestAFailedViewFetchIsNotRetriedAtOnce(t *testing.T) {
 	}
 	if asked := scene.topologyAsked("node-a"); len(asked) != 1 {
 		t.Fatalf("the dialled node saw %d topology requests, want 1: a failed fetch waits %v before the next", len(asked), viewRetryEvery)
+	}
+}
+
+// TestConcurrentReplaceViewNeverStoresTheOlder: the background poll and a claim's synchronous
+// poll both call replaceView (BUG-1123). Whatever order two racing calls run in, the newer view
+// is the one held at the end.
+func TestConcurrentReplaceViewNeverStoresTheOlder(t *testing.T) {
+	scene := newRouteScene(t)
+	first := scene.client.routingView(testContext(t))
+	for round := 0; round < 200; round++ {
+		older, newer := *first.topology, *first.topology
+		older.StateSeq, newer.StateSeq = int64(100+2*round), int64(101+2*round)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); scene.client.replaceView(&newer) }()
+		go func() { defer wg.Done(); scene.client.replaceView(&older) }()
+		wg.Wait()
+		if got := scene.client.view.Load().topology.StateSeq; got != newer.StateSeq {
+			t.Fatalf("round %d: the held view has state_seq %d, want the newer %d", round, got, newer.StateSeq)
+		}
 	}
 }
