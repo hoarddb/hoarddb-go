@@ -49,6 +49,41 @@ func runBannedNameCheck(t *testing.T, readme string) (int, string) {
 	}
 }
 
+// runComplianceCheck runs the script on this module with one step selected, and
+// returns its exit code and output.
+func runComplianceCheck(t *testing.T, step string) (int, string) {
+	t.Helper()
+	script, err := filepath.Abs("scripts/compliance-check.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("bash", script, "--only", step)
+	output, err := command.CombinedOutput()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, string(output)
+	case errors.As(err, &exit):
+		return exit.ExitCode(), string(output)
+	default:
+		t.Fatalf("running %s: %v\n%s", script, err, output)
+		return -1, ""
+	}
+}
+
+// TestComplianceCheckPassesOnTheModule runs the check on this tree rather than
+// on a scratch copy, so the gate `go test ./...` fails the day the module names
+// another database product or grows a dependency it may not have. The licence
+// step is left out: it runs a pinned go-licenses, which needs the network and a
+// writable module cache the first time, so it stays a pre-push run.
+func TestComplianceCheckPassesOnTheModule(t *testing.T) {
+	for _, step := range []string{"names", "deps"} {
+		if code, output := runComplianceCheck(t, step); code != 0 {
+			t.Errorf("this module should pass the %s step; exit %d:\n%s", step, code, output)
+		}
+	}
+}
+
 // TestComplianceCheckFailsOnABannedName plants another database's name in a
 // scratch README: the check must exit 1 and name the file. A clean README is
 // the control, so a script that always fails would not pass this test.

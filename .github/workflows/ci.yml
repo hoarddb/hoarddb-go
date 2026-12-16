@@ -27,3 +27,10 @@ jobs:
           go-version-file: go.mod
       # -short skips the tests that need a running hoardDB server.
       - run: go vet ./... && go test -short ./...
+      # The module's .golangci.yml (the root of this checkout). Pinned to the
+      # version the server side pins, so one linter version judges both
+      # codebases; the local run is golangci-lint run ./... from the module root.
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.13.2
+          args: ./...

@@ -28,8 +28,11 @@ package ring
 //	The connection ended while the call        all      ended        advances if never answered   see "ended" below           fails; outcome unknown
 //	waited (read error, server closed it)
 //	No answer before the caller's deadline     all      kept         none                         unchanged                   fails; outcome unknown
-//	The server answered with a refusal         all      kept,        reset                        reachable                   the refusal is returned
-//	(any ring error)                                    proven
+//	The server answered with a refusal         all      kept,        reset                        reachable                   the refusal is returned;
+//	(any ring error)                                    proven                                                              UNAVAILABLE to a write
+//	                                                                                                                        is returned declared
+//	                                                                                                                        unknown (it may have
+//	                                                                                                                        been applied)
 //	A dial was cut off by the caller's own     none     none         none                         unchanged                   fails
 //	deadline or cancel
 //	A dial failed: refused, timed out, reset   none     none         advances                     dead, if no link of the     fails, or uses another
@@ -40,7 +43,16 @@ package ring
 //	A dial failed the trust check              none     none         held 30 s                    untrusted, if no link of    as above
 //	(trust.MismatchError, UnknownServerError,                                                     the member is up; cleared
 //	KeyChangedError)                                                                              only by a dial that succeeds
-//	The login was rejected (errAuthRejected)   none     none         n/a                          n/a: final for the Client   every later call returns it
+//	The login was rejected or the Login ended  none     none         n/a                          n/a: final for the Client   every later call returns it
+//	(errAuthRejected: CREDENTIALS, EXCHANGE,
+//	PROTOCOL_MISMATCH, ErrServerProofFailed,
+//	ErrPasswordChanged)
+//	The Login waits (errLoginWaits: a node     none     none         advances                     unchanged                   fails, or uses another
+//	with another salt within the grace, or                                                                                    open link
+//	the hold after RATE_LIMITED)
+//	The server revoked the connection's login  all      ended        none                         unchanged                   sent once more on a new
+//	(NOT_AUTHENTICATED, code 0x0C)                                                                                            connection; a second
+//	                                                                                                                          refusal is returned
 //
 // "Ended" changes no status by itself: a member becomes dead only when a dial has failed and no
 // link to it is up. So a connection that drops costs one redial before the member is given up.
@@ -90,6 +102,9 @@ const (
 	dialCapped
 	// dialUntrusted is a server whose key failed the trust check.
 	dialUntrusted
+	// dialLoginWaits is a login the Login failed for a reason that is not the member's: a node
+	// that has not applied the account's latest change yet, or the hold after RATE_LIMITED.
+	dialLoginWaits
 )
 
 // callerGaveUp is the caller's own context error when a dial returns, nil while the caller is
@@ -117,6 +132,8 @@ func classifyDial(err error, callerErr error) dialFailure {
 	switch {
 	case errors.Is(err, errAuthRejected):
 		return dialRejected
+	case errors.Is(err, errLoginWaits):
+		return dialLoginWaits
 	case errors.Is(err, ErrTooManyConnections):
 		return dialCapped
 	case errors.As(err, &mismatch), errors.As(err, &unknown), errors.As(err, &changed):
@@ -187,4 +204,82 @@ func (e *connectionEnded) Unwrap() error { return e.reason }
 func endedAfterSend(err error) bool {
 	var ended *connectionEnded
 	return errors.As(err, &ended)
+}
+
+// noAnswerError is the error of a request that was written and whose answer did not come before
+// the caller's deadline: the row "No answer before the caller's deadline" of the table above.
+// Every byte of the request went out and no refusal came back, so the server may or may not have
+// applied it. It reads as its cause; match it with errors.As.
+type noAnswerError struct{ cause error }
+
+func (e *noAnswerError) Error() string { return e.cause.Error() }
+
+func (e *noAnswerError) Unwrap() error { return e.cause }
+
+// unreadableReply is the error of a request whose frame was answered but whose answer this client
+// could not use: a reply that did not decode, a reply that names another command, or a frame that
+// is not a reply at all. A frame arrived, so the request may have been applied; the outcome is not
+// known to this client, and a plain resend could apply it twice. It reads as its cause; match it
+// with errors.As.
+type unreadableReply struct{ cause error }
+
+func (e *unreadableReply) Error() string { return e.cause.Error() }
+
+func (e *unreadableReply) Unwrap() error { return e.cause }
+
+// IsUnknownOutcome reports whether err is the failure of a request that was written or possibly
+// written and not answered, so the server may or may not have applied it. It is the question a
+// caller about to resend asks: true means send it again only under the same request id
+// (WithRequestID) or read the state back first; false means it was refused or never left this
+// process, and a plain resend cannot apply it twice.
+//
+// It is true for exactly five failures:
+//
+//   - a lone keyed write whose outcome the driver declared unknown: the error that names the
+//     request id to retry with (lone.go);
+//   - a request nobody answered before the caller's deadline: "ring: no answer to ... before the
+//     deadline, so the server may or may not have applied it" (link.go);
+//   - a connection that ended after the request was written or possibly written: "ring: the
+//     connection to ... ended: ...", which a batch, a read, a list or an admin call returns as it
+//     came, and which a request that raced its connection's own death gets although no byte of it
+//     left this process (link.go:write);
+//   - a frame that arrived but whose answer this client could not use: a reply that did not
+//     decode, a reply that names another command, a frame that is not a reply, or a batch reply
+//     that names another number of answers than the frame carried. A frame arrived, so the write
+//     may have been applied, whatever this client can make of it;
+//   - a write whose sends ended on the server's answered UNAVAILABLE when the frame did not say
+//     whether it applied: a lone keyed call and an admin command return it declared unknown, and so
+//     does a batch frame the server refused whole. The ring error frame carries a write_outcome word
+//     for a keyed write and a batch operation: not_applied and applied are stated and are not
+//     unknown (see [Error.Outcome] and [WriteOutcomeOf]); unknown, and no word (an older node, or an
+//     admin command, which never carries one), leave the outcome unknown. A read has no effect to
+//     be unsure of, so its UNAVAILABLE stays a plain refusal.
+//
+// False does not mean the write was not applied. A refusal that states no outcome (an older
+// node's refusal that is not an UNAVAILABLE, a read, an admin command) is not declared unknown, and a
+// refusal that says applied or not_applied is not unknown either: ask [WriteOutcomeOf] what the server said, and read the state back when it says nothing.
+//
+// It is false for nil, for every other refusal a server sent, for a Client that was closed, and for
+// a request that never left this process: a dial that failed, a deadline or cancel that came
+// before the write, a frame over the size limit.
+//
+// It matches through wrapping, so fmt.Errorf("...: %w", err) keeps its answer. Match the
+// predicate rather than the message text: a message may be reworded without changing what it
+// means.
+func IsUnknownOutcome(err error) bool {
+	if err == nil {
+		return false
+	}
+	var outcome *unknownOutcome
+	var unanswered *noAnswerError
+	var unreadable *unreadableReply
+	if errors.As(err, &outcome) || errors.As(err, &unanswered) || errors.As(err, &unreadable) {
+		return true
+	}
+	// A request that never left this process cannot have been applied, whatever else the error
+	// wraps; a refusal is an answer.
+	if errors.Is(err, errNotSent) {
+		return false
+	}
+	return endedAfterSend(err)
 }

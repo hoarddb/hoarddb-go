@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command errors shows the two errors a program most often handles: a missing
-// bucket, whose message names the fix, and a duplicate key, which a program
-// branches on.
+// Command errors shows the two refusals a program most often handles: a bucket
+// that is not there, whose message names the fix, and a document id that is
+// taken, which a program branches on by code.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/errors
 package main
 
@@ -24,42 +24,41 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	ringwire "github.com/hoarddb/hoarddb-wire"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
 
 	// The message is the server's own sentence: what is missing, then the command that fixes it.
-	_, err = database.Bucket("no-such-bucket").Get(ctx, "ada")
-	if errors.Is(err, hoarddb.ErrNotFound) {
+	_, err = client.Bucket(example.Database, "no-such-bucket").Get(ctx, "ada")
+	if errors.Is(err, ring.ErrNotFound) {
 		fmt.Println("not found:", err)
 	}
 
-	members, err := database.CreateBucket(ctx, "members", hoarddb.Hash, hoarddb.WithIfNotExists(),
-		hoarddb.WithIndexes(hoarddb.IndexSpec{Fields: []string{"Email"}, Unique: true}))
-	fail("creating the bucket", err)
-	_, err = members.Upsert(ctx, "ada", hoarddb.Map{"Email": "ada@example.com"})
-	fail("storing ada", err)
-	_, err = members.Upsert(ctx, "ada2", hoarddb.Map{"Email": "ada@example.com"})
-	if errors.Is(err, hoarddb.ErrDuplicateKey) { // matched by class, never by message text
-		fmt.Println("duplicate key: ada@example.com is taken")
+	members := client.Bucket(example.Database, "Members")
+	_, err = client.CreateBucket(ctx, example.Database, "Members", []ring.FieldDecl{{Name: "Email", Type: "string"}})
+	example.Fail("creating the bucket", err)
+	_, err = members.Delete(ctx, "ada") // start clean, so the example can run again
+	example.Fail("clearing ada", err)
+	_, err = members.Insert(ctx, "ada", ring.Doc{"Email": "ada@example.com"})
+	example.Fail("storing ada", err)
+	// A bucket declares no unique index on the ring yet, so the duplicate it
+	// answers is an insert of an id that is taken.
+	_, err = members.Insert(ctx, "ada", ring.Doc{"Email": "ada@example.com"})
+	var refusal *ring.Error
+	if errors.As(err, &refusal) && refusal.Code == ringwire.CodeDocumentExists { // matched by code, never by message text
+		fmt.Println("duplicate id: ada is taken")
 	} else {
-		fail("storing a second ada", err)
-	}
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
+		example.Fail("storing a second ada", err)
 	}
 }

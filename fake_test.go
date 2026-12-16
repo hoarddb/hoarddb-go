@@ -33,6 +33,7 @@ import (
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
 	"github.com/hoarddb/hoarddb-go/internal/codec"
+	"github.com/hoarddb/hoarddb-go/internal/fakelogin"
 )
 
 // fakeServer is a TLS server that speaks just enough of the protocol for the
@@ -52,6 +53,8 @@ type fakeConn struct {
 	net.Conn
 	t     *testing.T
 	index int // 1-based, in accept order
+	// login is the exchange authRequest ran on this connection.
+	login *fakelogin.Login
 }
 
 func newCertificate(t *testing.T) (tls.Certificate, ed25519.PublicKey) {
@@ -135,35 +138,35 @@ func (c *fakeConn) send(request hoarddbwire.Frame, op hoarddbwire.Opcode, payloa
 	_ = hoarddbwire.WriteFrame(c.Conn, hoarddbwire.Frame{Op: op, ID: request.ID, Payload: encoded})
 }
 
-// authRequest reads the first frame and decodes it as AUTH.
-func (c *fakeConn) authRequest() (hoarddbwire.Frame, hoarddbwire.AuthRequest, bool) {
+// fakeAccount is the account every fake logs in: admin with the password of
+// the connection string uri() writes.
+var fakeAccount = fakelogin.For("admin", "fake-password")
+
+// authRequest runs the server half of the login exchange and returns the
+// client-final frame, which the caller answers: authOK, or authFail with a
+// refusal. A frame that breaks the exchange or a proof that does not check has
+// been refused already, and ok is false.
+func (c *fakeConn) authRequest() (hoarddbwire.Frame, hoarddbwire.AuthExchangeRequest, bool) {
 	c.t.Helper()
-	frame, err := c.read()
+	login, err := fakeAccount.Serve(c.Conn)
 	if err != nil {
-		return frame, hoarddbwire.AuthRequest{}, false
+		return hoarddbwire.Frame{}, hoarddbwire.AuthExchangeRequest{}, false
 	}
-	var request hoarddbwire.AuthRequest
-	if frame.Op != hoarddbwire.OpAuth || codec.Unmarshal(frame.Payload, &request) != nil {
-		return frame, request, false
-	}
-	return frame, request, true
+	c.login = login
+	return login.Proof, login.Request, true
 }
 
-// authOK answers an AUTH with a token that lives ttl (and whose chain lives a
-// day), and the auth_token capability.
-func (c *fakeConn) authOK(request hoarddbwire.Frame, token string, ttl time.Duration) {
+// authOK answers the client-final with AUTH_OK, the server's proof and the
+// get_fast capability.
+func (c *fakeConn) authOK(request hoarddbwire.Frame) {
 	c.t.Helper()
-	c.authOKWith(request, token, ttl, "auth_token", "get_fast")
+	c.authOKWith(request, "get_fast")
 }
 
 // authOKWith is authOK advertising exactly the given capabilities.
-func (c *fakeConn) authOKWith(request hoarddbwire.Frame, token string, ttl time.Duration, capabilities ...string) {
+func (c *fakeConn) authOKWith(request hoarddbwire.Frame, capabilities ...string) {
 	c.t.Helper()
-	c.send(request, hoarddbwire.OpAuthOK, hoarddbwire.AuthResponse{
-		Success: true, Token: token,
-		TokenExpiresAt: time.Now().Add(ttl).Unix(), TokenDeadline: time.Now().Add(24 * time.Hour).Unix(),
-		ProtocolVersion: 1, ServerVersion: "fake-1.0", Capabilities: capabilities,
-	})
+	c.send(request, hoarddbwire.OpAuthOK, c.login.Response(capabilities...))
 }
 
 func (c *fakeConn) authFail(request hoarddbwire.Frame, reason int32, message string) {
@@ -176,7 +179,7 @@ func (c *fakeConn) errorFrame(request hoarddbwire.Frame, code int32, message str
 	c.send(request, hoarddbwire.OpError, map[string]any{"code": code, "message": message})
 }
 
-// serveAuthThen authenticates the first frame with a long-lived token, then
+// serveAuthThen logs the connection in, then
 // answers PINGs through onPing until the connection ends. onPing receives the
 // 1-based count of PINGs on this connection and returns false to stop serving.
 func serveAuthThen(onPing func(c *fakeConn, request hoarddbwire.Frame, count int) bool) func(*fakeConn) {
@@ -185,7 +188,7 @@ func serveAuthThen(onPing func(c *fakeConn, request hoarddbwire.Frame, count int
 		if !ok {
 			return
 		}
-		c.authOK(first, "token-from-"+string(rune('0'+c.index)), time.Hour)
+		c.authOK(first)
 		count := 0
 		for {
 			frame, err := c.read()
@@ -207,7 +210,7 @@ func serveAuthThen(onPing func(c *fakeConn, request hoarddbwire.Frame, count int
 	}
 }
 
-// serveFramesWith authenticates the first frame, advertising capabilities, then
+// serveFramesWith logs the connection in, advertising capabilities, then
 // calls onFrame for every later frame until it returns false or the connection
 // ends. onFrame receives the 1-based count of frames on this connection.
 func serveFramesWith(capabilities []string, onFrame func(c *fakeConn, request hoarddbwire.Frame, count int) bool) func(*fakeConn) {
@@ -216,7 +219,7 @@ func serveFramesWith(capabilities []string, onFrame func(c *fakeConn, request ho
 		if !ok {
 			return
 		}
-		c.authOKWith(first, "token-from-"+string(rune('0'+c.index)), time.Hour, capabilities...)
+		c.authOKWith(first, capabilities...)
 		count := 0
 		for {
 			frame, err := c.read()
@@ -233,7 +236,7 @@ func serveFramesWith(capabilities []string, onFrame func(c *fakeConn, request ho
 
 // serveFrames is serveFramesWith advertising what authOK does.
 func serveFrames(onFrame func(c *fakeConn, request hoarddbwire.Frame, count int) bool) func(*fakeConn) {
-	return serveFramesWith([]string{"auth_token", "get_fast"}, onFrame)
+	return serveFramesWith([]string{"get_fast"}, onFrame)
 }
 
 // errorWith sends an ERROR frame with arbitrary members.

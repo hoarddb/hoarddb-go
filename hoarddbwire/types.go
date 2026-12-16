@@ -96,7 +96,7 @@ func ResponseFor(request Opcode) (any, bool) {
 func newValue[T any]() func() any { return func() any { return new(T) } }
 
 var requestTypes = map[Opcode]func() any{
-	OpAuth: newValue[AuthRequest](),
+	OpAuth: newValue[AuthExchangeRequest](), OpAuthProof: newValue[AuthExchangeMessage](),
 	OpPing: newValue[EmptyRequest](), OpListDBs: newValue[EmptyRequest](),
 	OpHealthCheck: newValue[EmptyRequest](), OpListNodes: newValue[ListNodesRequest](),
 

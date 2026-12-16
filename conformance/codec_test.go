@@ -243,7 +243,7 @@ func checkOpcodeName(opcode int, name string) error {
 // checkRequest builds the typed request from the vector's payload_json, encodes
 // it, and shows the bytes decode to a document that uses only allowed_fields
 // and carries every non-empty member of payload_json with an equal value
-// (handbook/testing.md section 1.1).
+// (handbook/testing.md).
 //
 // A binary payload the server refused (refused is true) may be one the driver's
 // own decoder refuses too: GET_FAST's malformed payload is raw bytes on purpose,
@@ -288,6 +288,15 @@ func checkRequest(request *conformance.Request, refused bool) error {
 		if !slices.Contains(request.AllowedFields, name) {
 			return fmt.Errorf("the encoded request carries %q, which is not in allowed_fields %v", name, request.AllowedFields)
 		}
+	}
+	// A refused member is one the vector's payload carries so the server's
+	// refusal can be pinned; the driver's encoding must drop it, and the rest
+	// must match.
+	for _, name := range request.RefusedFields {
+		if _, carried := got[name]; carried {
+			return fmt.Errorf("the encoded request carries %q, which refused_fields says a driver never sends", name)
+		}
+		delete(want, name)
 	}
 	shape := conformance.ShapeOf(request.OpcodeName, false)
 	if difference := conformance.Diff(shape.Normalise(want), shape.Normalise(got)); difference != "" {

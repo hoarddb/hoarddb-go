@@ -34,7 +34,7 @@ import (
 // this harness runs. The driver keeps no copy of its own.
 const DriverVectorsPath = "../testdata/driver-vectors/v1.json"
 
-// File is clients/testdata/driver-vectors/v1.json (handbook/testing.md section 1.1).
+// File is clients/testdata/driver-vectors/v1.json (handbook/testing.md).
 type File struct {
 	Format        string            `json:"format"`
 	ServerCommit  string            `json:"server_commit"`
@@ -115,6 +115,10 @@ type Request struct {
 	PayloadJSON   json.RawMessage `json:"payload_json"`
 	PayloadHex    string          `json:"payload_hex"`
 	AllowedFields []string        `json:"allowed_fields"`
+	// RefusedFields are members the payload carries that a driver never sends:
+	// the request is one the server must refuse, and the driver's encoding of
+	// it must lack them.
+	RefusedFields []string `json:"refused_fields"`
 }
 
 // Response is the answer half of an exchange.

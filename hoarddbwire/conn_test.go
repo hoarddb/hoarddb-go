@@ -85,16 +85,16 @@ func TestDoRoundTripEchoesIDAndDecodesResponse(t *testing.T) {
 		if err != nil {
 			return
 		}
-		var login AuthRequest
+		var login AuthExchangeRequest
 		if codec.Unmarshal(request.Payload, &login) != nil || request.Op != OpAuth || request.ID.IsZero() {
 			return
 		}
-		reply, _ := codec.Marshal(AuthResponse{Success: true, ServerVersion: login.Username + "-ok"})
+		reply, _ := codec.Marshal(AuthResponse{Success: true, ServerVersion: login.Client + "-ok"})
 		_ = WriteFrame(connection, Frame{Op: OpAuthOK, ID: request.ID, Payload: reply})
 	})
 	conn := connect(t, server, ConnOptions{})
 	var response AuthResponse
-	reply, err := conn.Do(context.Background(), OpAuth, AuthRequest{Username: "root"}, &response)
+	reply, err := conn.Do(context.Background(), OpAuth, AuthExchangeRequest{Client: "root"}, &response)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestZeroIDErrorIsAConnectionRefusal(t *testing.T) {
 	})
 	conn := connect(t, server, ConnOptions{})
 	var refused *RefusedError
-	_, err := conn.Do(context.Background(), OpAuth, AuthRequest{Username: "root"}, nil)
+	_, err := conn.Do(context.Background(), OpAuth, AuthExchangeRequest{Client: "root"}, nil)
 	if !errors.As(err, &refused) {
 		t.Fatalf("err = %v, want *RefusedError (not a broken pipe, not a mismatched ID)", err)
 	}

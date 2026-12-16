@@ -155,32 +155,23 @@ func TestReadmeCheckRejectsABrokenSnippet(t *testing.T) {
 }
 
 // TestReadmeStatesWhatADeveloperMustKnow keeps the README's load-bearing
-// statements from being edited away: what a handle costs, that ListBuckets is
-// an operator call, the open issues, and the examples a web developer looks for.
+// statements from being edited away: how to install and connect, that every
+// document carries its own stores, the client's pool and deadline, what an
+// unknown write outcome means, and how a cluster is pinned.
 func TestReadmeStatesWhatADeveloperMustKnow(t *testing.T) {
 	readme := readFile("README.md")
 	for _, want := range []string{
-		"a million",                            // the per-handle cost, in words
-		"operator call",                        // ListBuckets
-		"examples/gin",                         // the web-framework example
-		"GetAs",                                // typed reads
-		"Known issues",                         // the open driver issues
-		"Support",                              // the support table
-		"Not in v1",                            // what is deliberately missing
-		"Apache License 2.0",                   // the licence
-		"HOARDDB_URI",                          // how the examples are pointed at a server
-		"OutcomeUnknown",                       // the write outcome a caller must read
-		"hoarddb://",                           // the connection string
-		"examples/fields",                      // store fields
-		"AcceptFirstSight",                     // the trust order, local development
-		"WithWriteConcern",                     // write concern
 		"go get github.com/hoarddb/hoarddb-go", // the install line
-		"Options.PoolSize",                     // the connections a ring Client keeps per member
-		"eight Clients",                        // what the default pool means at the server's cap
-		"holds the documents",                  // a get-many is split by owner
-		"owns the document",                    // a lone read or write goes to its owner
-		"LEASE_LAPSED",                         // the refusals the ring driver sends again by itself
-		"Options.Fingerprints",                 // what routing to the other members needs
+		"ring.Dial",                            // how to connect
+		"HOARDDB_FINGERPRINT",                  // the quick start pins the server it talks to
+		"separate queues",                      // every document gets its own stores
+		"It is not a transaction",              // what a batch does not promise
+		"Options.PoolSize",                     // the connections a Client keeps per node
+		"Options.RequestTimeout",               // the deadline a call gets without one
+		"ring.IsUnknownOutcome",                // the write outcome a caller must read
+		"WithRequestID",                        // how to retry such a write safely
+		"Options.Fingerprints",                 // what talking to every member needs
+		"Apache 2.0",                           // the licence
 	} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README.md should contain %q", want)

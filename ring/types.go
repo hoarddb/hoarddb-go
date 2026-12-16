@@ -25,8 +25,13 @@ import (
 type Options struct {
 	// Addr is the host:port of the node's TCP listener.
 	Addr string
-	// User and Password are the AUTH credentials.
+	// User and Password are the account the Client logs in as. The Client makes a Login of its
+	// own from them and keeps no copy of the password; leave both empty when Login is set.
 	User, Password string
+	// Login, when set, is the Login every connection of the Client logs in with, shared with any
+	// other Client given the same Login so the account's keys are derived once per process.
+	// Setting Login and Password together is refused.
+	Login *Login
 	// Fingerprint pins the server's certificate: the ed25519 fingerprint the server prints
 	// when it starts. Set this or Insecure; Dial refuses a connection that does neither.
 	Fingerprint string
@@ -44,11 +49,11 @@ type Options struct {
 	DialTimeout time.Duration
 	// RequestTimeout bounds a request whose context has no deadline; 0 means 30 seconds. For a
 	// lone keyed call, an admin read or create, a List and a Count it bounds the whole call: the
-	// waits and the resends after NO_QUORUM, LEASE_LAPSED and DECL_UNAVAILABLE included.
+	// waits and the resends after NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE and UNAVAILABLE included.
 	RequestTimeout time.Duration
 	// OnRetry, when set, is called when a call the driver sends again by itself (a lone keyed call,
-	// an admin read or create, a List, a Count) was refused NO_QUORUM, LEASE_LAPSED or
-	// DECL_UNAVAILABLE and is about to be sent again: once after the first refusal, then at most
+	// an admin read or create, a List, a Count) was refused NO_QUORUM, LEASE_LAPSED,
+	// DECL_UNAVAILABLE or UNAVAILABLE and is about to be sent again: once after the first refusal, then at most
 	// every five seconds while the refusals go on. A front end uses it to say what it is waiting
 	// for, because the waiting is otherwise silent for up to RequestTimeout. It is not called when
 	// nothing is sent again (another refusal, NoResend, a write already sent the one time it may
@@ -93,7 +98,7 @@ type Options struct {
 	//
 	// It also turns off the driver's other second sends, so a request frame goes out at most
 	// once: a lone read or a get-many frame whose connection ended is not sent to another node,
-	// and a lone keyed call refused NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE gets that refusal
+	// and a lone keyed call refused NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE gets that refusal
 	// back at once. A request that was never sent (its node could not be dialled) still goes to
 	// the next node. It is for benchmarks and for callers that count or schedule every request
 	// frame themselves; leave it false otherwise.
@@ -102,7 +107,7 @@ type Options struct {
 
 // RetryNotice is what Options.OnRetry is told about a call that is waiting out a refusal.
 type RetryNotice struct {
-	// Code is the refusal being waited out: NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE.
+	// Code is the refusal being waited out: NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE.
 	Code ringwire.Code
 	// Attempt is how many sends of the call were refused so far.
 	Attempt int
@@ -234,6 +239,15 @@ type DatabaseInfo struct {
 	ID      int64
 	RF      int32
 	Storage string
+	// Durability is "buffered" for a buffered database and "" for a durable one.
+	Durability string
+}
+
+// DatabaseSync answers SyncDatabase and AlterDatabaseDurable: the database and how many members
+// confirmed their log is on disk.
+type DatabaseSync struct {
+	ID          int64
+	SyncedNodes int32
 }
 
 // DatabaseAlter is the answer to AlterDatabase: the database, the factor now in force, the factor before
@@ -241,6 +255,8 @@ type DatabaseInfo struct {
 type DatabaseAlter struct {
 	ID                                  int64
 	RF, WasRF, CopiesReady, CopiesTotal int32
+	// SyncedNodes is set when the alter made a database durable: the members that confirmed their log.
+	SyncedNodes int32
 }
 
 // DatabaseSummary is one row of a ShowDatabases page.
@@ -260,10 +276,12 @@ type DatabasePage struct {
 // DatabaseDescription is a database and one page of its buckets. When More is true, pass
 // Cursor back to DescribeDatabase for the next page of buckets.
 type DatabaseDescription struct {
-	Name                        string
-	ID                          int64
-	RF                          int32
-	Storage                     string
+	Name    string
+	ID      int64
+	RF      int32
+	Storage string
+	// Durability is "buffered" for a buffered database and "" for a durable one.
+	Durability                  string
 	MemoryBytes, MemoryCapBytes int64
 	// CopiesReady and CopiesTotal are the progress of the database's copies after a raise of its
 	// replication factor: the slot copies already seeded out of all of them. Both are 0 when the
@@ -411,8 +429,36 @@ type NodeDescription struct {
 	// PasswordKey is the node's status for the cluster password key: "held", "fetching", "none_yet" or
 	// "witness"; empty when the server sends none.
 	PasswordKey string
+	// CatchUp is how far this node is from holding everything its place in the cluster asks of it.
+	// It is nil when the server sends none (a server older than the member): nil means "the server
+	// did not say", never "caught up". Serving "ok" does not mean caught up: after a restart a
+	// node serves while its copies are still behind. Before stopping another node, wait until
+	// CatchUp is not nil and CatchUp.CaughtUp() is true.
+	CatchUp *CatchUp
 	// Host is the machine the node runs on; nil when the server could not read it.
 	Host *HostDescription
+}
+
+// CatchUp is the catch-up state of the node that answered DescribeNode. While CaughtUp is false,
+// stopping another node can lose writes the cluster acknowledged with one copy (a write outcome
+// of applied_degraded): this node may be the only other copy and not hold them yet.
+type CatchUp struct {
+	// PairsBehind is how many pairs this node copies are not yet proven current with their owners:
+	// after a restart every one of them, until its catch-up has run.
+	PairsBehind int64
+	// Held is how many pairs this node owns are held until it has caught up to their copies.
+	Held int64
+	// Seeding is how many pairs are still being copied to this node (SeedingStatus lists them).
+	Seeding int64
+	// Checked says the node has looked at its copies since it started. Until then the three counts
+	// say nothing, and 0 is not "caught up".
+	Checked bool
+}
+
+// CaughtUp reports whether the node has looked at its copies since it started and has nothing
+// behind, held or still being copied. Three zeros without Checked are not caught up.
+func (c CatchUp) CaughtUp() bool {
+	return c.Checked && c.PairsBehind == 0 && c.Held == 0 && c.Seeding == 0
 }
 
 // HostDescription is the optional machine part of a NodeDescription. A member the server could

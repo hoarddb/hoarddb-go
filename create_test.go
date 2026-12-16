@@ -84,7 +84,7 @@ func canonical(t *testing.T, document []byte) map[string]any {
 // taken from the driver's own tags: a misspelt option key is accepted by the
 // server and silently ignored (build-go.md section 2, failure 15).
 func TestCreateBucketSendsTheDeclarationsUnderTheirWireNames(t *testing.T) {
-	server, requests, _ := captureCreates(t, []string{"auth_token", "bucket_rf"})
+	server, requests, _ := captureCreates(t, []string{"bucket_rf"})
 	client := mustConnect(t, server.uri())
 	database := client.Database("app")
 
@@ -134,7 +134,7 @@ func TestCreateBucketSendsTheDeclarationsUnderTheirWireNames(t *testing.T) {
 }
 
 func TestCreateBucketWithoutOptionsSendsNoDeclarations(t *testing.T) {
-	server, requests, _ := captureCreates(t, []string{"auth_token"})
+	server, requests, _ := captureCreates(t, []string{})
 	client := mustConnect(t, server.uri())
 	if _, err := client.Database("app").CreateBucket(testContext(t), "b", hoarddb.Blob); err != nil {
 		t.Fatal(err)
@@ -146,14 +146,14 @@ func TestCreateBucketWithoutOptionsSendsNoDeclarations(t *testing.T) {
 }
 
 func TestReplicationFactorNeedsCapability(t *testing.T) {
-	server, _, frames := captureCreates(t, []string{"auth_token"}) // no bucket_rf
+	server, _, frames := captureCreates(t, []string{}) // no bucket_rf
 	client := mustConnect(t, server.uri())
 	before := frames.Load()
 	_, err := client.Database("app").CreateBucket(testContext(t), "b", hoarddb.Hash, hoarddb.WithReplicationFactor(3))
 	if !errors.Is(err, hoarddb.ErrUnsupportedByServer) {
 		t.Fatalf("err = %v, want ErrUnsupportedByServer", err)
 	}
-	for _, want := range []string{"bucket_rf", "fake-1.0", "nothing was sent"} {
+	for _, want := range []string{"bucket_rf", "fake-1.3", "nothing was sent"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the message must name %q (the capability, the server's version, and that nothing was sent):\n%v", want, err)
 		}
@@ -168,7 +168,7 @@ func TestReplicationFactorNeedsCapability(t *testing.T) {
 }
 
 func TestCreateOptionsAreCheckedBeforeAnythingIsSent(t *testing.T) {
-	server, _, frames := captureCreates(t, []string{"auth_token", "bucket_rf"})
+	server, _, frames := captureCreates(t, []string{"bucket_rf"})
 	client := mustConnect(t, server.uri())
 	tests := []struct {
 		name    string
@@ -193,7 +193,7 @@ func TestCreateOptionsAreCheckedBeforeAnythingIsSent(t *testing.T) {
 }
 
 func TestBucketOptionsOnADatabaseAreRefusedByName(t *testing.T) {
-	server, _, frames := captureCreates(t, []string{"auth_token", "bucket_rf"})
+	server, _, frames := captureCreates(t, []string{"bucket_rf"})
 	client := mustConnect(t, server.uri())
 	for name, option := range map[string]hoarddb.CreateOption{
 		"WithEncrypted":         hoarddb.WithEncrypted(),

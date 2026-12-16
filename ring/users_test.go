@@ -16,6 +16,8 @@ package ring
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"sync"
@@ -23,10 +25,10 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
-	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
+	"github.com/hoarddb/hoarddb-go/internal/fakelogin"
 )
 
 const (
@@ -58,7 +60,7 @@ func startUserServer(t *testing.T, minLength int32) *userServer {
 		recorder.lock.Lock()
 		recorder.requests = append(recorder.requests, request)
 		recorder.lock.Unlock()
-		row := ringwire.RingUserRow{Name: "ada", Roles: []ringwire.RingUserGrant{{Role: "reader", DB: "app"}}, Enabled: true, Epoch: 2,
+		row := ringwire.RingUserRow{Name: "ada", Roles: []ringwire.RingUserGrant{{Role: "reader", DB: "app"}}, Enabled: true, LoginGeneration: 2,
 			CreatedMs: 1_700_000_000_000, PasswordChangedMs: 1_700_000_500_000, Revision: 12}
 		switch request.Cmd {
 		case ringwire.AdminShowUsers:
@@ -69,15 +71,8 @@ func startUserServer(t *testing.T, minLength int32) *userServer {
 			adminReplyFrame(t, conn, frame, ringwire.RingAdminReply{Cmd: request.Cmd, Users: &ringwire.RingAdminUsers{Name: request.User.Name, Revision: 13, Result: "done"}})
 		}
 	})
-	recorder.refuseAuth = func(conn *fakeConn, frame hoarddbwire.Frame) bool {
-		payload, err := bson.Marshal(hoarddbwire.AuthResponse{Success: true, PasswordMinLength: minLength})
-		if err != nil {
-			t.Error(err)
-			return true
-		}
-		conn.send(hoarddbwire.Frame{Op: hoarddbwire.OpAuthOK, ID: frame.ID, Payload: payload})
-		return true
-	}
+	recorder.account = fakelogin.For("root", loginPassword)
+	recorder.authOK = func(response *hoarddbwire.AuthResponse) { response.PasswordMinLength = minLength }
 	return recorder
 }
 
@@ -145,13 +140,25 @@ func TestACreateAndAnAlterNeverSendThePassword(t *testing.T) {
 	}
 	for i, password := range []string{newPassword, changed} {
 		credential := server.requests[i].User.Credential
-		if credential == nil || credential.Algo != "argon2id" || credential.Memory != 64*1024 || credential.Iterations != 3 || credential.Parallelism != 4 ||
-			len(credential.Salt) != 16 || len(credential.Hash) != 32 {
+		if credential == nil || credential.Algo != "scram-argon2id" || credential.Memory != 64*1024 || credential.Iterations != 3 || credential.Parallelism != 4 ||
+			len(credential.Salt) != 16 || len(credential.StoredKey) != 32 || len(credential.ServerKey) != 32 {
 			t.Fatalf("request %d carries the credential %+v", i, credential)
 		}
-		want := argon2.IDKey([]byte(password), credential.Salt, 3, 64*1024, 4, 32)
-		if !bytes.Equal(want, credential.Hash) {
-			t.Fatalf("request %d: the hash is not Argon2id of the password with the salt it sends", i)
+		// RFC 5802's keys, computed here from the primitives, not by the code under test.
+		salted := argon2.IDKey([]byte(password), credential.Salt, 3, 64*1024, 4, 32)
+		clientKey := hmac.New(sha256.New, salted)
+		clientKey.Write([]byte("Client Key"))
+		storedKey := sha256.Sum256(clientKey.Sum(nil))
+		serverKey := hmac.New(sha256.New, salted)
+		serverKey.Write([]byte("Server Key"))
+		if !bytes.Equal(storedKey[:], credential.StoredKey) || !bytes.Equal(serverKey.Sum(nil), credential.ServerKey) {
+			t.Fatalf("request %d: the keys are not RFC 5802's StoredKey and ServerKey of Argon2id of the password with the salt it sends", i)
+		}
+		// The Argon2id output logs in (ClientKey follows from it), so no frame may carry it (review F5).
+		for _, frame := range server.frames {
+			if bytes.Contains(frame.Payload, salted) {
+				t.Fatalf("request %d: a frame carries the Argon2id output of the password", i)
+			}
 		}
 	}
 	if bytes.Equal(server.requests[0].User.Credential.Salt, server.requests[1].User.Credential.Salt) {
@@ -255,7 +262,7 @@ func TestTheUserCallsSendTheirMembersAndTypeTheReplies(t *testing.T) {
 		t.Fatalf("ShowUsers gave %+v, %v", list, err)
 	}
 	info := list.Users[0]
-	if info.Name != "ada" || !info.Enabled || info.Epoch != 2 || info.Revision != 12 || len(info.Roles) != 1 || info.Roles[0] != (UserGrant{Role: "reader", DB: "app"}) ||
+	if info.Name != "ada" || !info.Enabled || info.LoginGeneration != 2 || info.Revision != 12 || len(info.Roles) != 1 || info.Roles[0] != (UserGrant{Role: "reader", DB: "app"}) ||
 		info.Created.UnixMilli() != 1_700_000_000_000 || info.PasswordChanged.UnixMilli() != 1_700_000_500_000 || info.Created.Location().String() != "UTC" {
 		t.Fatalf("a user came back as %+v", info)
 	}

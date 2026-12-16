@@ -115,22 +115,31 @@ const (
 	// CodeLeaseExpired is a lease verb on a lease whose time ran out: its
 	// entries went back to the queue and will be delivered again.
 	CodeLeaseExpired
+	// CodePasswordChanged is a client whose login ended because the account's
+	// password changed after it derived its keys. The driver keeps no password,
+	// so it cannot log in again: create a new Client with the new password.
+	CodePasswordChanged
+	// CodeServerProofFailed is a server that could not prove, at login, that it
+	// holds the account's credential: it is not the hoardDB node it claims to
+	// be, or its user store is damaged. The client's login has ended; nothing
+	// was sent after the login.
+	CodeServerProofFailed
 )
 
 // AuthReason says why a login was refused. The zero value means the error is
 // not an authentication refusal.
 type AuthReason uint8
 
-// Reasons the server gives (handbook/auth.md section 1).
+// Reasons the server gives (handbook/auth.md section 1). Reasons 2 to 4 were
+// the resumption-token refusals, retired with tokens and never reassigned; a
+// reason this driver does not know keeps its number and prints as UNKNOWN(n).
 const (
 	AuthReasonCredentials      AuthReason = 1
-	AuthReasonTokenExpired     AuthReason = 2
-	AuthReasonTokenInvalid     AuthReason = 3
-	AuthReasonTokenUnsupported AuthReason = 4
 	AuthReasonProtocolMismatch AuthReason = 5
 	AuthReasonRateLimited      AuthReason = 6
 	AuthReasonAlreadyAuthed    AuthReason = 7
 	AuthReasonInternal         AuthReason = 8
+	AuthReasonExchange         AuthReason = 9
 )
 
 // String is the server's name for the reason.
@@ -152,7 +161,7 @@ type Error struct {
 	// Target is what it was aimed at: a host address, or "app/users" for a bucket.
 	Target string
 	// Message is the server's sentence verbatim, or the driver's own with its
-	// fix. It never contains a password or token.
+	// fix. It never contains a password.
 	Message string
 	// Reason is set for [CodeAuthFailed] when the server gave one.
 	Reason AuthReason
@@ -300,6 +309,7 @@ var codeNames = map[Code]string{
 	CodeInvalidURI: "invalid connection string", CodeClosed: "client closed", CodeUnreachable: "server unreachable",
 	CodeUnsupportedByServer: "unsupported by server", CodeInterrupted: "interrupted",
 	CodeLeaseUnknown: "lease unknown", CodeLeaseExpired: "lease expired",
+	CodePasswordChanged: "password changed", CodeServerProofFailed: "server proof failed",
 	CodeDocumentExists: "document exists", CodeNotOwner: "not owner", CodeStaleEpoch: "stale epoch",
 	CodeOwnerDown: "owner down", CodeNoQuorum: "no quorum", CodeRFUnsupported: "replication factor unsupported",
 	CodeNodeLeaseLapsed: "node lease lapsed", CodeLogBelowHorizon: "log below horizon", CodeStateMoved: "state moved",
@@ -394,6 +404,12 @@ var (
 	// ErrLeaseExpired: Ack, Release or Extend named a lease whose time ran out.
 	// Its entries are back in the queue and will be delivered again.
 	ErrLeaseExpired = sentinel(CodeLeaseExpired)
+	// ErrPasswordChanged: the account's password changed after this client
+	// derived its keys. Create a new Client with the new password.
+	ErrPasswordChanged = sentinel(CodePasswordChanged)
+	// ErrServerProofFailed: a server could not prove it holds the account's
+	// credential. Nothing was sent after the login.
+	ErrServerProofFailed = sentinel(CodeServerProofFailed)
 	// ErrClaimEntryTooLarge: the entry at the front of the queue is over the hard
 	// cap a claim moves, so Claim took nothing. Pop it, which removes it at most
 	// once, and claims work again. It is also an ErrInvalidArgument.
@@ -461,7 +477,7 @@ func outcomeOf(reported hoarddbwire.WriteOutcome) WriteOutcome {
 // failure or a refused login says something about the server or the caller, not
 // about one host being down.
 func isFinal(err error) bool {
-	for _, class := range []*Error{ErrUntrustedServer, ErrServerKeyChanged, ErrFingerprintMismatch, ErrInvalidURI} {
+	for _, class := range []*Error{ErrUntrustedServer, ErrServerKeyChanged, ErrFingerprintMismatch, ErrInvalidURI, ErrPasswordChanged, ErrServerProofFailed} {
 		if errors.Is(err, class) {
 			return true
 		}

@@ -19,7 +19,7 @@
 // even though the driver starts with one: each connection has an in-flight
 // limit (default 1), checkout returns the least-loaded connection that is below
 // it, and raising the limit is the whole change needed to pipeline (driver-go-
-// scope.md section 4.6). The pool starts no goroutines. Liveness comes from the
+// scope.md). The pool starts no goroutines. Liveness comes from the
 // connection itself, whose reader goroutine closes its Done channel the moment
 // the peer goes away, so a dead connection is dropped before a request is sent
 // into it. Idle connections are trimmed at checkout rather than by a timer.
@@ -171,6 +171,40 @@ func (lease *Lease[C]) Release() {
 // that failed, was abandoned by a cancelled request, or must not be reused.
 func (lease *Lease[C]) Discard() {
 	lease.once.Do(func() { lease.pool.release(lease.entry, true) })
+}
+
+// Redial closes the leased connection and dials a new one in its place, for a
+// connection the server stopped serving (NOT_AUTHENTICATED) when the call goes
+// on a new one. The new connection takes the closed one's place under MaxConns
+// ahead of waiting checkouts, and the backoff of earlier dial failures does not
+// hold it back: the closed connection did not fail to dial. A lease already
+// released or discarded, or whose connection another lease discarded, has no
+// place to hand on, and Redial checks out as [Pool.Acquire] does.
+func (lease *Lease[C]) Redial(ctx context.Context) (*Lease[C], error) {
+	pool := lease.pool
+	handedOn := false
+	var closing []C
+	lease.once.Do(func() {
+		pool.mu.Lock()
+		lease.entry.inFlight--
+		if pool.removeLocked(lease.entry) {
+			pool.stats.Discarded++
+			closing = append(closing, lease.entry.conn)
+			if !pool.closed {
+				pool.dialing++
+				handedOn = true
+			}
+		}
+		if !handedOn {
+			pool.broadcast()
+		}
+		pool.mu.Unlock()
+	})
+	closeAll(closing)
+	if !handedOn {
+		return pool.Acquire(ctx)
+	}
+	return pool.dial(ctx)
 }
 
 // Adopt puts an already authenticated connection into the pool, idle. It

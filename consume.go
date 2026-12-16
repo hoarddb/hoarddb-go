@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// Consume is the claim, handle, ack loop (handbook/api-go.md section 5.2). The
+// Consume is the claim, handle, ack loop (handbook/api-go.md). The
 // constants are testdata/driver-vectors/consume-constants.json.
 const (
 	consumeLimitDefault = 10

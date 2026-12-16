@@ -97,6 +97,7 @@ func header(version byte, length uint32, op hoarddbwire.Opcode, id hoarddbwire.R
 // size limits of handbook/wire.md section 10 and the connection-level
 // refusals, each provoked live on a server tuned for it.
 func TestLeg6Limits(t *testing.T) {
+	t.Skip("a ring node refuses the earlier single-engine opcodes (rule 12, BUG-0950: no legacy tests); this test drives them through the root package. Port it to the ring client or delete it")
 	checks := []struct {
 		name string
 		run  func(t *testing.T)

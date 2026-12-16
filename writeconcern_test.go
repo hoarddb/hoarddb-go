@@ -388,7 +388,7 @@ func TestUnknownWriteConcernIsRefusedBeforeSending(t *testing.T) {
 // handbook/wire.md section 6: a driver refuses to send an option the server did
 // not advertise, rather than send a field an older server drops in silence.
 func TestWriteConcernNeedsTheServersCapability(t *testing.T) {
-	server, recorder := recordingServer(t, "auth_token")
+	server, recorder := recordingServer(t)
 	client := mustConnect(t, server.uri())
 	for _, verb := range everyWriteVerb {
 		err := verb.call(testContext(t), client.Database("app"), hoarddb.WithWriteConcern(hoarddb.All))
@@ -460,7 +460,7 @@ func TestConcernRefusalOutcomeIsTheServers(t *testing.T) {
 // is: a server that does not advertise write_concern gets nothing, and the
 // error names the option the level came from.
 func TestDefaultWriteConcernNeedsTheServersCapability(t *testing.T) {
-	server, recorder := recordingServer(t, "auth_token")
+	server, recorder := recordingServer(t)
 	client := mustConnect(t, server.uri(), hoarddb.WithDefaultWriteConcern(hoarddb.Majority))
 	for _, verb := range everyWriteVerb {
 		err := verb.call(testContext(t), client.Database("app"))

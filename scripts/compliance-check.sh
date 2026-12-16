@@ -17,7 +17,8 @@
 #
 #   licences  every package this module builds is under a permitted licence
 #   deps      the dependency graph is the standard library, this module, the
-#             BSON codec and the ring wire codec, nothing else
+#             BSON codec, the ring wire codec and golang.org/x/crypto (Argon2id
+#             for the login) with the golang.org/x/sys it needs, nothing else
 #   names     no other database product is named anywhere in the tree, outside
 #             a short allow-list of files that must name one to work
 #
@@ -72,10 +73,11 @@ check_deps() {
       "$module"|"$module"/*) ;;
       github.com/hoarddb/hoarddb-bson|github.com/hoarddb/hoarddb-bson/*) ;;
       github.com/hoarddb/hoarddb-wire|github.com/hoarddb/hoarddb-wire/*) ;;
-      *) fail "dependency: $path is not the standard library, this module, the BSON codec (hoarddb-bson) or the ring wire codec (hoarddb-wire)" ;;
+      golang.org/x/crypto/*|golang.org/x/sys/*) ;;
+      *) fail "dependency: $path is not the standard library, this module, the BSON codec (hoarddb-bson), the ring wire codec (hoarddb-wire) or golang.org/x/crypto" ;;
     esac
   done
-  echo "deps: $(wc -w <<<"$paths") non-standard packages, all this module, the BSON codec or the ring wire codec"
+  echo "deps: $(wc -w <<<"$paths") non-standard packages, all this module, the BSON codec, the ring wire codec or golang.org/x/crypto"
 }
 
 # --- banned names -----------------------------------------------------------

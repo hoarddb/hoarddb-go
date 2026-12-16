@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,7 +41,24 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding: %w", err)
 	}
 	var payload []byte
-	if adminRepeats(request.Cmd) {
+	if confirmsLogs(request) {
+		// The server waits up to syncServerWait for each member before it answers, so a caller that set no
+		// deadline gets that wait on top of RequestTimeout: its own deadline must not hide the server's answer.
+		var cancel context.CancelFunc
+		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+			timeout := c.opts.RequestTimeout
+			if timeout <= 0 {
+				timeout = defaultRequestTimeout
+			}
+			ctx, cancel = context.WithTimeout(ctx, timeout+syncServerWait)
+			defer cancel()
+		}
+	}
+	if request.Cmd == ringwire.AdminSyncDatabase {
+		payload, err = c.callRepeatingUnless(ctx, hoarddbwire.OpRingAdmin, id, body, logFailedRefusal)
+	} else if adminCreateReadsOutcome(request.Cmd) {
+		payload, err = c.callRepeatingCreate(ctx, request.Cmd, id, body)
+	} else if adminRepeats(request.Cmd) {
 		payload, err = c.callRepeating(ctx, hoarddbwire.OpRingAdmin, id, body)
 	} else {
 		payload, err = c.call(ctx, hoarddbwire.OpRingAdmin, id, body)
@@ -51,22 +69,68 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		clear(body)
 	}
 	if err != nil {
+		if request.User == nil {
+			err = withoutRequestIDAdvice(err, request.Cmd, id)
+		}
+		// An alter to durable is idempotent: the server commits nothing the second time and confirms again, and
+		// its UNAVAILABLE says "ask again", so it is not an unknown outcome.
+		if adminWrites(request.Cmd) && !confirmsLogs(request) && (!adminCreateReadsOutcome(request.Cmd) || !notAppliedRefusal(err)) {
+			err = unknownAdminOnUnavailable(err, request.Cmd, id)
+		}
 		return ringwire.RingAdminReply{}, fmt.Errorf("%s: %w", request.Cmd, err)
 	}
 	reply, err := ringwire.DecodeRingAdminReply(payload)
 	if err != nil {
-		return ringwire.RingAdminReply{}, fmt.Errorf("ring: decoding the %s reply: %w", request.Cmd, err)
+		return ringwire.RingAdminReply{}, &unreadableReply{cause: fmt.Errorf("ring: decoding the %s reply: %w", request.Cmd, err)}
 	}
 	if reply.Cmd != request.Cmd {
-		return ringwire.RingAdminReply{}, fmt.Errorf("ring: asked %s and the server answered %s. Check that the server is a hoarddb server of this version", request.Cmd, reply.Cmd)
+		return ringwire.RingAdminReply{}, &unreadableReply{cause: fmt.Errorf("ring: asked %s and the server answered %s. Check that the server is a hoarddb server of this version", request.Cmd, reply.Cmd)}
 	}
 	return reply, nil
+}
+
+// syncServerWait is how long the server waits for each member's log to be confirmed (its 30 s bound), with
+// a second of slack, added to the call's bound when the caller sets no deadline.
+const syncServerWait = 31 * time.Second
+
+// confirmsLogs says a request makes the members confirm their logs: sync_database, and an alter to durable.
+// The server repeats both safely.
+func confirmsLogs(request ringwire.RingAdminRequest) bool {
+	return request.Cmd == ringwire.AdminSyncDatabase || (request.Cmd == ringwire.AdminAlterDatabase && request.Durability != "")
+}
+
+// logFailedRefusal is true for the server's UNAVAILABLE that says a member's log failed an fsync and
+// refuses writes until it restarts: it does not clear by itself, so sending again only waits for the deadline.
+func logFailedRefusal(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Code == ringwire.CodeUnavailable && strings.Contains(refusal.Message, "refuses every write until")
 }
 
 // CreateDatabase creates database name on disk. rf is the replication factor; 0 leaves it to the
 // server, which means 1. A database that exists is a CONFLICT *Error.
 func (c *Client) CreateDatabase(ctx context.Context, name string, rf int32) (DatabaseInfo, error) {
 	return c.CreateDatabaseWithStorage(ctx, name, rf, "")
+}
+
+// unknownAdminOnUnavailable is err, declared unknown when it is the server's answered UNAVAILABLE
+// of an admin command that changes the cluster's state, and err itself otherwise. The command was
+// sent, and on the ring that answer does not say it was not applied: a create_bucket whose write
+// is already applied, an alter_bucket, a drop_bucket, a membership change, a seeding verb or an
+// account change all answer it. Most admin commands take no WithRequestID, so the way back is to
+// read the cluster's state before running the command again.
+func unknownAdminOnUnavailable(err error, cmd string, id [16]byte) error {
+	if declaredUnknownOutcome(err) || !answeredUnavailable(err) {
+		return err
+	}
+	return unknownAdminError(err, cmd, id)
+}
+
+// unknownAdminError declares err the unknown outcome of admin command cmd. The advice reads the
+// state back: most admin commands take no WithRequestID, so a retry under the same id is not the
+// caller's to make.
+func unknownAdminError(err error, cmd string, id [16]byte) error {
+	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The whole command was sent, and UNAVAILABLE on the ring does not say that nothing was written: %s may or may not have been applied (request id %x). "+
+		"Read the cluster's state back before running it again", err, cmd, id)}
 }
 
 // CreateDatabaseWithStorage creates database name with the storage word "disk" or "memory"; ""
@@ -81,7 +145,48 @@ func (c *Client) CreateDatabaseWithStorage(ctx context.Context, name string, rf 
 	if err != nil {
 		return DatabaseInfo{}, err
 	}
-	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage}, nil
+	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability}, nil
+}
+
+// CreateDatabaseBuffered creates a buffered database: it keeps one copy and answers a write before
+// its log entry is fsynced, so a power cut can lose the last moments of writes. SyncDatabase makes
+// everything acknowledged so far durable, and AlterDatabaseDurable turns the mode off. storage and rf
+// are as CreateDatabaseWithStorage's; the server refuses a buffered database with rf above 1.
+func (c *Client) CreateDatabaseBuffered(ctx context.Context, name string, rf int32, storage string) (DatabaseInfo, error) {
+	request := ringwire.RingAdminRequest{Cmd: ringwire.AdminCreateDatabase, Name: name, Storage: storage, Durability: ringwire.AdminDurabilityBuffered}
+	if rf != 0 {
+		request.RF = &rf
+	}
+	reply, err := c.admin(ctx, request)
+	if err != nil {
+		return DatabaseInfo{}, err
+	}
+	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability}, nil
+}
+
+// SyncDatabase makes every write acknowledged to database so far durable on every member. It
+// answers how many members confirmed; a member that is silent, behind or whose fsync failed is an
+// UNAVAILABLE *Error that names it, and running it again is safe. A member that is silent or behind is
+// asked again until the call's deadline; a member whose log failed an fsync is not, because it refuses
+// until it restarts, and its refusal comes back at once. A call with no deadline waits the server's
+// 30 s per member on top of Options.RequestTimeout.
+func (c *Client) SyncDatabase(ctx context.Context, database string) (DatabaseSync, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminSyncDatabase, Database: database})
+	if err != nil {
+		return DatabaseSync{}, err
+	}
+	return DatabaseSync{ID: reply.DatabaseID, SyncedNodes: reply.SyncedNodes}, nil
+}
+
+// AlterDatabaseDurable makes a buffered database durable. The server syncs every member's log
+// before it answers, even when the database is already durable; an UNAVAILABLE refusal means the
+// sync did not finish, and the call is safe to run again. It is sent once and never resent.
+func (c *Client) AlterDatabaseDurable(ctx context.Context, database string) (DatabaseSync, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterDatabase, Database: database, Durability: ringwire.AdminDurabilityDurable})
+	if err != nil {
+		return DatabaseSync{}, err
+	}
+	return DatabaseSync{ID: reply.DatabaseID, SyncedNodes: reply.SyncedNodes}, nil
 }
 
 // CreateBucket declares bucket name in database with the given fields and caches its header.
@@ -159,12 +264,17 @@ func (c *Client) AlterBucket(ctx context.Context, database, name string, change 
 // dropping. DropBucket drops whatever bucket the name carries, and its reply's id is not returned
 // here, so a drop RETRIED after the first one completed and the name was created again drops the
 // NEW bucket: a caller that cannot tell must use DropBucketExpecting with the id it holds.
-func (c *Client) DropBucket(ctx context.Context, database, name string) error {
-	return c.dropBucket(ctx, database, name, 0)
+//
+// confirm is the name again, typed by the caller: the caller passes the name and nothing fills it
+// in, so a drop that reads its target from a variable cannot hit the wrong bucket by passing the
+// same variable twice without noticing. A confirm that is empty or is not name byte for byte is
+// refused before anything is sent, and nothing is dropped.
+func (c *Client) DropBucket(ctx context.Context, database, name, confirm string) error {
+	return c.dropBucket(ctx, database, name, confirm, 0)
 }
 
-func (c *Client) dropBucket(ctx context.Context, database, name string, expect uint64) error {
-	if _, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDropBucket, Database: database, Bucket: name, ExpectBucketID: expect}); err != nil {
+func (c *Client) dropBucket(ctx context.Context, database, name, confirm string, expect uint64) error {
+	if _, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDropBucket, Database: database, Bucket: name, Confirm: confirm, ExpectBucketID: expect}); err != nil {
 		return err
 	}
 	c.headers.forget(database, name)
@@ -173,9 +283,10 @@ func (c *Client) dropBucket(ctx context.Context, database, name string, expect u
 
 // DropBucketExpecting is DropBucket for a caller that holds the id of the bucket it means, from
 // a describe or a create: if the name now carries another id, because the bucket was dropped and
-// created again, nothing is dropped and the call is refused.
-func (c *Client) DropBucketExpecting(ctx context.Context, database, name string, expect uint64) error {
-	return c.dropBucket(ctx, database, name, expect)
+// created again, nothing is dropped and the call is refused. confirm is the name again, as in
+// [Client.DropBucket]: the caller passes the name and nothing fills it in.
+func (c *Client) DropBucketExpecting(ctx context.Context, database, name, confirm string, expect uint64) error {
+	return c.dropBucket(ctx, database, name, confirm, expect)
 }
 
 // DescribeBucket reads the declaration in force and refreshes the cached header.
@@ -233,7 +344,7 @@ func (c *Client) AlterDatabase(ctx context.Context, database string, rf int32) (
 	if err != nil {
 		return DatabaseAlter{}, err
 	}
-	return DatabaseAlter{ID: reply.DatabaseID, RF: reply.RF, WasRF: reply.WasRF, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal}, nil
+	return DatabaseAlter{ID: reply.DatabaseID, RF: reply.RF, WasRF: reply.WasRF, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal, SyncedNodes: reply.SyncedNodes}, nil
 }
 
 // DescribeDatabase reads a database's id and replication factor and one page of its buckets,
@@ -248,7 +359,7 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 	if err != nil {
 		return DatabaseDescription{}, err
 	}
-	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage,
+	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability,
 		MemoryBytes: reply.MemoryBytes, MemoryCapBytes: reply.MemoryCapBytes, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal, Buckets: make([]BucketSummary, len(reply.Buckets)),
 		More: reply.More, Cursor: reply.Cursor}
 	for i, listed := range reply.Buckets {
@@ -365,7 +476,8 @@ func (c *Client) cachedHeader(database, name string) (BucketInfo, bool) {
 
 // DescribeNode reads the facts of the node this connection is on: id, build, uptime, its
 // state in the cluster, the cluster's size, epoch and leader, the default replication factor,
-// whether it is serving and, when the server can read it, the machine. Any authenticated
+// whether it is serving, its catch-up state (NodeDescription.CatchUp, nil from a server that sends
+// none) and, when the server can read it, the machine. Any authenticated
 // session may ask. A server older than the command refuses it with an INVALID_ARGUMENT *Error.
 func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDescribeNode})
@@ -380,6 +492,9 @@ func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 		Voters: node.Voters, Epoch: node.Epoch, Leader: node.Leader, DefaultRF: node.DefaultRF, Serving: node.Serving,
 		StateRange: node.StateRange, RefusedPeers: node.RefusedPeers, ClusterVersion: node.ClusterVersion,
 		KeyID: node.KeyID, ClusterIdentity: node.ClusterIdentity, PasswordKey: node.PasswordKey}
+	if catchUp := node.CatchUp; catchUp != nil {
+		out.CatchUp = &CatchUp{PairsBehind: catchUp.PairsBehind, Held: catchUp.Held, Seeding: catchUp.Seeding, Checked: catchUp.Checked}
+	}
 	if host := node.Host; host != nil {
 		out.Host = &HostDescription{CPUs: host.CPUs, HostCPUs: host.HostCPUs, MemUsed: host.MemUsed, MemTotal: host.MemTotal, MemSource: host.MemSource}
 		if host.Load != nil {
@@ -503,9 +618,11 @@ func (c *Client) Leave(ctx context.Context, id string) (MembershipResult, error)
 }
 
 // RemoveNode removes member id, which must be down or dead; a member that is up leaves with
-// Leave.
-func (c *Client) RemoveNode(ctx context.Context, id string) (MembershipResult, error) {
-	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminRemoveNode, NodeID: id})
+// Leave. When acceptLoss is set, the accept_loss member is sent: remove the member even though it
+// held the only copy of some pairs, whose documents are then lost. Without acceptLoss the leader
+// refuses that removal and names the pairs.
+func (c *Client) RemoveNode(ctx context.Context, id string, acceptLoss bool) (MembershipResult, error) {
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminRemoveNode, NodeID: id, AcceptLoss: acceptLoss})
 }
 
 // ReplaceNode puts the machine at the internode address addr in the place of member id, which
@@ -525,6 +642,63 @@ func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string,
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, DataAddr: addr, AcceptLoss: acceptLoss, KeyID: keyID})
 }
 
+// UpgradeRow is one member of an UpgradeReport. A member that did not answer has an empty Build
+// and Min and Max of 0, and says why in Reason.
+type UpgradeRow struct {
+	// Node is the member's node id; Build is the build it reported.
+	Node, Build string
+	// Min and Max are the lowest and highest cluster version the member can run.
+	Min, Max int
+	// Ready is true when the member can run the report's NextVersion; Reason says why not.
+	Ready  bool
+	Reason string
+}
+
+// UpgradeReport is what every member of the cluster can run, as the node this connection is on
+// asked them just now.
+type UpgradeReport struct {
+	// ClusterVersion is the version the cluster runs. NextVersion is the highest version a member
+	// that answered can run when it is above ClusterVersion, else 0. CommonVersion is the lowest
+	// version every member can run when every member answered, else 0.
+	ClusterVersion, NextVersion, CommonVersion int
+	// Omitted is the members left out of Rows (at most 64 are sent, the not-ready ones first).
+	// Total is every member the report is about (the rows plus Omitted) and Ready the members of
+	// them that can run NextVersion.
+	Omitted, Ready, Total int
+	Rows                  []UpgradeRow
+}
+
+// UpgradeStatus asks the node this connection is on what every member of the cluster can run. It
+// needs the cluster-manager role and changes nothing, so it is sent again on a refusal that passes
+// by itself.
+func (c *Client) UpgradeStatus(ctx context.Context) (UpgradeReport, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminUpgradeStatus})
+	if err != nil {
+		return UpgradeReport{}, err
+	}
+	upgrade := reply.Upgrade
+	if upgrade == nil {
+		return UpgradeReport{}, errors.New("ring: the server answered upgrade_status without a report. Check that the server is a hoarddb server of this version")
+	}
+	report := UpgradeReport{ClusterVersion: int(upgrade.ClusterVersion), NextVersion: int(upgrade.NextVersion), CommonVersion: int(upgrade.CommonVersion),
+		Omitted: int(upgrade.Omitted), Ready: int(upgrade.Ready), Total: int(upgrade.Total), Rows: make([]UpgradeRow, len(upgrade.Members))}
+	for i, member := range upgrade.Members {
+		report.Rows[i] = UpgradeRow{Node: member.NodeID, Build: member.Build, Min: int(member.Min), Max: int(member.Max), Ready: member.Ready, Reason: member.Reason}
+	}
+	return report, nil
+}
+
+// Finalize moves the cluster version to to, once every member can run it. It cannot be undone and
+// needs the root role. It is sent once and never repeated by the driver: a lost reply surfaces as
+// an unknown outcome, and running the same finalize again is safe (a finalize that did commit is
+// answered with "the cluster already runs version <to>").
+func (c *Client) Finalize(ctx context.Context, to int) (MembershipResult, error) {
+	if to < 1 || to > 255 {
+		return MembershipResult{}, fmt.Errorf("ring: a cluster version is 1 to 255 and finalize was asked for %d. Send the version 'status upgrade' says every member can run", to)
+	}
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminFinalize, To: int32(to)})
+}
+
 func (c *Client) membership(ctx context.Context, request ringwire.RingAdminRequest) (MembershipResult, error) {
 	reply, err := c.admin(ctx, request)
 	if err != nil {
@@ -534,4 +708,23 @@ func (c *Client) membership(ctx context.Context, request ringwire.RingAdminReque
 		return MembershipResult{}, fmt.Errorf("ring: the server answered %s without a result. Check that the server is a hoarddb server of this version", request.Cmd)
 	}
 	return MembershipResult{Epoch: reply.Membership.Epoch, StateSeq: reply.Membership.StateSeq, Result: reply.Membership.Result}, nil
+}
+
+// notAppliedRefusal is true for the server's UNAVAILABLE that says nothing was written, as
+// callRepeatingCreate leaves it only when every attempt of the create said so.
+func notAppliedRefusal(err error) bool {
+	refusal := unavailableRefusal(err)
+	return refusal != nil && refusal.Outcome == ringwire.WriteNotApplied && !declaredUnknownOutcome(err)
+}
+
+// withoutRequestIDAdvice rewrites the text of a lost answer for an admin command that takes no
+// WithRequestID: the link's text tells the caller to pass one, which only the user commands and
+// the keyed writes can. err is returned unchanged when it is not a lost answer.
+func withoutRequestIDAdvice(err error, cmd string, id [16]byte) error {
+	var unanswered *noAnswerError
+	if !errors.As(err, &unanswered) {
+		return err
+	}
+	return &noAnswerError{cause: fmt.Errorf("ring: no answer to %s (request id %x) before the deadline, so the server may or may not have applied it. "+
+		"Read the cluster's state back before running it again: %w", cmd, id, errors.Unwrap(unanswered.cause))}
 }

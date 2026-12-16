@@ -35,6 +35,11 @@ const (
 	OpAuth     Opcode = 0x01
 	OpAuthOK   Opcode = 0x02
 	OpAuthFail Opcode = 0x03
+	// OpAuthChallenge carries the server-first message of the login exchange,
+	// the answer to an OpAuth that opened one; OpAuthProof carries the
+	// client-final message. 0x04 is retired and never reassigned.
+	OpAuthChallenge Opcode = 0x05
+	OpAuthProof     Opcode = 0x06
 
 	OpPut            Opcode = 0x10
 	OpGet            Opcode = 0x11
@@ -152,6 +157,7 @@ const (
 
 var opcodeNames = map[Opcode]string{
 	OpAuth: "AUTH", OpAuthOK: "AUTH_OK", OpAuthFail: "AUTH_FAIL",
+	OpAuthChallenge: "AUTH_CHALLENGE", OpAuthProof: "AUTH_PROOF",
 	OpPut: "PUT", OpGet: "GET", OpGetResponse: "GET_RESPONSE", OpDelete: "DELETE",
 	OpExists: "EXISTS", OpExistsResponse: "EXISTS_RESPONSE",
 	OpBatchPut: "BATCH_PUT", OpBatchPutOK: "BATCH_PUT_OK",

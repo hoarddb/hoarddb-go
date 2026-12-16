@@ -97,12 +97,13 @@ func TestAReadRepeatsUntilTheDeadline(t *testing.T) {
 	}
 }
 
-// TestOnlyNoQuorumAndLeaseLapsedAndDeclUnavailablePassByThemselves: the driver sends a request
-// again by itself after exactly three refusals, each decided before the request took effect and
-// each expected to pass in seconds. Every other refusal goes back to the caller at once;
-// OWNER_DOWN above all, which a driver must never paper over.
-func TestOnlyNoQuorumAndLeaseLapsedAndDeclUnavailablePassByThemselves(t *testing.T) {
-	passing := []ringwire.Code{ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable}
+// TestOnlyNoQuorumLeaseLapsedDeclUnavailableAndUnavailablePassByThemselves: the driver sends a
+// request that is safe to repeat again by itself after exactly four refusals, each expected to
+// pass in seconds: the three decided at admission, and UNAVAILABLE for a request the owner
+// dedupes under the request id. Every other refusal goes back to the caller at once; OWNER_DOWN
+// above all, which a driver must never paper over.
+func TestOnlyNoQuorumLeaseLapsedDeclUnavailableAndUnavailablePassByThemselves(t *testing.T) {
+	passing := []ringwire.Code{ringwire.CodeNoQuorum, ringwire.CodeLeaseLapsed, ringwire.CodeDeclUnavailable, ringwire.CodeUnavailable}
 	for _, code := range passing {
 		if !passesByItself(&Error{Code: code}) {
 			t.Errorf("%s does not pass by itself, want the driver to send again after it", code)
@@ -111,7 +112,7 @@ func TestOnlyNoQuorumAndLeaseLapsedAndDeclUnavailablePassByThemselves(t *testing
 			t.Errorf("a wrapped %s is not recognised", code)
 		}
 	}
-	returned := []ringwire.Code{ringwire.CodeOwnerDown, ringwire.CodeNotOwner, ringwire.CodeStaleEpoch, ringwire.CodeUnavailable,
+	returned := []ringwire.Code{ringwire.CodeOwnerDown, ringwire.CodeNotOwner, ringwire.CodeStaleEpoch,
 		ringwire.CodeNotFound, ringwire.CodeInvalidArgument, ringwire.CodeSchemaNotCurrent}
 	for _, code := range returned {
 		if passesByItself(&Error{Code: code}) {

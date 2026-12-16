@@ -15,12 +15,9 @@
 package hoarddb_test
 
 import (
-	"bufio"
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"fmt"
-	"net"
 	"os"
 	"strings"
 	"testing"
@@ -32,6 +29,7 @@ import (
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
+	"github.com/hoarddb/hoarddb-go/internal/auth"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
 	"github.com/hoarddb/hoarddb-go/ring"
 )
@@ -337,49 +335,30 @@ func manySendRaw(t *testing.T, scene *ringScene, ledger *ring.Bucket, id, field 
 	payload = binary.BigEndian.AppendUint32(payload, 0)
 	payload = append(payload, body...)
 
-	config, err := trust.NewTLSConfig(scene.server.Address, trust.Policy{Pin: scene.server.Fingerprint})
+	login := auth.NewLogin(auth.LoginConfig{Username: scene.server.User, Password: scene.server.Password, ClientName: "many-test"})
+	conn, _, err := login.Open(scene.ctx, func(ctx context.Context) (*hoarddbwire.Conn, error) {
+		config, err := trust.NewTLSConfig(scene.server.Address, trust.Policy{Pin: scene.server.Fingerprint})
+		if err != nil {
+			return nil, err
+		}
+		return hoarddbwire.Dial(ctx, scene.server.Address, config, hoarddbwire.DialOptions{})
+	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: config}
-	conn, err := dialer.DialContext(scene.ctx, "tcp", scene.server.Address)
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("logging in to send the raw request: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
-	if err := conn.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	reader := bufio.NewReader(conn)
-	login, err := bson.Marshal(bson.D{{Key: "username", Value: scene.server.User}, {Key: "password", Value: scene.server.Password},
-		{Key: "protocol_version", Value: uint32(1)}, {Key: "capabilities", Value: bson.A{}}, {Key: "client", Value: "many-test"}})
+	reply, err := conn.RoundTrip(scene.ctx, hoarddbwire.Frame{Op: hoarddbwire.OpRingKeyed, Payload: payload})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("RING_KEYED push many: %v", err)
 	}
-	for _, step := range []struct {
-		frame hoarddbwire.Frame
-		want  hoarddbwire.Opcode
-	}{{hoarddbwire.Frame{Op: hoarddbwire.OpAuth, Payload: login}, hoarddbwire.OpAuthOK}, {hoarddbwire.Frame{Op: hoarddbwire.OpRingKeyed, Payload: payload}, hoarddbwire.OpError}} {
-		step.frame.ID, err = hoarddbwire.NewRequestID()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := hoarddbwire.WriteFrame(conn, step.frame); err != nil {
-			t.Fatal(err)
-		}
-		reply, err := hoarddbwire.ReadFrame(reader)
-		if err != nil || reply.Op != step.want {
-			t.Fatalf("%s was answered with %v, %v; want %s", step.frame.Op, reply.Op, err, step.want)
-		}
-		if reply.Op == hoarddbwire.OpError {
-			refusal, err := ringwire.DecodeRingError(reply.Payload)
-			if err != nil || refusal.Code != ringwire.CodeInvalidArgument {
-				t.Fatalf("the error frame is %+v, %v; want INVALID_ARGUMENT", refusal, err)
-			}
-			return refusal.Message
-		}
+	if reply.Op != hoarddbwire.OpError {
+		t.Fatalf("RING_KEYED push many answered %v; want an error frame", reply.Op)
 	}
-	return ""
+	refusal, err := ringwire.DecodeRingError(reply.Payload)
+	if err != nil || refusal.Code != ringwire.CodeInvalidArgument {
+		t.Fatalf("the error frame is %+v, %v; want INVALID_ARGUMENT", refusal, err)
+	}
+	return refusal.Message
 }
 
 // TestManyVerbsRetryAndResendAgainstAServer shows what the retry advice of PushMany, PushHeapMany and PutMany rests

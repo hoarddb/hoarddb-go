@@ -34,6 +34,7 @@ import (
 	hoarddb "github.com/hoarddb/hoarddb-go"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
+	"github.com/hoarddb/hoarddb-go/internal/fakelogin"
 )
 
 func (server *fakeServer) uri() string {
@@ -72,7 +73,7 @@ func TestPingMakesOneRoundTripAndReusesTheConnection(t *testing.T) {
 	if pings.Load() != 5 || server.connections.Load() != 1 {
 		t.Fatalf("%d pings over %d connections; want 5 over 1", pings.Load(), server.connections.Load())
 	}
-	if info := client.ServerInfo(); info.Version != "fake-1.0" || !info.Has("auth_token") || info.Has("nope") {
+	if info := client.ServerInfo(); info.Version != "fake-1.3" || !info.Has("get_fast") || info.Has("nope") {
 		t.Fatalf("ServerInfo = %+v", info)
 	}
 }
@@ -85,7 +86,7 @@ func TestConnectSendsTheClientIdentity(t *testing.T) {
 			return
 		}
 		identity <- request.Client
-		c.authOK(first, "t", time.Hour)
+		c.authOK(first)
 		_, _ = c.read()
 	})
 	client := mustConnect(t, server.uri()+"&clientName=etl")
@@ -131,7 +132,7 @@ func TestFailoverTriesHostsInWrittenOrderAndSkipsADeadOne(t *testing.T) {
 		}
 		return pong(c, request, count)
 	}))
-	connectionString := "hoarddb://admin:pw@" + down.address + "," + up.address + "/?fingerprint=" + down.fingerprint + "&fingerprint=" + up.fingerprint
+	connectionString := "hoarddb://admin:fake-password@" + down.address + "," + up.address + "/?fingerprint=" + down.fingerprint + "&fingerprint=" + up.fingerprint
 	client := mustConnect(t, connectionString, hoarddb.WithPoolSize(2))
 	if firstSeen.Load() != 1 || up.connections.Load() != 1 {
 		t.Fatalf("down host seen %d times, up host %d; the first host is tried once, then the next", firstSeen.Load(), up.connections.Load())
@@ -159,7 +160,7 @@ func TestFailoverDoesNotSkipPastATrustFailure(t *testing.T) {
 	honest := startFake(t, serveAuthThen(nil))
 	// The pin for host one is wrong. Host two is fine, but trying it would turn
 	// a possible interception into a silent success.
-	connectionString := "hoarddb://admin:pw@" + impostor.address + "," + honest.address +
+	connectionString := "hoarddb://admin:fake-password@" + impostor.address + "," + honest.address +
 		"/?fingerprint=SHA256:" + strings.Repeat("00", 32) + "&fingerprint=" + honest.fingerprint
 	_, err := hoarddb.Connect(testContext(t), connectionString)
 	if !errors.Is(err, hoarddb.ErrFingerprintMismatch) {
@@ -176,168 +177,15 @@ func TestPositionalPinsApplyPerHost(t *testing.T) {
 	// Reverse order: first host dead, second reached with its own pin.
 	_ = first.address
 	deadPort := net.JoinHostPort("127.0.0.1", "1")
-	connectionString := "hoarddb://admin:pw@" + deadPort + "," + second.address + "/?fingerprint=" + first.fingerprint + "&fingerprint=" + second.fingerprint
+	connectionString := "hoarddb://admin:fake-password@" + deadPort + "," + second.address + "/?fingerprint=" + first.fingerprint + "&fingerprint=" + second.fingerprint
 	client := mustConnect(t, connectionString)
 	if err := client.Ping(testContext(t)); err != nil {
 		t.Fatal(err)
 	}
 	// With the pins swapped the second host must fail its own pin.
-	swapped := "hoarddb://admin:pw@" + deadPort + "," + second.address + "/?fingerprint=" + second.fingerprint + "&fingerprint=" + first.fingerprint
+	swapped := "hoarddb://admin:fake-password@" + deadPort + "," + second.address + "/?fingerprint=" + second.fingerprint + "&fingerprint=" + first.fingerprint
 	if _, err := hoarddb.Connect(testContext(t), swapped); !errors.Is(err, hoarddb.ErrFingerprintMismatch) {
 		t.Fatalf("err = %v, want ErrFingerprintMismatch (the pin is positional)", err)
-	}
-}
-
-func TestTokenIsPresentedOnLaterConnectionsAndFallsBackToThePassword(t *testing.T) {
-	type attempt struct {
-		connection int
-		token      string
-		password   string
-	}
-	var mu sync.Mutex
-	var attempts []attempt
-	blockPing := make(chan struct{})
-	server := startFake(t, func(c *fakeConn) {
-		first, request, ok := c.authRequest()
-		if !ok {
-			return
-		}
-		mu.Lock()
-		attempts = append(attempts, attempt{c.index, request.Token, request.Password})
-		mu.Unlock()
-		if request.Token != "" {
-			c.authFail(first, int32(hoarddbwire.AuthFailTokenExpired), "token expired")
-			return // the server drops a connection whose token AUTH failed
-		}
-		c.authOK(first, "minted", time.Hour)
-		for {
-			frame, err := c.read()
-			if err != nil {
-				return
-			}
-			if c.index == 1 {
-				<-blockPing // hold the first connection busy so the next call dials
-			}
-			c.send(frame, hoarddbwire.OpPong, nil)
-		}
-	})
-	client := mustConnect(t, server.uri(), hoarddb.WithPoolSize(2))
-
-	held := make(chan error, 1)
-	go func() { held <- client.Ping(testContext(t)) }()
-	waitUntil(t, func() bool { return client.PoolStats().InUse == 1 })
-	if err := client.Ping(testContext(t)); err != nil { // dials a second connection
-		close(blockPing)
-		t.Fatalf("the second connection should fall back to the password: %v", err)
-	}
-	close(blockPing)
-	if err := <-held; err != nil {
-		t.Fatal(err)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(attempts) != 3 {
-		t.Fatalf("AUTH attempts = %+v; want password, token (rejected), password", attempts)
-	}
-	if attempts[0].password != "fake-password" || attempts[0].token != "" {
-		t.Errorf("attempt 1 = %+v, want the password", attempts[0])
-	}
-	if attempts[1].token != "minted" || attempts[1].password != "" {
-		t.Errorf("attempt 2 = %+v, want the minted token and no password", attempts[1])
-	}
-	if attempts[2].password != "fake-password" || attempts[2].token != "" || attempts[2].connection == attempts[1].connection {
-		t.Errorf("attempt 3 = %+v, want the password on a new connection", attempts[2])
-	}
-}
-
-func TestTokenIsRefreshedAtHalfLifeOnALiveConnection(t *testing.T) {
-	var mu sync.Mutex
-	var tokens []string
-	server := startFake(t, func(c *fakeConn) {
-		for {
-			frame, err := c.read()
-			if err != nil {
-				return
-			}
-			switch frame.Op {
-			case hoarddbwire.OpAuth:
-				var request hoarddbwire.AuthRequest
-				if err := unmarshal(frame.Payload, &request); err != nil {
-					return
-				}
-				mu.Lock()
-				tokens = append(tokens, request.Token)
-				count := len(tokens)
-				mu.Unlock()
-				c.authOK(frame, "token-"+string(rune('0'+count)), 3*time.Second)
-			case hoarddbwire.OpPing:
-				c.send(frame, hoarddbwire.OpPong, nil)
-			}
-		}
-	})
-	client := mustConnect(t, server.uri())
-	if err := client.Ping(testContext(t)); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	early := len(tokens)
-	mu.Unlock()
-	if early != 1 {
-		t.Fatalf("%d AUTH frames before half of the token's life; want only the login", early)
-	}
-	time.Sleep(1600 * time.Millisecond) // past half of a 3 s token, before the whole-second expiry (3 s truncates to 2-3 s)
-	if err := client.Ping(testContext(t)); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(tokens) != 2 || tokens[0] != "" || tokens[1] != "token-1" {
-		t.Fatalf("token AUTH history = %q; want the login, then a refresh presenting token-1", tokens)
-	}
-	if server.connections.Load() != 1 {
-		t.Fatalf("%d connections; a refresh happens on the live connection", server.connections.Load())
-	}
-}
-
-// A refresh the server refuses for a reason that is not about the token (rate
-// limiting) must not make every later Ping retry it, nor throw away a healthy
-// connection.
-func TestRefreshRefusedForANonTokenReasonIsBackedOffAndKeepsTheConnection(t *testing.T) {
-	var tokenAuths atomic.Int32
-	server := startFake(t, func(c *fakeConn) {
-		for {
-			frame, err := c.read()
-			if err != nil {
-				return
-			}
-			switch frame.Op {
-			case hoarddbwire.OpAuth:
-				var request hoarddbwire.AuthRequest
-				if unmarshal(frame.Payload, &request) != nil {
-					return
-				}
-				if request.Token != "" {
-					tokenAuths.Add(1)
-					c.authFail(frame, int32(hoarddbwire.AuthFailRateLimited), "slow down")
-					continue
-				}
-				c.authOK(frame, "tok", 3*time.Second)
-			case hoarddbwire.OpPing:
-				c.send(frame, hoarddbwire.OpPong, nil)
-			}
-		}
-	})
-	client := mustConnect(t, server.uri())
-	time.Sleep(1600 * time.Millisecond) // past half of a 3 s token, before the whole-second expiry (3 s truncates to 2-3 s)
-	for range 5 {
-		if err := client.Ping(testContext(t)); err != nil {
-			t.Fatalf("Ping with a refresh refused for rate limiting: %v", err)
-		}
-	}
-	if tokenAuths.Load() != 1 || server.connections.Load() != 1 || client.PoolStats().Discarded != 0 {
-		t.Fatalf("%d refresh attempts over %d connections, %d discarded; want one attempt, one connection, none discarded",
-			tokenAuths.Load(), server.connections.Load(), client.PoolStats().Discarded)
 	}
 }
 
@@ -521,7 +369,7 @@ func TestDialTimeoutFromTheURIBoundsOneHost(t *testing.T) {
 		heldMu.Unlock()
 	})
 	live := startFake(t, serveAuthThen(nil))
-	connectionString := "hoarddb://admin:pw@" + silent.Addr().String() + "," + live.address + "/?dialTimeoutMs=250&fingerprint=" + live.fingerprint
+	connectionString := "hoarddb://admin:fake-password@" + silent.Addr().String() + "," + live.address + "/?dialTimeoutMs=250&fingerprint=" + live.fingerprint
 	started := time.Now()
 	client := mustConnect(t, connectionString)
 	if elapsed := time.Since(started); elapsed > 5*time.Second {
@@ -531,7 +379,7 @@ func TestDialTimeoutFromTheURIBoundsOneHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = hoarddb.Connect(testContext(t), "hoarddb://admin:pw@"+silent.Addr().String()+"/?dialTimeoutMs=200&fingerprint="+live.fingerprint)
+	_, err = hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@"+silent.Addr().String()+"/?dialTimeoutMs=200&fingerprint="+live.fingerprint)
 	if !errors.Is(err, hoarddb.ErrUnreachable) || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "dialTimeoutMs") {
 		t.Fatalf("err = %v; want ErrUnreachable wrapping DeadlineExceeded and naming dialTimeoutMs", err)
 	}
@@ -556,7 +404,7 @@ func TestConcurrentFirstUseTrustsAtMostOneKey(t *testing.T) {
 			return
 		}
 		authFrames.Add(1)
-		c.authOK(first, "t", time.Hour)
+		c.authOK(first)
 		_, _ = c.read()
 	})
 	known := knownPath(t)
@@ -575,7 +423,7 @@ func TestConcurrentFirstUseTrustsAtMostOneKey(t *testing.T) {
 	results := make(chan error, 2)
 	for range 2 {
 		go func() {
-			client, err := hoarddb.Connect(testContext(t), "hoarddb://admin:pw@"+server.address+"/",
+			client, err := hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@"+server.address+"/",
 				hoarddb.WithKnownServers(known), hoarddb.WithTrustPrompt(prompt))
 			if err == nil {
 				_ = client.Close()
@@ -607,7 +455,7 @@ func TestUnsafeKnownServersFileIsRefusedNotMistakenForADownServer(t *testing.T) 
 	if err := os.Chmod(known, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:pw@"+server.address+"/", hoarddb.WithKnownServers(known))
+	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@"+server.address+"/", hoarddb.WithKnownServers(known))
 	if !errors.Is(err, hoarddb.ErrUntrustedServer) {
 		t.Fatalf("err = %v, want ErrUntrustedServer", err)
 	}
@@ -635,7 +483,7 @@ func TestNotAHoardDBPortSaysSo(t *testing.T) {
 			_ = accepted.Close()
 		}
 	}()
-	_, err = hoarddb.Connect(testContext(t), "hoarddb://admin:pw@"+plain.Addr().String()+"/?fingerprint=SHA256:"+strings.Repeat("ab", 32))
+	_, err = hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@"+plain.Addr().String()+"/?fingerprint=SHA256:"+strings.Repeat("ab", 32))
 	if !errors.Is(err, hoarddb.ErrUnreachable) || !strings.Contains(err.Error(), "TLS 1.3") || !strings.Contains(err.Error(), "7433") {
 		t.Fatalf("err = %v; a port that is not a hoardDB listener should be named as such", err)
 	}
@@ -681,7 +529,7 @@ func TestEd25519OnlyServerKeys(t *testing.T) {
 	server := startFakeWith(t, &tls.Config{
 		Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS13, NextProtos: []string{hoarddbwire.ALPNv1},
 	}, "", serveAuthThen(nil))
-	_, err = hoarddb.Connect(testContext(t), "hoarddb://admin:pw@"+server.address+"/?fingerprint=SHA256:"+strings.Repeat("ab", 32))
+	_, err = hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@"+server.address+"/?fingerprint=SHA256:"+strings.Repeat("ab", 32))
 	if !errors.Is(err, hoarddb.ErrUntrustedServer) || !strings.Contains(err.Error(), "ed25519") {
 		t.Fatalf("err = %v", err)
 	}
@@ -772,37 +620,40 @@ func TestNoCredentialsExplainsWhereToPutThem(t *testing.T) {
 	}
 }
 
+// The fake logs in only the account the step expects, so a client that
+// picked another user or password fails its Connect: the password never
+// travels, and the proof is what shows which one was used.
 func TestCredentialPrecedenceOptionThenURIThenEnvironment(t *testing.T) {
-	seen := make(chan hoarddbwire.AuthRequest, 4)
+	var expected atomic.Pointer[fakelogin.Account]
 	server := startFake(t, func(c *fakeConn) {
-		first, request, ok := c.authRequest()
-		if !ok {
+		login, err := expected.Load().Serve(c.Conn)
+		if err != nil {
 			return
 		}
-		seen <- request
-		c.authOK(first, "t", time.Hour)
+		c.send(login.Proof, hoarddbwire.OpAuthOK, login.Response())
 		_, _ = c.read()
 	})
 	t.Setenv("HOARDDB_ROOT_USER", "env-user")
 	t.Setenv("HOARDDB_ROOT_PASSWORD", "env-password")
-	base := "hoarddb://" + server.address + "/?fingerprint=" + server.fingerprint
-
-	mustConnect(t, base)
-	if got := <-seen; got.Username != "env-user" || got.Password != "env-password" {
-		t.Errorf("environment only: %q/%q", got.Username, got.Password)
-	}
-	mustConnect(t, "hoarddb://uri-user@"+server.address+"/?fingerprint="+server.fingerprint)
-	if got := <-seen; got.Username != "uri-user" || got.Password != "env-password" {
-		t.Errorf("URI user, no URI password: %q/%q (the password still comes from the environment)", got.Username, got.Password)
-	}
-	mustConnect(t, "hoarddb://uri-user:uri-password@"+server.address+"/?fingerprint="+server.fingerprint)
-	if got := <-seen; got.Username != "uri-user" || got.Password != "uri-password" {
-		t.Errorf("URI credentials: %q/%q", got.Username, got.Password)
-	}
-	mustConnect(t, "hoarddb://uri-user:uri-password@"+server.address+"/?fingerprint="+server.fingerprint,
-		hoarddb.WithCredentials("opt-user", "opt-password"))
-	if got := <-seen; got.Username != "opt-user" || got.Password != "opt-password" {
-		t.Errorf("option credentials: %q/%q", got.Username, got.Password)
+	pin := "/?fingerprint=" + server.fingerprint
+	for _, step := range []struct {
+		name, uri          string
+		options            []hoarddb.Option
+		username, password string
+	}{
+		{"environment only", "hoarddb://" + server.address + pin, nil, "env-user", "env-password"},
+		{"URI user, the password from the environment", "hoarddb://uri-user@" + server.address + pin, nil, "uri-user", "env-password"},
+		{"URI credentials", "hoarddb://uri-user:uri-password@" + server.address + pin, nil, "uri-user", "uri-password"},
+		{"option credentials", "hoarddb://uri-user:uri-password@" + server.address + pin,
+			[]hoarddb.Option{hoarddb.WithCredentials("opt-user", "opt-password")}, "opt-user", "opt-password"},
+	} {
+		expected.Store(fakelogin.For(step.username, step.password))
+		client, err := hoarddb.Connect(testContext(t), step.uri, step.options...)
+		if err != nil {
+			t.Errorf("%s: want %s/%s to log in: %v", step.name, step.username, step.password, err)
+			continue
+		}
+		_ = client.Close()
 	}
 }
 
@@ -834,7 +685,6 @@ func TestOptionValidation(t *testing.T) {
 		contain string
 	}{
 		{"empty user", hoarddb.WithCredentials("", "pw"), "user name"},
-		{"empty token", hoarddb.WithToken(""), "token"},
 		{"bad fingerprint", hoarddb.WithFingerprint("sha1:abc"), "SHA256:"},
 		{"empty known path", hoarddb.WithKnownServers(""), "path"},
 		{"nil prompt", hoarddb.WithTrustPrompt(nil), "function"},
@@ -846,7 +696,7 @@ func TestOptionValidation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:pw@127.0.0.1:1/", test.option)
+			_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@127.0.0.1:1/", test.option)
 			if !errors.Is(err, hoarddb.ErrInvalidURI) || !strings.Contains(err.Error(), test.contain) {
 				t.Fatalf("err = %v; want ErrInvalidURI mentioning %q", err, test.contain)
 			}
@@ -855,7 +705,7 @@ func TestOptionValidation(t *testing.T) {
 }
 
 func TestFingerprintAndInsecureContradict(t *testing.T) {
-	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:pw@127.0.0.1:1/?fingerprint=SHA256:"+strings.Repeat("ab", 32),
+	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@127.0.0.1:1/?fingerprint=SHA256:"+strings.Repeat("ab", 32),
 		hoarddb.WithInsecureSkipVerify("because"))
 	if !errors.Is(err, hoarddb.ErrInvalidURI) || !strings.Contains(err.Error(), "contradict") {
 		t.Fatalf("err = %v", err)
@@ -863,7 +713,7 @@ func TestFingerprintAndInsecureContradict(t *testing.T) {
 }
 
 func TestFingerprintCountMismatchFromOptions(t *testing.T) {
-	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:pw@a:1,b:1,c:1/",
+	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:fake-password@a:1,b:1,c:1/",
 		hoarddb.WithFingerprint("SHA256:"+strings.Repeat("ab", 32), "SHA256:"+strings.Repeat("cd", 32)))
 	if !errors.Is(err, hoarddb.ErrInvalidURI) || !strings.Contains(err.Error(), "2 fingerprints") || !strings.Contains(err.Error(), "3 hosts") {
 		t.Fatalf("err = %v", err)
@@ -872,7 +722,7 @@ func TestFingerprintCountMismatchFromOptions(t *testing.T) {
 
 func TestOptionFingerprintOverridesTheURI(t *testing.T) {
 	server := startFake(t, serveAuthThen(nil))
-	wrongInURI := "hoarddb://admin:pw@" + server.address + "/?fingerprint=SHA256:" + strings.Repeat("00", 32)
+	wrongInURI := "hoarddb://admin:fake-password@" + server.address + "/?fingerprint=SHA256:" + strings.Repeat("00", 32)
 	client := mustConnect(t, wrongInURI, hoarddb.WithFingerprint(server.fingerprint))
 	if err := client.Ping(testContext(t)); err != nil {
 		t.Fatal(err)
@@ -892,7 +742,7 @@ func TestNothingIsLoggedByDefault(t *testing.T) {
 	// A library does not write to stderr: with no logger option the default
 	// discards. Observable through the insecure path, which always warns.
 	server := startFake(t, serveAuthThen(nil))
-	client := mustConnect(t, "hoarddb://admin:pw@"+server.address+"/", hoarddb.WithInsecureSkipVerify("test"))
+	client := mustConnect(t, "hoarddb://admin:fake-password@"+server.address+"/", hoarddb.WithInsecureSkipVerify("test"))
 	if err := client.Ping(testContext(t)); err != nil {
 		t.Fatal(err)
 	}
@@ -906,7 +756,7 @@ func TestEveryErrorAndLogLineKeepsSecretsOut(t *testing.T) {
 			c.authFail(first, int32(hoarddbwire.AuthFailCredentials), "")
 		}
 	})
-	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:s3cret-pw-value@"+server.address+"/?fingerprint="+server.fingerprint+"&authToken=tok-s3cret",
+	_, err := hoarddb.Connect(testContext(t), "hoarddb://admin:s3cret-pw-value@"+server.address+"/?fingerprint="+server.fingerprint,
 		hoarddb.WithLogger(logger))
 	if err == nil {
 		t.Fatal("expected a refusal")

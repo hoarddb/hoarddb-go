@@ -104,7 +104,8 @@ func TestTheFirstCallMembersDecode(t *testing.T) {
 		t.Fatalf("the first call's witnesses are refused: %v", err)
 	}
 	wantWitnesses := []hoarddbwire.RingMember{
-		{ID: "node-w", State: hoarddbwire.RingMemberActive, Votes: true, DataAddr: "192.0.2.4:4433", ClientAddr: "w.example:7434"},
+		// A witness refuses every login, so the server publishes no client address for it.
+		{ID: "node-w", State: hoarddbwire.RingMemberActive, Votes: true, DataAddr: "192.0.2.4:4433"},
 	}
 	if !reflect.DeepEqual(witnesses, wantWitnesses) {
 		t.Errorf("the first call's witnesses = %+v, want %+v", witnesses, wantWitnesses)

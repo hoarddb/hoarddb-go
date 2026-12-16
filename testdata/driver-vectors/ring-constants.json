@@ -453,6 +453,12 @@
       "name": "USER_EXISTS",
       "exit": 2,
       "ring": true
+    },
+    {
+      "value": 44,
+      "name": "STOPPING",
+      "exit": 8,
+      "ring": true
     }
   ],
   "limits": [
@@ -565,6 +571,10 @@
       "value": 64
     },
     {
+      "name": "ScramKeyLen",
+      "value": 32
+    },
+    {
       "name": "MaxRingErrorPayload",
       "value": 69632
     },
@@ -672,6 +682,10 @@
         "value": "alter_database"
       },
       {
+        "name": "AdminSyncDatabase",
+        "value": "sync_database"
+      },
+      {
         "name": "AdminJoin",
         "value": "join"
       },
@@ -702,6 +716,14 @@
       {
         "name": "AdminSeedingForget",
         "value": "seeding_forget"
+      },
+      {
+        "name": "AdminUpgradeStatus",
+        "value": "upgrade_status"
+      },
+      {
+        "name": "AdminFinalize",
+        "value": "finalize"
       },
       {
         "name": "AdminCreateUser",
@@ -740,6 +762,36 @@
       {
         "name": "BatchPartial",
         "value": "partial"
+      }
+    ],
+    "credential_algo": [
+      {
+        "name": "CredentialAlgo",
+        "value": "scram-argon2id"
+      }
+    ],
+    "durability": [
+      {
+        "name": "AdminDurabilityDurable",
+        "value": "durable"
+      },
+      {
+        "name": "AdminDurabilityBuffered",
+        "value": "buffered"
+      }
+    ],
+    "error_write_outcome": [
+      {
+        "name": "WriteNotApplied",
+        "value": "not_applied"
+      },
+      {
+        "name": "WriteApplied",
+        "value": "applied"
+      },
+      {
+        "name": "WriteUnknown",
+        "value": "unknown"
       }
     ],
     "not_applied_reason": [
@@ -816,6 +868,10 @@
       {
         "name": "ServingDiverged",
         "value": "diverged"
+      },
+      {
+        "name": "ServingStopping",
+        "value": "stopping"
       }
     ],
     "storage": [
@@ -1006,7 +1062,8 @@
         {
           "name": "copies_confirmed",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "served_by",
@@ -1026,7 +1083,8 @@
         {
           "name": "found",
           "type": "bool",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "elements",
@@ -1055,12 +1113,14 @@
         {
           "name": "scanned",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "skipped",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "entries",
@@ -1075,7 +1135,8 @@
         {
           "name": "count",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "more",
@@ -1115,12 +1176,14 @@
         {
           "name": "epoch",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "state_seq",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "outcome",
@@ -1143,7 +1206,8 @@
         {
           "name": "expand_filtered",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "served_from",
@@ -1202,7 +1266,14 @@
         },
         {
           "name": "rf",
-          "type": "int32"
+          "type": "int32",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1232,6 +1303,16 @@
         {
           "name": "copies_total",
           "type": "int32"
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "synced_nodes",
+          "type": "int32",
+          "optional": true
         }
       ]
     },
@@ -1337,6 +1418,27 @@
       ]
     },
     {
+      "name": "adminCatchUpDoc",
+      "members": [
+        {
+          "name": "pairs_behind",
+          "type": "int64"
+        },
+        {
+          "name": "held",
+          "type": "int64"
+        },
+        {
+          "name": "seeding",
+          "type": "int64"
+        },
+        {
+          "name": "checked",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "name": "adminCreateBucketDoc",
       "members": [
         {
@@ -1393,10 +1495,16 @@
         {
           "name": "rf",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "storage",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "durability",
           "type": "string",
           "optional": true
         }
@@ -1420,6 +1528,11 @@
         {
           "name": "storage",
           "type": "string"
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -1471,6 +1584,11 @@
         {
           "name": "storage",
           "type": "string"
+        },
+        {
+          "name": "durability",
+          "type": "string",
+          "optional": true
         },
         {
           "name": "buckets",
@@ -1544,6 +1662,10 @@
           "type": "string"
         },
         {
+          "name": "confirm",
+          "type": "string"
+        },
+        {
           "name": "expect_bucket_id",
           "type": "string",
           "optional": true
@@ -1599,6 +1721,19 @@
       ]
     },
     {
+      "name": "adminFinalizeDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "to",
+          "type": "int32"
+        }
+      ]
+    },
+    {
       "name": "adminHostDoc",
       "members": [
         {
@@ -1613,17 +1748,20 @@
         {
           "name": "load_1",
           "type": "double",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "load_5",
           "type": "double",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "load_15",
           "type": "double",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "mem_used",
@@ -1643,12 +1781,14 @@
         {
           "name": "process_used",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "process_limit",
           "type": "int64",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         }
       ]
     },
@@ -1749,6 +1889,24 @@
         {
           "name": "node_id",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminMemberRemoveDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "accept_loss",
+          "type": "bool",
+          "optional": true
         }
       ]
     },
@@ -1877,6 +2035,12 @@
           "name": "password_key",
           "type": "string",
           "optional": true
+        },
+        {
+          "name": "catch_up",
+          "type": "document",
+          "optional": true,
+          "element_document": "adminCatchUpDoc"
         },
         {
           "name": "host",
@@ -2043,12 +2207,14 @@
         {
           "name": "slot",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",
@@ -2093,7 +2259,8 @@
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",
@@ -2116,12 +2283,114 @@
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",
           "type": "binary",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminSyncDatabaseDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminSyncDatabaseReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database_id",
+          "type": "int64"
+        },
+        {
+          "name": "synced_nodes",
+          "type": "int32"
+        }
+      ]
+    },
+    {
+      "name": "adminUpgradeMemberDoc",
+      "members": [
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "build",
+          "type": "string"
+        },
+        {
+          "name": "min",
+          "type": "int32"
+        },
+        {
+          "name": "max",
+          "type": "int32"
+        },
+        {
+          "name": "ready",
+          "type": "bool"
+        },
+        {
+          "name": "reason",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminUpgradeReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "cluster_version",
+          "type": "int32"
+        },
+        {
+          "name": "next_version",
+          "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "common_version",
+          "type": "int32",
+          "optional": true
+        },
+        {
+          "name": "omitted",
+          "type": "int32"
+        },
+        {
+          "name": "ready",
+          "type": "int32"
+        },
+        {
+          "name": "total",
+          "type": "int32"
+        },
+        {
+          "name": "members",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminUpgradeMemberDoc"
         }
       ]
     },
@@ -2259,6 +2528,11 @@
           "name": "detail",
           "type": "document",
           "optional": true
+        },
+        {
+          "name": "write_outcome",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -2318,7 +2592,8 @@
         {
           "name": "limit",
           "type": "int32",
-          "optional": true
+          "optional": true,
+          "present_zero_written": true
         },
         {
           "name": "cursor",

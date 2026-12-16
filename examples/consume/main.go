@@ -11,60 +11,62 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-// Command consume works a queue without ever losing a job: claim jobs under a
-// lease, acknowledge each one when it is done, and let Consume run the same
-// loop for you. A job whose handler fails comes back after its lease.
+
+// Command consume works a queue without losing a job: claim under a lease,
+// acknowledge what is done, and claim again. A job whose worker dies returns
+// when its lease runs out.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/consume
 package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"log"
-	"sync/atomic"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	jobs, err := database.CreateBucket(ctx, "emails", hoarddb.FIFO, hoarddb.WithIfNotExists())
-	fail("creating the bucket", err)
+	_, err = client.CreateBucket(ctx, example.Database, "Worker", []ring.FieldDecl{
+		{Name: "Name", Type: "string"}, {Name: "Jobs", Type: "fifoStore"}})
+	example.Fail("creating the bucket", err)
+	worker := client.Bucket(example.Database, "Worker")
+	_, err = worker.Upsert(ctx, "worker", ring.Doc{"Name": "worker"}) // the document owns the queue
+	example.Fail("creating the document", err)
+	jobs := worker.Field("worker", "Jobs")
 	for number := 1; number <= 4; number++ {
-		_, err = jobs.Push(ctx, hoarddb.Map{"Number": number})
-		fail("pushing a job", err)
+		_, err = jobs.Push(ctx, bson.D{{Key: "Number", Value: int64(number)}})
+		example.Fail("pushing a job", err)
 	}
+	claimed, err := jobs.Claim(ctx, 2) // still in the queue, hidden until it is acked or the lease ends
+	example.Fail("claiming", err)
+	fmt.Println("claimed", len(claimed.Elements), "jobs")
+	done, err := jobs.Ack(ctx, claimed.ID) // only now are they gone
+	example.Fail("acknowledging", err)
+	fmt.Printf("acknowledged %d jobs: applied %v\n", len(claimed.Elements), done.Write.Applied())
 
-	claimed, err := jobs.Claim(ctx, hoarddb.WithLimit(2), hoarddb.WithLease(time.Minute)) // still in the queue, hidden
-	fail("claiming", err)
-	fmt.Println("claimed", len(claimed.Items), "jobs")
-	done, err := jobs.Ack(ctx, claimed.LeaseID) // only now are they gone
-	fail("acknowledging", err)
-	fmt.Println("acknowledged", done.Acked)
-
-	var handled atomic.Int32
-	consumeCtx, stop := context.WithCancel(ctx)
-	err = jobs.Consume(consumeCtx, func(_ context.Context, job hoarddb.Delivery) error {
-		if handled.Add(1) == 2 {
-			stop() // the example ends after the last job; a real worker runs until it is told to stop
+	// The ring package has no consume loop: the worker writes it, claim by claim.
+	handled := 0
+	for handled < 2 {
+		next, err := jobs.Claim(ctx, 1)
+		example.Fail("claiming", err)
+		if len(next.Elements) == 0 {
+			time.Sleep(10 * time.Millisecond) // a real worker waits for work here instead
+			continue
 		}
-		return nil // nil acknowledges; an error leaves the job for redelivery
-	})
-	fmt.Println("consumed", handled.Load(), "jobs; stopped:", errors.Is(err, context.Canceled)) // Consume returns when its context ends
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
+		handled += len(next.Elements)
+		_, err = jobs.Ack(ctx, next.ID) // an error here leaves the job for redelivery
+		example.Fail("acknowledging", err)
 	}
+	fmt.Println("consumed", handled, "jobs")
 }

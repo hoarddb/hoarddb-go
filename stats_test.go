@@ -17,7 +17,6 @@ package hoarddb_test
 import (
 	"testing"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 )
 
@@ -50,19 +49,5 @@ func TestStatsReportsTheReplicationFactorAndWhereItCameFrom(t *testing.T) {
 				t.Fatalf("Stats = %+v; want replication factor %d, inherited %t", stats, tc.wantFactor, tc.wantInherited)
 			}
 		})
-	}
-}
-
-// Real server: a bucket created without a replication factor inherits its
-// database's, and Stats says so.
-func TestStatsAgainstTheServerSaysInherited(t *testing.T) {
-	client := connectTo(t, startServer(t))
-	bucket := bucketOf(t, client, hoarddb.Hash)
-	stats, err := bucket.Stats(testContext(t))
-	if err != nil {
-		t.Fatalf("Stats: %v", err)
-	}
-	if !stats.Inherited || stats.ReplicationFactor < 1 {
-		t.Fatalf("Stats = %+v; want an inherited replication factor of at least 1", stats)
 	}
 }

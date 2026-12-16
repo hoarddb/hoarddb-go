@@ -96,16 +96,16 @@ const (
 	backOff
 	// resendOnce sends a read once more, on a fresh connection.
 	resendOnce
-	// reauthenticate logs the connection in again, once, and sends a read once
-	// more on it; a write is not resent.
-	reauthenticate
+	// logInAgain discards the connection and, once, sends a read again on a
+	// new one, which runs a fresh login exchange; a write is not resent.
+	logInAgain
 	// redial waits and dials again: the server refused the connection for load,
 	// before anything was sent, and the connections already open are fine.
 	redial
 )
 
 func (action retryAction) String() string {
-	return [...]string{"give up", "back off and resend", "resend once on a fresh connection", "re-authenticate once", "redial with backoff"}[action]
+	return [...]string{"give up", "back off and resend", "resend once on a fresh connection", "log in again on a new connection, once", "redial with backoff"}[action]
 }
 
 // retryRule is the table. stage is how far the failed attempt got, failure
@@ -143,7 +143,7 @@ func retryRule(stage sentStage, failure *Error, read bool) retryAction {
 		// (handbook/errors.md section 6: "that one dial, with backoff").
 		return backOff
 	case CodeNotAuthenticated:
-		return reauthenticate
+		return logInAgain
 	default:
 		// TIMEOUT (applied), RESULT_TOO_LARGE (not as sent: the cursor pages
 		// smaller), BATCH_TOO_LARGE (the caller halves it; the driver never
@@ -154,8 +154,8 @@ func retryRule(stage sentStage, failure *Error, read bool) retryAction {
 
 // retryBudget counts the retries that are allowed once per call.
 type retryBudget struct {
-	resent          bool
-	reauthenticated bool
+	resent        bool
+	loggedInAgain bool
 }
 
 // send runs attempts until one succeeds or the table says to stop.

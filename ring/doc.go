@@ -65,17 +65,39 @@
 // one request id: the request was never sent (read or write); the connection ended after a read
 // was sent, once; the connection ended after a write was sent, once and at once, to the same
 // node (the owner remembers the last 8,192 request ids per slot and database, so the write is
-// applied at most once), while the call's deadline has not passed; and the server refused it NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE, which
-// pass in moments and are decided before anything is written (a read and a write that repeats to
-// the same effect until the deadline; a push, pop, take, claim or increment once). A write
-// whose resend is lost too, and a batch whose connection ended, is never sent again: retry it
-// with [WithRequestID].
-// [Options.NoResend] turns every second send off.
+// applied at most once), while the call's deadline has not passed; and the server refused it
+// NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE. The first three of those refusals are
+// decided at admission, so a read and any write are sent again after them (a write that would
+// apply again, once).
 //
-// The same three refusals send an admin read (a describe, a show, [Client.SeedingStatus],
+// UNAVAILABLE of a write carries a write_outcome word that says what the node knows, and the
+// driver acts on it ([Error.Outcome], [WriteOutcomeOf]). not_applied (nothing was written) is sent
+// again for any write, a push, pop, take, claim or increment included, until the deadline. applied
+// (the write took its position) is never sent again for a write that would apply twice and comes
+// back as the refusal with Outcome applied, not declared unknown; a write the owner dedupes under
+// the same request id (an insert, an upsert, a delete, an ack, a release, an extend, a store put,
+// an update of set/unset/rename) is sent again as before. unknown, and no word at all (an older
+// node), keep the interim rule: only a write the owner dedupes is sent again, and any other comes
+// back declared unknown ([IsUnknownOutcome]), naming the request id to retry with. A word
+// describes one frame, so a call that sent more than once reports the least certain word of all
+// its sends (unknown over applied over not_applied). A read that ends on UNAVAILABLE is the node's
+// plain refusal with no word. The window that makes a deduped resend safe is the last 8,192 applied
+// records per slot and database, so a busy pair can outrun it. A write whose resend is lost too,
+// and a batch whose connection ended, are never sent again. [Options.NoResend] turns every second
+// send off.
+//
+// The same four refusals send an admin read (a describe, a show, [Client.SeedingStatus],
 // [Client.ShowUsers], [Client.DescribeUser]), [Client.CreateDatabase], [Client.CreateBucket], a
-// [Bucket.List] and a [Bucket.Count] again until the call's deadline. Every other admin call, and a
-// batch, is not sent again after one of them: the refusal comes back. [Options.OnRetry], when set,
+// [Bucket.List] and a [Bucket.Count] again until the call's deadline. Every other admin call is not
+// sent again after one of them: the refusal comes back. An admin write whose send ends on
+// UNAVAILABLE comes back declared unknown ([IsUnknownOutcome]), because the server's UNAVAILABLE
+// does not say whether it was applied, and the driver does not read a write_outcome word on an
+// admin frame. A batch frame is sent again whole, under its request id and until the deadline, when
+// every UNAVAILABLE answer in it says not_applied: the operations that applied the first time answer
+// deduped from the owner's dedupe entry, which holds the last 8,192 applied records per slot and
+// database, and an operation whose stored result was too large to repeat answers
+// [WriteResult.DocumentTruncated]. Any UNAVAILABLE answer that says applied, unknown or nothing
+// keeps the answers as they came, each refusal with its [Error.Outcome]. [Options.OnRetry], when set,
 // is called as each wait begins, with the code, the number of refused sends, the elapsed time and
 // the limit.
 //

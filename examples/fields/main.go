@@ -15,58 +15,50 @@
 // Command fields shows the idea hoardDB is built on: every user document
 // carries stores of its own, Purchases a queue and Friends a hash table.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/fields
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-	users, err := database.CreateBucket(ctx, "User", hoarddb.Hash, hoarddb.WithIfNotExists(), hoarddb.WithStores(
-		hoarddb.StoreSpec{Name: "Purchases", Type: hoarddb.FIFO},
-		hoarddb.StoreSpec{Name: "Friends", Type: hoarddb.Hash}))
-	fail("creating the bucket", err)
+	users := client.Bucket(example.Database, "User")
+	_, err = client.CreateBucket(ctx, example.Database, "User", []ring.FieldDecl{
+		{Name: "Name", Type: "string"},
+		{Name: "Purchases", Type: "fifoStore"}, {Name: "Friends", Type: "hashStore"}})
+	example.Fail("creating the bucket", err)
+
 	for _, name := range []string{"ada", "bob"} {
-		_, err = users.Upsert(ctx, name, hoarddb.Map{"Name": name}) // the parent document comes first; Upsert, so the example can run again
-		fail("storing "+name, err)
+		_, err = users.Upsert(ctx, name, ring.Doc{"Name": name}) // the parent document comes first; Upsert, so the example can run again
+		example.Fail("storing "+name, err)
 		queue := users.Field(name, "Purchases") // no I/O: a handle costs a few bytes
-		_, err = queue.Push(ctx, hoarddb.Map{"Item": "tea for " + name})
-		fail("pushing a purchase", err)
-		waiting, err := queue.Len(ctx) // this user's queue, not Bob's or Ada's
-		fail("counting purchases", err)
+		_, err = queue.Push(ctx, bson.D{{Key: "Item", Value: "tea for " + name}})
+		example.Fail("pushing a purchase", err)
+		waiting, err := queue.Count(ctx) // this user's queue, not the other's
+		example.Fail("counting purchases", err)
 		fmt.Printf("%s's purchases: %d\n", name, waiting)
 		bought, err := queue.Pop(ctx) // leaves the queue as found, so the example can run again
-		fail("popping", err)
-		field, _ := bought[0].Lookup("Item")
-		text, _ := field.AsString()
-		fmt.Printf("%s bought: %s\n", name, text)
+		example.Fail("popping", err)
+		fmt.Printf("%s bought: %s\n", name, bought.Lookup("Item").StringValue())
 	}
 	friends := users.Field("bob", "Friends")
-	_, err = friends.Put(ctx, "ada", hoarddb.Map{"Name": "Ada"})
-	fail("adding a friend", err)
+	_, err = friends.Put(ctx, "ada", bson.D{{Key: "Name", Value: "Ada"}})
+	example.Fail("adding a friend", err)
 	friend, err := friends.Get(ctx, "ada")
-	fail("reading a friend", err)
-	name, _ := friend.Lookup("Name")
-	text, _ := name.AsString()
-	fmt.Println("bob's friend:", text)
-}
-
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
-	}
+	example.Fail("reading a friend", err)
+	fmt.Println("bob's friend:", friend.Lookup("Name").StringValue())
 }

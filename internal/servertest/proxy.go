@@ -35,8 +35,8 @@ import (
 )
 
 // Proxy is a relay in front of a real [Server] that shows a test what a driver
-// put on the wire: every connection it opened, every AUTH it sent on each one,
-// and what the server answered. The server's answers are the real ones; the
+// put on the wire: every connection it opened, every login exchange it ran on
+// each one, and what the server answered. The server's answers are the real ones; the
 // proxy only reads the frames it forwards.
 //
 // It terminates TLS with a key of its own, so a driver pins [Proxy.Fingerprint],
@@ -53,21 +53,28 @@ type Proxy struct {
 
 	mu          sync.Mutex
 	connections []*relay
-	// afterRequest runs after each data request is forwarded; forgeAuths is how
-	// many fresh-connection AUTH frames the proxy still answers itself.
-	afterRequest func(hoarddbwire.Frame)
-	forgeAuths   int
+	// afterRequest runs after each data request is forwarded; refuseRequests
+	// is how many data requests the proxy still answers NOT_AUTHENTICATED
+	// itself.
+	afterRequest   func(hoarddbwire.Frame)
+	refuseRequests int
 }
 
-// AuthAttempt is one AUTH frame a driver sent and the server's answer to it.
+// AuthAttempt is one login exchange a driver opened and the server's last
+// answer in it.
 type AuthAttempt struct {
-	// Method is "password" or "token": a non-empty token makes the server
-	// ignore the password (handbook/auth.md section 1).
+	// Method is "exchange" for an AUTH that opens the login exchange, and
+	// "unreadable" for an AUTH whose payload does not decode as one.
 	Method string
 	// OnFreshConnection is true when the AUTH was the first frame on its
-	// connection; a later one on an authenticated connection is a refresh.
+	// connection; a later one is a second exchange, which the server refuses.
 	OnFreshConnection bool
-	// Answer is AUTH_OK, AUTH_FAIL or ERROR; zero while no answer has arrived.
+	// Proofs counts the client-final frames the driver sent in the exchange.
+	Proofs int
+	// Answer is the server's answer to the exchange's last frame: AUTH_OK or
+	// AUTH_FAIL to the proof, AUTH_FAIL or ERROR to the opening, or
+	// AUTH_CHALLENGE while the driver has sent no proof; zero while no answer
+	// has arrived.
 	Answer hoarddbwire.Opcode
 	// Reason is the AUTH_FAIL reason.
 	Reason hoarddbwire.AuthFailReason
@@ -91,7 +98,7 @@ type relay struct {
 	driverSide net.Conn
 	serverSide net.Conn
 	record     Connection
-	pending    map[hoarddbwire.RequestID]int // request ID to index in record.Auths
+	pending    map[hoarddbwire.RequestID]int // login frame's request ID to index in record.Auths
 	exchanges  []Exchange
 	waiting    map[hoarddbwire.RequestID]int // request ID to index in exchanges
 	closeOnce  sync.Once
@@ -192,31 +199,39 @@ func (proxy *Proxy) forwardRequests(connection *relay) {
 		}
 		proxy.mu.Lock()
 		connection.record.Frames++
-		if frame.Op == hoarddbwire.OpAuth && connection.record.Frames == 1 && proxy.forgeAuths > 0 {
-			proxy.forgeAuths--
-			connection.record.Auths = append(connection.record.Auths, AuthAttempt{Method: "forged by the proxy", OnFreshConnection: true, Answer: hoarddbwire.OpAuthOK})
+		isLogin := frame.Op == hoarddbwire.OpAuth || frame.Op == hoarddbwire.OpAuthProof
+		if !isLogin && proxy.refuseRequests > 0 {
+			proxy.refuseRequests--
+			connection.exchanges = append(connection.exchanges, Exchange{Request: frame, Answered: true})
 			proxy.mu.Unlock()
-			if err := proxy.forgeAuthOK(connection, frame); err != nil {
+			if err := proxy.refuseUnauthenticated(connection, frame); err != nil {
 				proxy.end(connection, "driver")
 				return
 			}
 			continue
 		}
 		hook := proxy.afterRequest
-		if frame.Op == hoarddbwire.OpAuth {
-			var request hoarddbwire.AuthRequest
+		switch {
+		case frame.Op == hoarddbwire.OpAuth:
+			var request hoarddbwire.AuthExchangeRequest
 			method := "unreadable"
-			if codec.Unmarshal(frame.Payload, &request) == nil {
-				method = "password"
-				if request.Token != "" {
-					method = "token"
-				}
+			if codec.Unmarshal(frame.Payload, &request) == nil && request.Mechanism == hoarddbwire.MechanismScramArgon2id {
+				method = "exchange"
 			}
 			connection.pending[frame.ID] = len(connection.record.Auths)
 			connection.record.Auths = append(connection.record.Auths, AuthAttempt{
 				Method: method, OnFreshConnection: connection.record.Frames == 1,
 			})
-		} else {
+		case frame.Op == hoarddbwire.OpAuthProof && len(connection.record.Auths) > 0:
+			latest := len(connection.record.Auths) - 1
+			connection.record.Auths[latest].Proofs++
+			connection.pending[frame.ID] = latest
+		case frame.Op == hoarddbwire.OpAuthProof:
+			// A proof with no exchange opened: the server refuses it, and the
+			// test sees it as an attempt of its own.
+			connection.pending[frame.ID] = len(connection.record.Auths)
+			connection.record.Auths = append(connection.record.Auths, AuthAttempt{Method: "proof without an exchange", Proofs: 1})
+		default:
 			connection.waiting[frame.ID] = len(connection.exchanges)
 			connection.exchanges = append(connection.exchanges, Exchange{Request: frame})
 		}
@@ -225,21 +240,39 @@ func (proxy *Proxy) forwardRequests(connection *relay) {
 			proxy.end(connection, "server")
 			return
 		}
-		if hook != nil && frame.Op != hoarddbwire.OpAuth {
+		if hook != nil && !isLogin {
 			hook(frame)
 		}
 	}
 }
 
-// forgeAuthOK answers an AUTH on the proxy's own authority, without the server
-// seeing it, so the server's side of the connection stays unauthenticated.
-func (proxy *Proxy) forgeAuthOK(connection *relay, request hoarddbwire.Frame) error {
-	payload, err := codec.Marshal(hoarddbwire.AuthResponse{Success: true, ProtocolVersion: 1, ServerVersion: "servertest-proxy", Capabilities: []string{}})
+// refuseUnauthenticated sends request to the server on a connection of its
+// own that never logged in, and relays the server's answer (NOT_AUTHENTICATED,
+// in the server's own words) to the driver. The driver's connection and the
+// server's side of it are left as they were.
+func (proxy *Proxy) refuseUnauthenticated(connection *relay, request hoarddbwire.Frame) error {
+	config, err := trust.NewTLSConfig(proxy.upstream.Address, trust.Policy{Pin: proxy.upstream.Fingerprint})
 	if err != nil {
-		return fmt.Errorf("encoding the forged AUTH_OK: %w", err)
+		return fmt.Errorf("trust policy for %s: %w", proxy.upstream.Address, err)
 	}
-	if err := hoarddbwire.WriteFrame(connection.driverSide, hoarddbwire.Frame{Op: hoarddbwire.OpAuthOK, ID: request.ID, Payload: payload}); err != nil {
-		return fmt.Errorf("writing the forged AUTH_OK: %w", err)
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: config}
+	unauthenticated, err := dialer.DialContext(context.Background(), "tcp", proxy.upstream.Address)
+	if err != nil {
+		return fmt.Errorf("dialling the server at %s without a login: %w", proxy.upstream.Address, err)
+	}
+	defer func() { _ = unauthenticated.Close() }()
+	if err := hoarddbwire.WriteFrame(unauthenticated, request); err != nil {
+		return fmt.Errorf("sending the request without a login: %w", err)
+	}
+	refusal, err := hoarddbwire.ReadFrame(unauthenticated)
+	if err != nil {
+		return fmt.Errorf("reading the server's answer to a request without a login: %w", err)
+	}
+	proxy.mu.Lock()
+	connection.exchanges[len(connection.exchanges)-1].Response = refusal
+	proxy.mu.Unlock()
+	if err := hoarddbwire.WriteFrame(connection.driverSide, refusal); err != nil {
+		return fmt.Errorf("writing the NOT_AUTHENTICATED refusal: %w", err)
 	}
 	return nil
 }
@@ -254,15 +287,16 @@ func (proxy *Proxy) AfterEachRequest(hook func(hoarddbwire.Frame)) {
 	proxy.afterRequest = hook
 }
 
-// ForgeNextAuth makes the proxy answer the next AUTH that opens a connection
-// with an AUTH_OK of its own, and not forward it. The driver believes the
-// connection is logged in; the server has seen no AUTH on it, so it answers the
-// first request NOT_AUTHENTICATED (handbook/wire.md section 8). The forged
-// answer advertises no capabilities and mints no token.
-func (proxy *Proxy) ForgeNextAuth() {
+// RefuseNextRequestUnauthenticated makes the proxy send the next data request,
+// on any connection, to the server on a connection that never logged in, and
+// relay the server's answer, NOT_AUTHENTICATED, instead of forwarding the
+// request: what a server sends on a connection whose login it ended
+// (handbook/wire.md section 8). A proxy cannot forge a login any more, because
+// the driver checks the server's proof, so it borrows the refusal instead.
+func (proxy *Proxy) RefuseNextRequestUnauthenticated() {
 	proxy.mu.Lock()
 	defer proxy.mu.Unlock()
-	proxy.forgeAuths++
+	proxy.refuseRequests++
 }
 
 func (proxy *Proxy) forwardAnswers(connection *relay) {
@@ -276,6 +310,7 @@ func (proxy *Proxy) forwardAnswers(connection *relay) {
 		if index, isAuth := connection.pending[frame.ID]; isAuth {
 			delete(connection.pending, frame.ID)
 			connection.record.Auths[index].Answer = frame.Op
+			connection.record.Auths[index].Reason = 0
 			if frame.Op == hoarddbwire.OpAuthFail {
 				connection.record.Auths[index].Reason = hoarddbwire.DecodeAuthFail(frame.Payload).Reason
 			}
@@ -360,19 +395,13 @@ func (proxy *Proxy) stop() {
 	proxy.group.Wait()
 }
 
-// PasswordAuthsPerConnection reports the most password AUTH frames any one
-// connection carried. A server accepts one per connection, spent even when it
-// fails (handbook/auth.md section 2), so more than one is a driver bug.
-func PasswordAuthsPerConnection(seen []Connection) int {
+// ExchangesPerConnection reports the most login exchanges any one connection
+// opened. A server runs one per connection, spent even when it fails
+// (handbook/auth.md section 2), so more than one is a driver bug.
+func ExchangesPerConnection(seen []Connection) int {
 	most := 0
 	for _, connection := range seen {
-		count := 0
-		for _, attempt := range connection.Auths {
-			if attempt.Method == "password" {
-				count++
-			}
-		}
-		most = max(most, count)
+		most = max(most, len(connection.Auths))
 	}
 	return most
 }
@@ -390,15 +419,15 @@ func Describe(seen []Connection) string {
 			if attempt.Answer == hoarddbwire.OpAuthFail {
 				answer += " " + attempt.Reason.String()
 			}
-			text += fmt.Sprintf("\n      AUTH by %s (first frame: %v) -> %s", attempt.Method, attempt.OnFreshConnection, answer)
+			text += fmt.Sprintf("\n      AUTH by %s (first frame: %v, %d proof(s)) -> %s", attempt.Method, attempt.OnFreshConnection, attempt.Proofs, answer)
 		}
 	}
 	return text
 }
 
 // Exchange is one data request a driver sent through the proxy and the
-// server's real answer to it; AUTH frames are not data and are in
-// [Connection.Auths] instead.
+// server's real answer to it (or the proxy's own refusal); login frames are not
+// data and are in [Connection.Auths] instead.
 type Exchange struct {
 	// Request and Response are the frames as they crossed the proxy.
 	Request, Response hoarddbwire.Frame

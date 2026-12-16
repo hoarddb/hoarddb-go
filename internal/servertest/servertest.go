@@ -32,12 +32,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
+	"github.com/hoarddb/hoarddb-go/internal/auth"
 )
 
 const (
@@ -67,7 +69,7 @@ func Binary(t testing.TB) string {
 // Options tunes a started server.
 type Options struct {
 	// Env is added to the server's environment after the defaults, for the
-	// operator limits a test needs (handbook/testing.md section 3.1).
+	// operator limits a test needs (handbook/testing.md).
 	Env map[string]string
 	// Password is the root password; empty means the default. The replay of the
 	// shared vectors sets the one their requests carry.
@@ -92,6 +94,10 @@ type Server struct {
 	// DataDir is the server's data directory; its key and certificate are in
 	// keys/ (handbook/trust.md section 1).
 	DataDir string
+
+	// login is the root user's, made by the first Dial.
+	login     *auth.Login
+	loginOnce sync.Once
 
 	executable string
 	directory  string
@@ -345,29 +351,17 @@ func (server *Server) DialUnauthenticated(ctx context.Context) (*hoarddbwire.Con
 	return hoarddbwire.Dial(ctx, server.Address, config, hoarddbwire.DialOptions{})
 }
 
-// Dial opens a connection pinned to the server's fingerprint and authenticates
-// it as the root user.
+// Dial opens a connection pinned to the server's fingerprint and logs it in as
+// the root user with the driver's own login exchange. The server's Login is
+// made once, so its keys are derived once however many connections a test
+// dials.
 func (server *Server) Dial(ctx context.Context) (*hoarddbwire.Conn, error) {
-	conn, err := server.DialUnauthenticated(ctx)
+	server.loginOnce.Do(func() {
+		server.login = auth.NewLogin(auth.LoginConfig{Username: server.User, Password: server.Password, ClientName: "hoarddb-go/servertest"})
+	})
+	conn, _, err := server.login.Open(ctx, server.DialUnauthenticated)
 	if err != nil {
-		return nil, err
-	}
-	var answer hoarddbwire.AuthResponse
-	reply, err := conn.Do(ctx, hoarddbwire.OpAuth, hoarddbwire.AuthRequest{
-		Username: server.User, Password: server.Password, ProtocolVersion: 1,
-		Capabilities: []string{}, Client: "hoarddb-go/servertest",
-	}, &answer)
-	if err == nil && reply.Op == hoarddbwire.OpAuthFail {
-		// The refusal's own sentence, e.g. "this cluster has no users yet":
-		// Do decodes the payload only for other ops, so a plain "AUTH_FAIL"
-		// would send a caller to the log for the reason.
-		failure := hoarddbwire.DecodeAuthFail(reply.Payload)
-		_ = conn.Close()
-		return nil, fmt.Errorf("authenticating to %s: the server refused the login (%s): %s", server.Address, failure.Reason, failure.Message)
-	}
-	if err != nil || reply.Op != hoarddbwire.OpAuthOK || !answer.Success {
-		_ = conn.Close()
-		return nil, fmt.Errorf("authenticating to %s: op %v, message %q, error %v", server.Address, reply.Op, answer.Message, err)
+		return nil, fmt.Errorf("logging in to %s as %s: %w", server.Address, server.User, err)
 	}
 	return conn, nil
 }

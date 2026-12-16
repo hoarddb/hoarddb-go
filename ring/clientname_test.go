@@ -31,7 +31,7 @@ func TestLoginCarriesTheDriverName(t *testing.T) {
 	logins := make(chan string, 1)
 	server := startFakeServer(t, func(*fakeConn, hoarddbwire.Frame) {})
 	server.onAuth = func(frame hoarddbwire.Frame) {
-		var login loginRequest
+		var login hoarddbwire.AuthExchangeRequest
 		if err := bson.Unmarshal(frame.Payload, &login); err != nil {
 			t.Errorf("decoding the login frame: %v", err)
 			return

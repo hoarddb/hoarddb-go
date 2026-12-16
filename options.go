@@ -48,7 +48,6 @@ const (
 type config struct {
 	username string
 	password string
-	token    string
 
 	fingerprints     []string
 	knownServersPath string
@@ -98,19 +97,6 @@ func CredentialsFromEnv() Option {
 			return optionError("CredentialsFromEnv: %s is not set; export it, or pass the password to WithCredentials", envRootPassword)
 		}
 		settings.password = password
-		return nil
-	}
-}
-
-// WithToken offers a resumption token from an earlier session instead of a
-// password. A token is a credential, not a password: when the server rejects it
-// and a password is also given, the driver falls back to the password once.
-func WithToken(token string) Option {
-	return func(settings *config) error {
-		if token == "" {
-			return optionError("WithToken needs a non-empty token")
-		}
-		settings.token = token
 		return nil
 	}
 }
@@ -249,8 +235,8 @@ func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Disca
 
 // String redacts the credentials.
 func (settings config) String() string {
-	return fmt.Sprintf("config{user=%q password=%s token=%s pool=%d}",
-		settings.username, secretState(settings.password), secretState(settings.token), settings.poolSize)
+	return fmt.Sprintf("config{user=%q password=%s pool=%d}",
+		settings.username, secretState(settings.password), settings.poolSize)
 }
 
 // GoString redacts the credentials for %#v.
@@ -266,7 +252,6 @@ func (settings config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("user", settings.username),
 		slog.String("password", secretState(settings.password)),
-		slog.String("token", secretState(settings.token)),
 		slog.Int("pool_size", settings.poolSize),
 	)
 }

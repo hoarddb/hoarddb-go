@@ -116,7 +116,7 @@ func TestLeaveSendsTheVectorBytes(t *testing.T) {
 func TestRemoveNodeSendsTheVectorBytes(t *testing.T) {
 	checkMembershipCall(t, "ring admin: remove_node", MembershipResult{Epoch: 2, StateSeq: 9, Result: "node-b was removed"},
 		func(ctx context.Context, client *Client) (MembershipResult, error) {
-			return client.RemoveNode(ctx, "node-b")
+			return client.RemoveNode(ctx, "node-b", false)
 		})
 }
 
@@ -127,5 +127,14 @@ func TestReplaceNodeSendsTheVectorBytes(t *testing.T) {
 	checkMembershipCall(t, "ring admin: replace_node", MembershipResult{Epoch: 2, StateSeq: 9, Result: "Replacing node-b@node-b.example:4433: joining, then active when it holds the 5461 pairs it owns (epoch 2). Run 'status seeding' on node-b to follow it"},
 		func(ctx context.Context, client *Client) (MembershipResult, error) {
 			return client.ReplaceNode(ctx, "node-b", "node-b.example:4433")
+		})
+}
+
+// TestRemoveNodeAcceptingLossSendsTheVectorBytes: [GUARD RemoveNode with acceptLoss sends
+// accept_loss true after node_id, byte for byte the vector's request].
+func TestRemoveNodeAcceptingLossSendsTheVectorBytes(t *testing.T) {
+	checkMembershipCall(t, "ring admin: remove_node accepting the loss", MembershipResult{Epoch: 2, StateSeq: 9, Result: "node-b was removed, accepting the loss of 2731 pairs"},
+		func(ctx context.Context, client *Client) (MembershipResult, error) {
+			return client.RemoveNode(ctx, "node-b", true)
 		})
 }

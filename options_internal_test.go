@@ -16,6 +16,7 @@ package hoarddb
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -47,7 +48,7 @@ func resolved(t *testing.T, connectionString string, opts ...Option) *config {
 }
 
 func TestConfigNeverPrintsItsSecrets(t *testing.T) {
-	settings := config{username: "root", password: "hunter2-very-secret", token: "token-very-secret", poolSize: 4}
+	settings := config{username: "root", password: "hunter2-very-secret", poolSize: 4}
 	renderings := []string{
 		settings.String(),
 		settings.GoString(),
@@ -61,7 +62,7 @@ func TestConfigNeverPrintsItsSecrets(t *testing.T) {
 	slog.New(slog.NewJSONHandler(&logs, nil)).Info("config", "config", settings)
 	renderings = append(renderings, logs.String())
 	for _, rendering := range renderings {
-		if strings.Contains(rendering, "hunter2") || strings.Contains(rendering, "token-very") {
+		if strings.Contains(rendering, "hunter2") {
 			t.Fatalf("a secret leaked: %s", rendering)
 		}
 		if !strings.Contains(rendering, "root") {
@@ -95,8 +96,7 @@ func TestPublicCodesEqualTheWireValues(t *testing.T) {
 		}
 	}
 	reasons := map[AuthReason]hoarddbwire.AuthFailReason{
-		AuthReasonCredentials: hoarddbwire.AuthFailCredentials, AuthReasonTokenExpired: hoarddbwire.AuthFailTokenExpired,
-		AuthReasonTokenInvalid: hoarddbwire.AuthFailTokenInvalid, AuthReasonTokenUnsupported: hoarddbwire.AuthFailTokenUnsupported,
+		AuthReasonCredentials: hoarddbwire.AuthFailCredentials, AuthReasonExchange: hoarddbwire.AuthFailExchange,
 		AuthReasonProtocolMismatch: hoarddbwire.AuthFailProtocolMismatch, AuthReasonRateLimited: hoarddbwire.AuthFailRateLimited,
 		AuthReasonAlreadyAuthed: hoarddbwire.AuthFailAlreadyAuthed, AuthReasonInternal: hoarddbwire.AuthFailInternal,
 	}
@@ -120,9 +120,9 @@ func TestCredentialResolutionWithoutNetwork(t *testing.T) {
 	if client.settings.poolSize != defaultPoolSize || client.settings.requestTimeout != defaultRequestTimeout {
 		t.Fatalf("defaults drifted: pool %d, timeout %v (the scope says 4 and 30s)", client.settings.poolSize, client.settings.requestTimeout)
 	}
-	// A token alone is a credential.
-	if _, err := newClient("hoarddb://127.0.0.1:1/?authToken=abc", nil); err != nil {
-		t.Fatalf("authToken in the URI should stand in for a password: %v", err)
+	// The retired token parameter is refused, not taken for a credential.
+	if _, err := newClient("hoarddb://admin:pw@127.0.0.1:1/?authToken=abc", nil); !errors.Is(err, ErrInvalidURI) {
+		t.Fatalf("authToken in the URI: err = %v, want ErrInvalidURI", err)
 	}
 }
 

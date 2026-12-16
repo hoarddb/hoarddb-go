@@ -24,7 +24,7 @@ import (
 	"github.com/hoarddb/hoarddb-go/conformance"
 )
 
-// TestTheDeferralRulesPinTheSnapshot holds the rules to the 290 vectors of the
+// TestTheDeferralRulesPinTheSnapshot holds the rules to the 310 vectors of the
 // corpus (../testdata/driver-vectors/v1.json, the one copy next's generator
 // writes): the rows held back are counted by tag, and the sum is the deferred
 // count leg 1 prints. The ring rows are read with hoarddb-wire and are not held:
@@ -60,8 +60,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 290 {
-		t.Errorf("the corpus has %d vectors, want 290", len(file.Vectors))
+	if len(file.Vectors) != 329 {
+		t.Errorf("the corpus has %d vectors, want 329", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)
@@ -123,7 +123,7 @@ func TestARefuseVectorWithNoCheckIsAnError(t *testing.T) {
 
 // TestTheStrictDecodersOnlyRowIsSkippedNotDeferred: the corpus row that refuses a RING_REPLY with an unknown
 // top-level member opens its notes with the tag "applies to strict decoders only (the server's decoder; ...)" (handbook
-// testing.md section 1.1). The Go driver is lenient by owner ruling (A10), so it reads the tag and does not run
+// testing.md). The Go driver is lenient by design, so it reads the tag and does not run
 // the row: it is neither passed nor deferred, and the one row is the only one that carries the tag. The driver
 // does accept the row's payload, which is the rule the tag names.
 func TestTheStrictDecodersOnlyRowIsSkippedNotDeferred(t *testing.T) {

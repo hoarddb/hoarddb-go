@@ -24,8 +24,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	hoarddb "github.com/hoarddb/hoarddb-go"
+
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func send(t *testing.T, router *gin.Engine, method, path, body string) (int, map[string]any) {
@@ -47,7 +48,8 @@ func TestTheUsersAPIRunsAgainstAServer(t *testing.T) {
 	server := servertest.Start(t, servertest.Options{})
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "hoarddb://"+server.User+":"+server.Password+"@"+server.Address+"/app?fingerprint="+server.Fingerprint)
+	client, err := ring.Dial(ctx, ring.Options{Addr: server.Address, User: server.User,
+		Password: server.Password, Fingerprint: server.Fingerprint})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +75,7 @@ func TestTheUsersAPIRunsAgainstAServer(t *testing.T) {
 	if status, _ := send(t, router, "POST", "/users/"+id+"/purchases", `{"item":"tea"}`); status != http.StatusCreated {
 		t.Fatalf("POST purchase = %d; want 201", status)
 	}
-	if waiting, err := users.Field(id, "Purchases").Len(ctx); err != nil || waiting != 1 {
+	if waiting, err := users.Field(id, "Purchases").Count(ctx); err != nil || waiting != 1 {
 		t.Fatalf("the user's Purchases queue holds %d, %v; want 1", waiting, err)
 	}
 	if status, _ := send(t, router, "POST", "/users/nobody/purchases", `{"item":"tea"}`); status != http.StatusNotFound {

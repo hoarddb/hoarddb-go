@@ -116,23 +116,25 @@ func (code ErrorCode) String() string {
 // deliberately not a valid reason.
 type AuthFailReason uint8
 
-// Reasons an AUTH was refused (handbook/auth.md section 1).
+// Reasons a login was refused (handbook/auth.md section 1). Reasons 2 to 4
+// were the resumption-token refusals, retired with tokens and never
+// reassigned: a server sends none of them, and one is reported as UNKNOWN(n).
 const (
 	AuthFailCredentials      AuthFailReason = 1
-	AuthFailTokenExpired     AuthFailReason = 2
-	AuthFailTokenInvalid     AuthFailReason = 3
-	AuthFailTokenUnsupported AuthFailReason = 4
 	AuthFailProtocolMismatch AuthFailReason = 5
 	AuthFailRateLimited      AuthFailReason = 6
 	AuthFailAlreadyAuthed    AuthFailReason = 7
 	AuthFailInternal         AuthFailReason = 8
+	// AuthFailExchange is a login exchange that broke a rule: a frame out of
+	// order, a malformed message, or a password or token sent at login.
+	AuthFailExchange AuthFailReason = 9
 )
 
 var authFailNames = map[AuthFailReason]string{
-	AuthFailCredentials: "CREDENTIALS", AuthFailTokenExpired: "TOKEN_EXPIRED",
-	AuthFailTokenInvalid: "TOKEN_INVALID", AuthFailTokenUnsupported: "TOKEN_UNSUPPORTED",
+	AuthFailCredentials:      "CREDENTIALS",
 	AuthFailProtocolMismatch: "PROTOCOL_MISMATCH", AuthFailRateLimited: "RATE_LIMITED",
 	AuthFailAlreadyAuthed: "ALREADY_AUTHED", AuthFailInternal: "INTERNAL",
+	AuthFailExchange: "EXCHANGE",
 }
 
 // String is the spec's name for the reason, or UNKNOWN(n).

@@ -12,49 +12,42 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command placement creates a hash bucket whose documents spread over a
-// cluster by key, reads the placement back, and shows the server's refusal when
-// a queue is asked to spread.
+// Command placement shows where a bucket's documents live. The ring has no
+// per-bucket placement to choose: a bucket's documents are spread by key over
+// the database's slots, and the database's replication factor says how many
+// copies of each are kept.
 //
-//	export HOARDDB_URI='hoarddb://admin:PASSWORD@localhost:7433/app?fingerprint=SHA256:...'
+//	export HOARDDB_ADDR=localhost:7433 HOARDDB_ROOT_PASSWORD=PASSWORD HOARDDB_FINGERPRINT=SHA256:...
 //	go run ./examples/placement
 package main
 
 import (
 	"context"
 	"fmt"
-	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-go/examples/internal/example"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, err := hoarddb.Connect(ctx, "") // an empty string reads HOARDDB_URI
-	fail("connecting", err)
+	client, err := example.Ready(ctx)
+	example.Fail("connecting", err)
 	defer func() { _ = client.Close() }()
-	database, err := client.DefaultDatabase()
-	fail("opening the database", err)
-
-	events, err := database.CreateBucket(ctx, "events", hoarddb.Hash, hoarddb.WithIfNotExists(),
-		hoarddb.WithPlacement(hoarddb.PlacementSpread)) // the default is PlacementWhole
-	fail("creating the bucket", err)
-	stats, err := events.Stats(ctx)
-	fail("reading the stats", err)
-	fmt.Println("events placement:", stats.Placement)
-
-	// Only hash buckets spread; the server's refusal names the type and the fix.
-	_, err = database.CreateBucket(ctx, "jobs", hoarddb.FIFO, hoarddb.WithIfNotExists(),
-		hoarddb.WithPlacement(hoarddb.PlacementSpread))
-	fmt.Println("fifo refused:", err != nil)
-}
-
-// fail ends the example with what it was doing; the driver's own message says
-// what to do next.
-func fail(doing string, err error) {
-	if err != nil {
-		log.Fatalf("%s: %v", doing, err)
+	events := client.Bucket(example.Database, "Events")
+	_, err = client.CreateBucket(ctx, example.Database, "Events", []ring.FieldDecl{{Name: "Kind", Type: "string"}})
+	example.Fail("creating the bucket", err)
+	for number := 1; number <= 4; number++ {
+		_, err = events.Upsert(ctx, fmt.Sprintf("e%d", number), ring.Doc{"Kind": "click"})
+		example.Fail("storing an event", err)
 	}
+
+	database, err := client.DescribeDatabase(ctx, example.Database, ring.PageRequest{})
+	example.Fail("reading the database", err)
+	node, err := client.DescribeNode(ctx)
+	example.Fail("reading the node", err)
+	fmt.Println("events placement: spread by key over the ring, one placement for the whole database")
+	fmt.Printf("the database's replication factor is %d on %d member(s); a bucket has no placement of its own\n", database.RF, node.Members)
 }

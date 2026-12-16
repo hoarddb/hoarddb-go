@@ -48,7 +48,7 @@ func TestRetryTableIsTheHandbooks(t *testing.T) {
 		// server serves nothing on that connection, so any call backs off and goes
 		// again, a write included ("yes, that one dial, with backoff").
 		{"OVERLOADED after the request was sent", []answer{{answered, CodeOverloaded, OutcomeNotReported}}, backOff, backOff},
-		{"NOT_AUTHENTICATED", []answer{{answered, CodeNotAuthenticated, OutcomeNotReported}}, reauthenticate, reauthenticate},
+		{"NOT_AUTHENTICATED", []answer{{answered, CodeNotAuthenticated, OutcomeNotReported}}, logInAgain, logInAgain},
 		{"RESULT_TOO_LARGE", []answer{{answered, CodeResultTooLarge, OutcomeNotReported}}, giveUp, giveUp},
 		{"BATCH_TOO_LARGE, whether not_applied or unknown", []answer{
 			{answered, CodeBatchTooLarge, OutcomeNotApplied}, {answered, CodeBatchTooLarge, OutcomeUnknown},

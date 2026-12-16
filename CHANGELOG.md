@@ -1,8 +1,209 @@
 # Changelog
 
-## Unreleased
+## Unreleased (needs a hoarddb-wire release after v0.5.0 that carries `write_outcome`)
 
 ### Changed
+
+- **The driver retries `STOPPING`.** A node in a clean stop refuses a write with `STOPPING` before it orders it, so
+  nothing was written. The driver sends the request again, a push, pop, take, claim or increment included, under the
+  call's one request ID and with the backoff of `UNAVAILABLE`, until the deadline. A call that ends on it returns the
+  refusal, not an unknown outcome, unless an earlier attempt left the outcome unknown. `create_database` and
+  `create_bucket` repeat on it; an alter or a drop is sent once. Needs the hoarddb-wire release that carries
+  `CodeStopping`, and `describe_node` of a stopping node needs the same release for the serving word `stopping`.
+- **The driver reads `write_outcome` on the ring error frame.** A node writes it on an `UNAVAILABLE` that answers a
+  keyed write or an operation of a batch, and says what it knows: `not_applied` (nothing was written), `applied`
+  (the write took its position) or `unknown`. `ring.Error` has a new field `Outcome` (a `ringwire.WriteOutcome`),
+  and the new `ring.WriteOutcomeOf(err)` returns the word and whether the outcome is stated: stated for a refusal
+  that carries the member and for a write the driver declared unknown, not stated for an older server, a read, an
+  admin command or a refusal whose code is its own contract. Not stated is never `not_applied`.
+  - **`not_applied` is resent for any write.** A push, pop, take, claim or increment answered `UNAVAILABLE` with
+    `not_applied` is sent again, under the call's one request ID and with the same backoff, until the caller's
+    deadline (`Options.NoResend` still stops it). Before this release those writes were declared unknown at once.
+  - **`applied` is never resent for a write that would apply twice.** The call returns the `*Error` with
+    `Outcome` `applied`, and `IsUnknownOutcome` is false for it. A write the owner dedupes is resent as before.
+  - **`unknown` and no member are unchanged**: only a write the owner dedupes is resent, and any other write is
+    declared unknown with the request ID to retry with. `IsUnknownOutcome`'s fifth case, a write whose sends ended
+    on an answered `UNAVAILABLE`, now holds only for those two.
+  - **The word describes one frame, not the request.** A retry whose first attempt applied can meet a hold and
+    answer `not_applied`. The driver keeps the least certain word across all the attempts of one request ID
+    (`unknown` over `applied` over `not_applied`), counts an absent member as `unknown`, and resends only under
+    that ID. A write that ends on `UNAVAILABLE` after only `not_applied` answers comes back as the refusal, not as
+    unknown.
+  - **A batch frame is resent whole when every `UNAVAILABLE` answer in it is `not_applied`**, under the frame's
+    request ID, with backoff, until the deadline. The operations that applied the first time answer `Deduped` with
+    the result the owner stored, and an operation whose stored result was too large answers `DocumentTruncated`.
+    A frame with any `UNAVAILABLE` answer that says `applied`, `unknown` or nothing is not resent, and each
+    refused `BatchAnswer.Err` carries its `Outcome`. **This resend depends on the owner's dedupe window**, the last
+    8,192 applied records per slot and database: a busy pair can outrun it, and an operation that applied is then
+    applied again. Set `Options.NoResend` to send each frame once.
+  - A read, a list, a get-many and an admin command are never read for the member: a read's refusal has no
+    `Outcome`, and an admin write that ends on `UNAVAILABLE` is declared unknown as before.
+  - An error frame whose `write_outcome` is malformed (a word outside the three, an empty string, not a string, or
+    not the last member) is not a ring error. For a keyed write or a batch it is an answer the client could not use,
+    so `IsUnknownOutcome` is true, and the message names `write_outcome`.
+  - Drivers before v0.1.2 pin a wire module that cannot read the new frame; use v0.1.2 or later.
+
+### Fixed
+
+- **A claim refused `NOT_OWNER` by an old view is sent once more to the owner.** A node that does not own the slot
+  refuses a claim instead of forwarding it, so the first claim on a database the client's view did not list yet (the
+  usual create-the-database-then-claim flow) failed with `NOT_OWNER`. On `NOT_OWNER` or `STALE_EPOCH` for a claim the
+  driver now fetches the view at once and sends the claim once more, under the same request ID, to the owner the
+  view names. A second refusal is returned. Not with `Options.NoResend`. Every other keyed call is unchanged.
+
+## v0.5.0 (2026-12-09, needs hoarddb-wire v0.5.0)
+
+### Changed
+
+- **A `ring.Batch` takes more than 255 operations.** Queuing no longer stops at the 256th. `Send` cuts each node's
+  operations, in the order queued, into frames of at most 255 and sends them together over the pool, each frame
+  under its own request id kept on the `Batch`, so `Send` again after a lost answer resends the same frames and the
+  server's de-duplication holds. The only bound is memory, since the `Batch` keeps every queued operation until it
+  is dropped. A frame of 255 never grows: operations queued after a `Send` join the owner's last frame while it has
+  room, else they get a frame under a fresh id. Operations on one document keep their order: a frame that holds a
+  document an earlier frame holds is sent after that one is answered, and frames that share no document are in flight
+  together. A frame the node refuses whole is sent again, byte for byte, to the same node. **`WithRequestID` on a
+  `Send` that needs more than one frame is refused** before anything is sent, as for a batch split by owner; a batch
+  of at most 255 operations with one owner is one frame and takes it as before. `BatchAnswer.Err` and
+  `IsUnknownOutcome` report a failed frame as they do for a split by owner. A frame is not sent when an earlier
+  frame that holds one of its documents failed: its operations answer a not-sent failure (not an unknown outcome)
+  and a `Send` again sends the frames in order under their own ids, so a document's writes are never inverted.
+  A `Send` with a different `WithRequestID` on a `Batch` already sent is refused, since the resend must keep the
+  first id. `WithWriteDeadline` bounds each frame's wait for its writes to reach their copies; frames that wait
+  for one another can take up to that many times it.
+
+- **`ring.Batch.Send` sends one frame per owner node, in parallel.** With a view of the cluster, the driver groups
+  a batch's operations by the node that owns their slot and sends each group as its own frame, so the server no
+  longer forwards most operations to their owners; a frame of 64 operations or more over three nodes was measured
+  1.7 to 3 times faster. Answers still come back in the order the operations were queued. A batch whose operations
+  have one owner is one frame, sent to that owner, and with no view the one frame still goes to the dialled node.
+  Each frame has its own request id, kept on the `Batch` so `Send` again resends the same frames; operations queued after a `Send` join the frame of their owner at the next place, or get a frame under a fresh id, and never change an existing frame's id or places. A frame
+  the node refuses whole is sent once more, byte for byte, to the same node, which forwards; operations are never regrouped, so the server's de-duplication holds.
+  When some frames fail and others do not, `Send` returns every answer together with an error: the operations of a
+  failed frame carry its failure in `BatchAnswer.Err`, and `IsUnknownOutcome` says whether they may have been
+  applied. **`WithRequestID` on a `Send` that would split is now refused before anything is sent**, with the fix
+  in the message: send one owner's operations per `Batch`, or drop the id. A one-frame batch accepts it as before.
+
+## v0.4.0 (2026-12-09, needs hoarddb-wire v0.5.0)
+
+### Added
+
+- **Buffered databases: `ring.Client.CreateDatabaseBuffered`, `SyncDatabase` and `AlterDatabaseDurable`.**
+  `CreateDatabaseBuffered(ctx, name, rf, storage)` creates a database that answers a write before its log entry
+  is fsynced. `SyncDatabase(ctx, database)` makes every write acknowledged so far durable on every member and
+  answers a `DatabaseSync` with the members that confirmed; it is safe to run again. `AlterDatabaseDurable` turns
+  buffered off, syncing every member first, and is sent once. `DatabaseInfo.Durability` and
+  `DatabaseDescription.Durability` say `"buffered"` or `""` (durable); `DatabaseAlter.SyncedNodes` is set when an
+  alter made a database durable. A silent, behind or failed member is an UNAVAILABLE `*Error` that names it.
+  Needs `hoarddb-wire` with `AdminSyncDatabase` and `RingAdminRequest.Durability`.
+  `AlterDatabaseDurable` passes the server's UNAVAILABLE through as written (it is idempotent, so it is never
+  declared an unknown outcome), and `SyncDatabase` asks again on a silent member but returns at once when a member's
+  log failed an fsync.
+
+## v0.3.0 (released 2026-12-09, needs hoarddb-wire v0.4.0)
+
+### Added
+
+- **`ring.Client.UpgradeStatus` and `ring.Client.Finalize`.** `UpgradeStatus(ctx)` asks the node what every member can
+  run (an `UpgradeReport`: the cluster version, the next and the common version, and a row per member with its
+  build, its lowest and highest version and why it is not ready; the cluster-manager role). `Finalize(ctx, to)`
+  moves the cluster to a version every member can run (the root role). It cannot be undone, it is sent once and
+  never repeated by the driver, and a finalize that did commit answers "the cluster already runs version <to>" when
+  it is run again. Needs `hoarddb-wire` with `AdminUpgradeStatus`, `AdminFinalize` and `RingAdminReply.Upgrade`.
+- **`ring.Client.RemoveNode(ctx, id, acceptLoss)`** sends the optional `accept_loss` member: remove a member that is
+  down or dead even though it held the only copy of some pairs, whose documents are then lost. Without it the leader
+  refuses that removal and names the pairs. Needs `hoarddb-wire` with `RingAdminRequest.AcceptLoss` on `remove_node`.
+
+### Changed
+
+- **`DropBucket` and `DropBucketExpecting` take the bucket's name again as `confirm`.** The signatures are
+  `DropBucket(ctx, database, name, confirm)` and `DropBucketExpecting(ctx, database, name, confirm, expect)`. The
+  caller passes the name and nothing fills it in; a confirm that is empty or is not the name byte for byte is
+  refused before a frame is sent, and nothing is dropped. A server older than the confirm member refuses the new
+  request as a layout it does not know. Needs `hoarddb-wire` with `RingAdminRequest.Confirm`.
+- `RemoveNode` gains the `acceptLoss` argument (see Added).
+
+### Fixed
+
+- **Every program under `examples/` connects with package `ring`, so all of them work against a server again.** The
+  ten that used the root package's `hoarddb.Connect`, and `hash`, `heap` and `lifo`, spoke the deleted single-engine
+  server's opcodes, which a ring node refuses; `examples/gin` and its test did too. Each example now dials with
+  `ring.Dial` from the `HOARDDB_ADDR`, `HOARDDB_ROOT_USER`, `HOARDDB_ROOT_PASSWORD` and `HOARDDB_FINGERPRINT`
+  variables, creates the `examples` database (a second run's `CONFLICT` is not an error) and uses the ring's calls:
+  a store is a field of a document, so the queue, stack, heap, tree and blob examples insert the document that owns
+  it, and a database's replication factor replaces a bucket's. Where the ring package has no equivalent the example
+  says so and shows what it has: `blob` declares a `blobStore` field and counts it (the ring client has no blob read
+  or write yet), `consume` writes the claim/ack loop itself and `errors` branches on `DOCUMENT_EXISTS`, because the
+  ring declares no unique index. `examples_test.go` now runs every example twice against a real server instead of
+  skipping them, and fails while any example imports the root package.
+
+## v0.2.2
+
+### Added
+
+- **`ring.Client.DescribeNode` returns the node's catch-up state.** `NodeDescription.CatchUp` carries the
+  server's `catch_up` (`PairsBehind`, `Held`, `Seeding`, `Checked`), and `CatchUp.CaughtUp()` is true only when
+  the node has looked at its copies since it started and all three counts are 0. A node that was restarted
+  answers `Serving` "ok" while its copies are still behind, and stopping another node then can lose a write
+  acknowledged `applied_degraded`; until now the driver dropped the member, so a caller had only the node's log
+  to go by. `CatchUp` is nil when the server sends none (a server older than the member): nil means the server
+  did not say, never that the node has caught up. Needs `hoarddb-wire` with `RingAdminNode.CatchUp`.
+
+## v0.2.1
+
+### Added
+
+- **`ring.IsUnknownOutcome(err)` reports whether a request was written or possibly written and not answered.** It
+  is true for exactly five failures: a lone keyed write whose outcome the driver declared unknown (the error that
+  names the request id to retry with), a request nobody answered before its deadline (`ring: no answer to ...
+  before the deadline, so the server may or may not have applied it`), a connection that ended after the request
+  was written or possibly written (`ring: the connection to ... ended: ...`), which a batch, a read, a list or an
+  admin call returns as it came (a request that raced its connection's own death included, although no byte of it
+  left the process), a frame that arrived whose answer this client could not use (a reply that did not decode,
+  a reply that names another command, a frame that is not a reply, or a batch reply that names another number of
+  answers than the frame carried), and a write whose sends ended on the server's answered `UNAVAILABLE`, which a
+  lone keyed call, a batch and an admin command return declared unknown. It is false for `nil`, for every other
+  refusal a server sent, for a read that ended on `UNAVAILABLE` (a read has no effect to be unsure of), for a
+  client that was closed, and for a request that never left the process (a dial that failed, a deadline or cancel
+  that came before the write, a frame over the size limit). It matches through wrapping. Until now a caller had to
+  match the driver's text, and a lost batch frame matched nothing.
+
+### Changed
+
+- **An answered `UNAVAILABLE` is resent only for a write the owner dedupes by request id, and a write that ends on
+  it is reported unknown.** On the ring surface the server answers `UNAVAILABLE` for a write that is already
+  applied (`notSyncedAnswer`), one whose apply failed, and one that was not attempted, and the ring error frame
+  carries no outcome -- so an answered `UNAVAILABLE` does not say that nothing was written. The driver resends it,
+  under the same request id and with the usual backoff, only for a read and a write that applies to the same
+  effect (a keyed insert, upsert, delete, ack, release, extend, store put, an update of set/unset/rename;
+  `create_database`; `create_bucket`). A push, pop, take, claim,
+  increment and every batch are not resent after it -- those keep resending only after `NO_QUORUM`,
+  `LEASE_LAPSED` and `DECL_UNAVAILABLE`, which are decided at admission. The resend is safe only inside the
+  owner's dedupe window (the last 8,192 applied records per slot and database), which a busy pair can use up
+  inside the wait, which is the second reason a write that may apply twice is never resent. When a write ends on
+  an answered `UNAVAILABLE` -- resends exhausted, deadline reached, or no resend at all -- `ring.IsUnknownOutcome`
+  is true, the server's `*Error` is still reachable with `errors.As`, and the error names the request id to retry
+  with, or says to read the cluster's state back. A read that ends on it stays the node's plain refusal. A batch
+  reply that names another number of answers than the frame carried is an unknown outcome too, like the other
+  arrived-but-unusable replies.
+- **Package `ring` logs in with the scram-argon2id challenge-response exchange, and no password reaches the
+  server.** A `Login` (`ring.NewLogin(user, password)`, passed as the new `Options.Login`) derives the account's
+  keys with Argon2id once per process, wipes its copy of the password, and checks each node's proof before it
+  uses a connection. A `Client` given `User` and `Password` makes a `Login` of its own and keeps no password;
+  setting `Login` and `Password` together is refused. A `Login` ends when a server refuses its credentials,
+  when a node cannot prove it holds the account's credential (`ErrServerProofFailed`), or when the password
+  changed (`ErrPasswordChanged`: two nodes, or one node for longer than 5 s, challenged with another salt);
+  every later dial then fails at once without a round trip. Create a new `Login` with the new password.
+- **A request refused NOT_AUTHENTICATED is sent once more on a new connection.** The node revoked the
+  connection's login (the account was dropped, disabled or given a new password); the driver discards the
+  connection, logs in again from the kept keys and resends the request under its own id.
+- **User administration sends StoredKey and ServerKey, never the Argon2id output.** `CreateUser` and a
+  password change through `AlterUser` send the credential as `{algo: "scram-argon2id", salt, stored_key,
+  server_key, memory, iterations, parallelism}`. `UserInfo.Epoch` is now `UserInfo.LoginGeneration`, read from
+  the user row's `login_generation`; there is no alias.
+- **An `authToken` in a connection URI is refused by name.** Login tokens no longer exist; the refusal does not
+  echo the value.
+- **The reasons 2 to 4 of an AUTH_FAIL read as `UNKNOWN(n)`.** They were the token refusals.
 
 - **The README describes v0.1.3 and no longer names a version in its status line.** The support table
   names the driver v0.1.3 and the servers hoardDB v1.1.1 and v1.2.0; the dependency paragraph names

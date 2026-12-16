@@ -68,7 +68,7 @@ func ExampleOptions_poolSize() {
 }
 
 // ExampleOptions_onRetry says on screen what a call is waiting for. A call the driver sends again
-// by itself after NO_QUORUM, LEASE_LAPSED or DECL_UNAVAILABLE is otherwise silent for up to
+// by itself after NO_QUORUM, LEASE_LAPSED, DECL_UNAVAILABLE or UNAVAILABLE is otherwise silent for up to
 // RequestTimeout, so a front end turns Options.OnRetry into a "waiting for the cluster" line. It
 // may run from several calls at once, and its time counts against each call's deadline. It needs
 // a server holding
@@ -226,11 +226,12 @@ func ExampleStore_PutMany() {
 	fmt.Println(result.Outcome, "in", result.Copies, "copies")
 }
 
-// ExampleClient_NewBatch writes three operations on two buckets as one request of at most 255
-// operations, then reads one answer per operation in the order they were queued. A batch is not a
-// transaction: a refused operation does not stop the others, and an answer for one operation is
-// that operation's own. Sending the same Batch again reuses its request id, so the operations that
-// were applied answer Deduped and the rest run. It needs a server holding
+// ExampleClient_NewBatch writes three operations on two buckets as one request (a batch of more
+// than 255 operations per node is cut into frames of 255 by Send), then reads one answer per
+// operation in the order they were queued. A batch is not a transaction: a refused operation does
+// not stop the others, and an answer for one operation is that operation's own. Sending the same
+// Batch again reuses its request id, so the operations that were applied answer Deduped and the
+// rest run. It needs a server holding
 //
 //	create bucket User in app { Name string, Purchases fifoStore, Friends hashStore }
 //	create bucket Order in app { Total int }

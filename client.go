@@ -73,7 +73,7 @@ type PoolStats struct {
 type Client struct {
 	settings *config
 	target   *uri.URI
-	session  *auth.Session
+	session  *auth.Login
 	dialer   *dialer
 	// point and bulk are the two lanes (handbook/api-go.md section 8): each its
 	// own pool, so a call waiting for a bulk connection never delays a point one.
@@ -170,17 +170,14 @@ func newClient(connectionString string, opts []Option) (*Client, error) {
 	}
 
 	client := &Client{settings: settings, target: target}
-	client.session = auth.NewSession(auth.Config{
-		Username:   settings.username,
-		Password:   settings.password,
-		Token:      settings.token,
-		ClientName: clientIdentity(settings.clientName, target.ClientName),
+	client.session = auth.NewLogin(auth.LoginConfig{
+		Username: settings.username, Password: settings.password, ClientName: clientIdentity(settings.clientName, target.ClientName),
 	})
 	// From here the session is the only holder of the credentials
 	// (handbook/auth.md section 3, item 1): it drops them when it can no longer
 	// use them, which a copy left here would outlive.
-	settings.password, settings.token = "", ""
-	target.Password, target.AuthToken = "", ""
+	settings.password = ""
+	target.Password = ""
 	client.dialer = &dialer{
 		settings:    settings,
 		session:     client.session,
@@ -244,10 +241,7 @@ func resolveCredentials(settings *config, target *uri.URI) error {
 	if settings.password == "" {
 		settings.password = os.Getenv(envRootPassword)
 	}
-	if settings.token == "" {
-		settings.token = target.AuthToken
-	}
-	if settings.password == "" && settings.token == "" {
+	if settings.password == "" {
 		return &Error{Code: CodeAuthFailed, Op: "connect", Message: fmt.Sprintf(
 			"no password to log in as %q with. Put it in the connection string (hoarddb://%s:<password>@host), pass hoarddb.WithCredentials, "+
 				"or export %s. If you started the server without choosing a password, it generated one in <data dir>/root.password.",
@@ -366,12 +360,6 @@ func (c *Client) Ping(ctx context.Context) error {
 // reports whether the failure is one a fresh connection might not repeat.
 func (c *Client) pingOnce(ctx context.Context, lease *pool.Lease[*hoarddbwire.Conn]) (retry bool, err error) {
 	conn := lease.Conn()
-	if c.session.NeedsRefresh() {
-		if err := c.session.Refresh(ctx, conn); err != nil {
-			lease.Discard()
-			return true, c.callError("ping", "", err)
-		}
-	}
 	reply, err := conn.Do(ctx, hoarddbwire.OpPing, nil, nil)
 	if err != nil {
 		lease.Discard()

@@ -16,6 +16,8 @@ package ring
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -108,16 +110,29 @@ func TestBatchRetriesUnderTheSameRequestID(t *testing.T) {
 	}
 }
 
-func TestBatchOf256IsRefusedBeforeSending(t *testing.T) {
+func TestBatchTakesMoreThan255OperationsAndSendsThemAsFramesOf255(t *testing.T) {
 	var decl, schema atomic.Int64
 	describe := describeHandler(t, &decl, &schema)
-	var sent atomic.Int64
+	var lock sync.Mutex
+	var sizes []int
 	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
-		if frame.Op == hoarddbwire.OpRingBatch {
-			sent.Add(1)
+		if frame.Op != hoarddbwire.OpRingBatch {
+			describe(conn, frame)
 			return
 		}
-		describe(conn, frame)
+		request, err := ringwire.DecodeRingBatch(frame.Payload)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		lock.Lock()
+		sizes = append(sizes, len(request.Ops))
+		lock.Unlock()
+		payload, err := ringwire.EncodeRingReply(ringwire.RingReply{Outcome: "ok", Answers: appliedAll(make([]string, len(request.Ops)))})
+		if err != nil {
+			t.Error(err)
+		}
+		conn.reply(frame, payload)
 	})
 	client, err := Dial(testContext(t), server.options())
 	if err != nil {
@@ -126,22 +141,20 @@ func TestBatchOf256IsRefusedBeforeSending(t *testing.T) {
 	defer func() { _ = client.Close() }()
 	batch := client.NewBatch()
 	bucket := client.Bucket("db", "User").In(batch)
-	for i := range 255 {
-		if _, err := bucket.Upsert(testContext(t), "u"+string(rune('a'+i%26))+string(rune('a'+i/26)), Doc{"Name": "x"}); err != nil {
+	for i := range 600 {
+		if _, err := bucket.Upsert(testContext(t), fmt.Sprintf("u%d", i), Doc{"Name": "x"}); err != nil {
 			t.Fatalf("operation %d: %v", i, err)
 		}
 	}
-	_, err = bucket.Upsert(testContext(t), "one-too-many", Doc{"Name": "x"})
-	if err == nil {
-		t.Fatal("the 256th operation was queued")
+	result, err := batch.Send(testContext(t))
+	if err != nil || result.Outcome != "ok" || len(result.Answers) != 600 || batch.Len() != 600 {
+		t.Fatalf("Send: %v, %+v, %d queued", err, result.Outcome, batch.Len())
 	}
-	for _, want := range []string{"256", "at most 255", "Split it into batches of 255 or fewer"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q does not say %q", err, want)
-		}
-	}
-	if batch.Len() != 255 || sent.Load() != 0 {
-		t.Fatalf("%d operations queued and %d frames sent, want 255 and 0", batch.Len(), sent.Load())
+	lock.Lock()
+	defer lock.Unlock()
+	slices.Sort(sizes)
+	if !slices.Equal(sizes, []int{90, 255, 255}) {
+		t.Fatalf("frames of %v operations, want 90, 255 and 255", sizes)
 	}
 }
 

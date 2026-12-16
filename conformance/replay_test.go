@@ -43,7 +43,7 @@ var replayGroups = []string{"write", "read", "query", "store-fields", "limits", 
 // exchange vector of the replayed groups with replay true, sent to a real
 // server by the driver's public API where a verb exists and by its raw wire
 // layer otherwise. What the driver put on the wire and what the server
-// answered are both held to the vector, as in section 1.1; where a public verb
+// answered are both held to the vector, as in the handbook's replay rules; where a public verb
 // was used, the value it returned is held to the vector too.
 func TestLeg3Replay(t *testing.T) {
 	file := loadVectors(t)
@@ -93,7 +93,7 @@ func TestLeg3Replay(t *testing.T) {
 }
 
 // replayServer starts a fresh server for the vector (its own database name makes
-// a shared one equivalent, but a fresh one is what testing.md section 1.1
+// a shared one equivalent, but a fresh one is what testing.md
 // says) and runs the vector's setup on a raw connection.
 //
 // The lease id of a request or of a later setup step differs from run to run, so
@@ -215,7 +215,16 @@ func replayThroughWire(t *testing.T, server *servertest.Server, vector conforman
 	}
 	defer func() { _ = conn.Close() }()
 
-	payload, err := encodeRequest(vector)
+	// A vector with refused_fields is a request the driver never sends (the typed
+	// login request has no password member), so the vector's own bytes are the
+	// request: only the server's refusal is held to the vector.
+	refusing := len(vector.Request.RefusedFields) > 0
+	var payload []byte
+	if refusing {
+		payload, err = hex.DecodeString(vector.Request.PayloadHex)
+	} else {
+		payload, err = encodeRequest(vector)
+	}
 	if err != nil {
 		return err
 	}
@@ -223,8 +232,10 @@ func replayThroughWire(t *testing.T, server *servertest.Server, vector conforman
 	if err != nil {
 		return fmt.Errorf("sending %s: %w", vector.Request.OpcodeName, err)
 	}
-	if err := checkLiveRequest(vector, payload); err != nil {
-		return fmt.Errorf("request: %w", err)
+	if !refusing {
+		if err := checkLiveRequest(vector, payload); err != nil {
+			return fmt.Errorf("request: %w", err)
+		}
 	}
 	if err := checkLiveAnswer(vector, reply); err != nil {
 		return fmt.Errorf("answer: %w", err)
@@ -259,7 +270,7 @@ func encodeRequest(vector conformance.Vector) ([]byte, error) {
 
 // checkLiveRequest holds the bytes the driver sent to the vector: every field
 // is in allowed_fields and every non-empty member of payload_json is there
-// with an equal value (handbook/testing.md section 1.1).
+// with an equal value (handbook/testing.md).
 func checkLiveRequest(vector conformance.Vector, payload []byte) error {
 	request := vector.Request
 	if len(request.PayloadJSON) == 0 || string(request.PayloadJSON) == "null" {
@@ -1174,14 +1185,14 @@ func verbInfo(ctx context.Context, client *hoarddb.Client, request requestOf, ve
 		Name: reported.text("name"), Type: hoarddb.StoreType(reported.text("type")), Entries: reported.number("entries"),
 		Stores: stores, StoreFields: fields, ReplicationFactor: int(reported.number("replication_factor")), Inherited: inherited,
 	}
-	want.BucketCopies.InSync = int(reported.number("in_sync"))
-	want.BucketCopies.State = reported.text("state")
+	want.InSync = int(reported.number("in_sync"))
+	want.State = reported.text("state")
 	for _, name := range anyList(row["not_in_sync"]) {
-		want.BucketCopies.NotInSync = append(want.BucketCopies.NotInSync, fmt.Sprint(name))
+		want.NotInSync = append(want.NotInSync, fmt.Sprint(name))
 	}
 	for _, entry := range anyList(row["pending_copies"]) {
 		member, _ := entry.(map[string]any)
-		want.BucketCopies.PendingCopies = append(want.BucketCopies.PendingCopies,
+		want.PendingCopies = append(want.PendingCopies,
 			hoarddb.PendingCopy{Node: fmt.Sprint(member["node"]), Since: requestOf{tree: member}.number("since")})
 	}
 	if !reflect.DeepEqual(*got, want) {
