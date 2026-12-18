@@ -344,7 +344,7 @@ func TestSaltMismatchAfterGraceEndsWithPasswordChanged(t *testing.T) {
 	requireEndedWithoutDial(t, login, node, err)
 }
 
-// TestSuccessOnTheCurrentSaltClearsAStaleSighting is spec section 17 item 2:
+// TestSuccessOnTheCurrentSaltClearsAStaleSighting:
 // two lagging nodes, seen more than lagGrace apart and serving the same old
 // salt, do not end a login whose password never changed, when a login on the
 // current salt succeeded between the two sightings.
@@ -445,13 +445,13 @@ func TestADifferentForeignSaltRestartsTheGrace(t *testing.T) {
 	}
 }
 
-// TestFirstDialAtALaggingNodeEndsTheSession documents the spec as written, not
-// a ruling: a Login with no keys yet derives at the first challenge it gets.
+// TestFirstDialAtALaggingNodeEndsTheSession documents the current behaviour, which is
+// not a settled design: a Login with no keys yet derives at the first challenge it gets.
 // When that node has not applied the account's latest change, the keys are
 // derived at the stale salt, the node refuses the proof as CREDENTIALS, and
 // the Login ends for good, although an up-to-date node would have accepted
 // the password. The lag grace covers only a Login that already holds keys.
-// This is an open question for the owner.
+// Whether such a Login should wait for an up-to-date node is an open design question.
 func TestFirstDialAtALaggingNodeEndsTheSession(t *testing.T) {
 	lagging := startScramNode(t, testUser, "the old password", saltOf(1))
 	current := startScramNode(t, testUser, testPassword, saltOf(2))

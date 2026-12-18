@@ -33,7 +33,7 @@ import (
 	"github.com/hoarddb/hoarddb-go/internal/codec"
 )
 
-// The login rows of the wire vectors, clients/testdata/driver-vectors/v1.json,
+// The login rows of the v1 driver vectors,
 // the corpus the server's capture tool writes; the tests here run every row of
 // it that is about the login, and TestV1CorpusLoginRowsAreAllRun accounts for
 // each one. The other rows are the data verbs', run by the conformance legs
@@ -95,8 +95,8 @@ func loadV1Corpus(t *testing.T) []v1AuthRow {
 }
 
 // findSharedVectors walks up from the working directory to testdata/<name>,
-// so the same test passes in the hoardDB repository, where testdata/ is above
-// clients/go, and in the exported driver repository, where it sits at the
+// so the same test passes in the development tree, where testdata/ sits above the
+// driver directory, and in the published driver repository, where it sits at the
 // module root.
 func findSharedVectors(t *testing.T, name string) string {
 	t.Helper()
