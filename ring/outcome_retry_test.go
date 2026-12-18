@@ -668,8 +668,8 @@ func TestABatchKeepsTheLeastCertainWordPerOperation(t *testing.T) {
 	})
 }
 
-// The review fixes: the trail spans the whole request id, a moved frame does not keep a stale
-// not_applied, and the member is read only where the spec says.
+// Guards for three fixes: the trail spans the whole request id, a moved frame does not keep a stale
+// not_applied, and the member is read only where the protocol requires it.
 
 // TestTheTrailSpansASchemaRefreshOfOneRequestId: an idempotent insert answered unknown and then
 // SCHEMA_NOT_CURRENT is sent again by Bucket.keyed under the same id; a later not_applied does not
@@ -734,7 +734,8 @@ func TestAMovedFrameDoesNotKeepAStaleNotApplied(t *testing.T) {
 	}
 }
 
-// TestAWholeFrameUnavailableAppliedOnABatchIsDeclaredUnknown: spec 5.3, as before.
+// TestAWholeFrameUnavailableAppliedOnABatchIsDeclaredUnknown: a batch frame that applied and
+// then answered UNAVAILABLE as a whole is declared unknown.
 func TestAWholeFrameUnavailableAppliedOnABatchIsDeclaredUnknown(t *testing.T) {
 	scene := newRouteScene(t)
 	scene.client.retryWait = func(int) time.Duration { return 0 }

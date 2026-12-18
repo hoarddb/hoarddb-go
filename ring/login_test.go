@@ -209,7 +209,7 @@ func TestARetiredReasonReadsAsUnknown(t *testing.T) {
 
 // TestALaggingNodeFailsOneDialThenThePasswordChangedEndsTheLogin: a node that challenges with a
 // salt other than the one the keys were derived at fails that dial only; the same salt from a
-// second node ends the Login with ErrPasswordChanged, and no dial derives again (M27, spec 6.1).
+// second node ends the Login with ErrPasswordChanged, and no dial derives again (M27).
 func TestALaggingNodeFailsOneDialThenThePasswordChangedEndsTheLogin(t *testing.T) {
 	derivations := countDerivations(t)
 	login := NewLogin("root", fakePassword)
