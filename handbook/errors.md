@@ -58,7 +58,7 @@ whether to retry. The ones a developer meets first:
 | `0x0E` | `RESULT_TOO_LARGE` | a result over the node's ceiling, or any response over 32 MiB |
 | `0x10` | `FIELD_TYPE` | a name the bucket does not declare, a guard on a store field, or a field the request cannot use that way; nothing was stored |
 | `0x12` | `DOCUMENT_EXISTS` | an insert of an `_id_` the bucket already holds; the held document is left as it was |
-| `0x13` to `0x2C` | the ring's own | `NOT_OWNER`, `STALE_EPOCH`, `OWNER_DOWN`, `NO_QUORUM`, `LEASE_LAPSED`, `SCHEMA_NOT_CURRENT`, `BUCKET_DROPPING`, `BUCKET_EXISTS`, `RESERVED_NAME`, `USER_EXISTS`, `STOPPING` and the rest, in `wire.md` section 11.5 |
+| `0x13` to `0x2D` | the ring's own | `NOT_OWNER`, `STALE_EPOCH`, `OWNER_DOWN`, `NO_QUORUM`, `LEASE_LAPSED`, `SCHEMA_NOT_CURRENT`, `BUCKET_DROPPING`, `BUCKET_EXISTS`, `RESERVED_NAME`, `USER_EXISTS`, `STOPPING`, `SNAPSHOT_ENDED` and the rest, in `wire.md` section 11.5 |
 
 `detail` has one shape per code: `NOT_OWNER` `{owner, owner_addr, epoch, slot}`, `STALE_EPOCH` `{epoch,
 owner, owner_addr}`, `OWNER_DOWN` `{owner, missing_slots}`, `NO_QUORUM` `{voters, answered}`,
@@ -158,6 +158,7 @@ time, from the client's clock, for filling an expire field.
 | `UNAVAILABLE` on an admin command that writes | `create_database` and `create_bucket` under the request ID; no other. A write that ends on it is **unknown**: the error names the ID to retry with or says to read the state back, and `IsUnknownOutcome` is true |
 | `NO_QUORUM`, `LEASE_LAPSED`, `DECL_UNAVAILABLE`, `BUCKET_ID_COLLISION`, `MINT_FAILED` | yes, later, bounded by the deadline |
 | `STOPPING` | yes, for any request, a write included, under the same request ID and the same backoff as `UNAVAILABLE`, bounded by the deadline: the node refuses it before it orders the write, so that attempt wrote nothing. It counts as `not_applied` in the attempts' trail, so a call that ends on it is the plain refusal, unless an earlier attempt left the outcome unknown, which stays unknown. `create_database` and `create_bucket` repeat on it; an alter or a drop is sent once |
+| `SNAPSHOT_ENDED` | no: the dump snapshot the read named has ended and nothing was read; a dump stops and is run again, which opens a new snapshot. A driver never retries it as `UNAVAILABLE` |
 | `OWNER_DOWN` | not silently: a driver never answers from a copy; it reports the code and the message, which says to retry in a few seconds or replace the node |
 | `BUCKET_DROPPING` | wait: the name is free when the sweep finishes |
 | `STATE_MOVED` | a DDL statement built on an old state: the caller re-runs it; a driver never retries DDL |

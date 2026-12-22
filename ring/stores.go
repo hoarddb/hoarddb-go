@@ -62,7 +62,7 @@ func (b *Bucket) storeRead(ctx context.Context, id, field string, class byte, fi
 			return ringwire.RingKeyedRequest{}, err
 		}
 		read := readHeader(info, class, encoded)
-		read.FieldID = declared.ID
+		read.FieldID, read.Options.Snapshot = declared.ID, b.snapshot
 		fill(&read)
 		return ringwire.RingKeyedRequest{Read: &read}, nil
 	})

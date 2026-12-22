@@ -207,6 +207,12 @@ type BatchResult struct {
 // A frame with any UNAVAILABLE answer that says applied, unknown or nothing (an older node) is not
 // sent again. The word of an operation is the least certain word of all the sends of its frame.
 //
+// STOPPING (a node in a clean stop) is refused before the operation is ordered, so it reads as
+// not_applied: a frame refused STOPPING whole, or whose refusals are STOPPING or not_applied, is
+// sent again by the same rule, and goes to the owner of its first operation in the current view,
+// which forwards the rest. A frame that ends on STOPPING returns the refusal, not an unknown
+// outcome, unless an earlier send left it unknown.
+//
 // A frame is not sent when an earlier frame of the batch that holds one of its documents failed: its operations answer a failure that is not [IsUnknownOutcome], and a Send
 // again sends the frames in order. [WithWriteDeadline] bounds each frame's wait for its writes to
 // reach their copies, not the whole batch: every frame gets the full deadline, so frames that wait
@@ -570,7 +576,7 @@ func (batch *Batch) runFrame(ctx context.Context, frame batchFrame, deadlineMs u
 					continue
 				}
 			}
-			if refusal := unavailableRefusal(err); refusal != nil && !client.opts.NoResend && refusal.Outcome == ringwire.WriteNotApplied {
+			if refusal := frameNotApplied(err); refusal != nil && !client.opts.NoResend {
 				if notifier == nil {
 					var cancel context.CancelFunc
 					ctx, cancel = client.boundedCall(ctx)
@@ -580,6 +586,9 @@ func (batch *Batch) runFrame(ctx context.Context, frame batchFrame, deadlineMs u
 				frameTrail.noteAnswered(err)
 				if client.waitToResend(ctx, notifier, resends, refusal) {
 					resends++
+					if refusal.Code == ringwire.CodeStopping {
+						frame.pool = batch.routeAgain(ctx, frame, body)
+					}
 					continue
 				}
 			}
@@ -599,10 +608,13 @@ func (batch *Batch) runFrame(ctx context.Context, frame batchFrame, deadlineMs u
 			}
 			if client.waitToResend(ctx, notifier, resends, refusal) {
 				resends++
+				if refusal.Code == ringwire.CodeStopping {
+					frame.pool = batch.routeAgain(ctx, frame, body)
+				}
 				continue
 			}
 		}
-		settleAnswers(answers, trail)
+		settleAnswers(answers, trail, frame.id)
 		if !moved || first != nil || client.opts.NoResend {
 			return answers, outcome, nil
 		}
@@ -706,8 +718,12 @@ func noteAnswers(trail []outcomeTrail, answers []BatchAnswer) {
 		var refusal *Error
 		switch {
 		case errors.As(answer.Err, &refusal):
-			if refusal.Code == ringwire.CodeUnavailable {
+			switch refusal.Code {
+			case ringwire.CodeUnavailable:
 				trail[position].note(wordOf(refusal))
+			case ringwire.CodeStopping:
+				// Refused before it was ordered: this send of the operation wrote nothing.
+				trail[position].note(ringwire.WriteNotApplied)
 			}
 		case answer.Err == nil:
 			trail[position].note(wordOfReply(answer.Write.Outcome))
@@ -726,18 +742,24 @@ func wordOfReply(outcome string) ringwire.WriteOutcome {
 	return ringwire.WriteUnknown
 }
 
-// onlyNotApplied returns the first UNAVAILABLE refusal of a frame's answers when there is at least
-// one and every UNAVAILABLE says not_applied: the case in which the whole frame is sent again under
-// its request id. It returns nil when no operation was refused UNAVAILABLE, and when any UNAVAILABLE
-// says applied, unknown or nothing (an older node), which keeps the frame's answers as they are.
+// onlyNotApplied returns the first refusal of a frame's answers that says its operation wrote
+// nothing (an UNAVAILABLE that says not_applied, or STOPPING, which is refused before the operation
+// is ordered) when every UNAVAILABLE of the frame says not_applied: the case in which the whole
+// frame is sent again under its request id, and each operation that applied answers Deduped. It
+// returns nil when no operation was refused so, and when any UNAVAILABLE says applied, unknown or
+// nothing (an older node): that operation may have applied, and the frame's answers stay as they are.
 func onlyNotApplied(answers []BatchAnswer) *Error {
 	var first *Error
 	for _, answer := range answers {
-		refusal := unavailableRefusal(answer.Err)
-		if refusal == nil {
+		var refusal *Error
+		if !errors.As(answer.Err, &refusal) {
 			continue
 		}
-		if refusal.Outcome != ringwire.WriteNotApplied {
+		switch {
+		case refusal.Code == ringwire.CodeStopping:
+		case refusal.Code != ringwire.CodeUnavailable:
+			continue
+		case refusal.Outcome != ringwire.WriteNotApplied:
 			return nil
 		}
 		if first == nil {
@@ -747,22 +769,57 @@ func onlyNotApplied(answers []BatchAnswer) *Error {
 	return first
 }
 
+// frameNotApplied is the refusal of a whole frame when it says nothing in the frame was written
+// on that send: STOPPING, or UNAVAILABLE with not_applied. Else nil.
+func frameNotApplied(err error) *Error {
+	var refusal *Error
+	if declaredUnknownOutcome(err) || !errors.As(err, &refusal) {
+		return nil
+	}
+	if refusal.Code == ringwire.CodeStopping || (refusal.Code == ringwire.CodeUnavailable && refusal.Outcome == ringwire.WriteNotApplied) {
+		return refusal
+	}
+	return nil
+}
+
+// routeAgain is the node the frame goes to after a STOPPING refusal: the owner of its first
+// operation in the current view, as a lone keyed write takes its route again on every attempt.
+// The frame is never regrouped, so the server's de-duplication by (request id, place) holds; a node
+// that is not the owner of the other operations forwards them. When the frame's first operation
+// names no document, or its bytes cannot be read, the frame stays on its node.
+func (batch *Batch) routeAgain(ctx context.Context, frame batchFrame, body []byte) *memberPool {
+	request, err := ringwire.DecodeRingBatch(body)
+	if err != nil || len(request.Ops) == 0 || len(request.Ops[0].EncID) == 0 {
+		return frame.pool
+	}
+	bucket := batch.ops[frame.ops[0]].bucket
+	return batch.client.lonePool(ctx, bucket.database, bucket.bucket, request.Ops[0].EncID, nil)
+}
+
 // settleAnswers writes, on each UNAVAILABLE refusal among the answers, the least certain word of
-// every send of its operation.
-func settleAnswers(answers []BatchAnswer, trail []outcomeTrail) {
+// every send of its operation. A STOPPING answer says only that its own send wrote nothing, so it is
+// folded with the earlier sends as a keyed write's last refusal is (foldTrail): applied on an
+// earlier send gives Outcome applied, unknown gives an unknown outcome.
+func settleAnswers(answers []BatchAnswer, trail []outcomeTrail, id [16]byte) {
 	for position, answer := range answers {
 		if refusal := unavailableRefusal(answer.Err); refusal != nil && refusal.Outcome != "" {
 			refusal.Outcome = trail[position].word
+			continue
+		}
+		var refusal *Error
+		if errors.As(answer.Err, &refusal) && refusal.Code == ringwire.CodeStopping {
+			answers[position].Err = foldTrail(answer.Err, id, &trail[position])
 		}
 	}
 }
 
 // settleFrameFailure is the failure of a frame the server refused whole, or whose answers could not
-// be had, after its sends: a refusal that is not UNAVAILABLE comes back as it is; an UNAVAILABLE
-// comes back by what every send said, as a lone write's does (settleWriteUnavailable).
+// be had, after its sends: a refusal that is not UNAVAILABLE or STOPPING comes back as it is; those
+// two come back by what every send said, as a lone write's do (settleWriteUnavailable): STOPPING
+// says its own send wrote nothing and nothing of an earlier send.
 func (batch *Batch) settleFrameFailure(err error, frame batchFrame, frameTrail *outcomeTrail, trail []outcomeTrail) error {
-	refusal := unavailableRefusal(err)
-	if declaredUnknownOutcome(err) || refusal == nil {
+	var refusal *Error
+	if declaredUnknownOutcome(err) || !errors.As(err, &refusal) || (refusal.Code != ringwire.CodeUnavailable && refusal.Code != ringwire.CodeStopping) {
 		return err
 	}
 	frameTrail.noteAnswered(err)

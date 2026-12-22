@@ -116,7 +116,7 @@
       "group": "session",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "PING is served before AUTH, so it is a pre-authentication liveness probe. The PONG is answered by the transport layer with no payload.",
+      "notes": "Before a login succeeds only the two login frames are served, so PING is refused NOT_AUTHENTICATED like any other request and the connection stays open until the server's login deadline. A driver pings only connections it has logged in.",
       "topology": "single",
       "replay": true,
       "connection": "fresh",
@@ -128,14 +128,41 @@
         "allowed_fields": []
       },
       "response": {
-        "opcode": 161,
-        "opcode_name": "PONG",
+        "opcode": 162,
+        "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d763100000001",
-        "payload_hex": "",
-        "fields": [],
+        "payload_hex": "4a00000010636f6465000c000000026d657373616765002e000000636f6e6e656374696f6e206e6f742061757468656e746963617465643b2073656e6420415554482066697273740000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "12"
+          },
+          "message": "connection not authenticated; send AUTH first"
+        },
+        "fields": [
+          "code",
+          "message",
+          "max_result_bytes",
+          "retained_bytes",
+          "write_outcome",
+          "copies_confirmed",
+          "replication_factor",
+          "constraint_refusal",
+          "results",
+          "results[].id",
+          "results[].write_outcome",
+          "results[].code",
+          "results[].message"
+        ],
         "vary": [],
         "additive_fields": [],
         "absent_fields": []
+      },
+      "error": {
+        "code": 12,
+        "name": "NOT_AUTHENTICATED",
+        "message_contains": [
+          "send AUTH first"
+        ]
       }
     },
     {
@@ -848,6 +875,33 @@
       }
     },
     {
+      "name": "ping after authentication",
+      "group": "session",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "PING on a connection that has logged in is a liveness probe. The PONG is answered by the transport layer with no payload.",
+      "topology": "single",
+      "replay": true,
+      "connection": "authenticated",
+      "request": {
+        "opcode": 160,
+        "opcode_name": "PING",
+        "request_id_hex": "766563746f722d69642d76310000000c",
+        "payload_hex": "",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 161,
+        "opcode_name": "PONG",
+        "request_id_hex": "766563746f722d69642d76310000000c",
+        "payload_hex": "",
+        "fields": [],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
       "name": "error with code 0",
       "group": "decode",
       "kind": "decode",
@@ -1209,7 +1263,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
@@ -1294,19 +1349,20 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d76310000232b",
-        "payload_hex": "fa00000010636f64650001000000026d65737361676500de0000006275636b657420225573657222206e6f7420666f756e6420696e2064617461626173652022617070223a20746865206465636c61726174696f6e2066657463682072657475726e6564206e6f20646f63756d656e7420756e6465722074686174206e616d6520696e206170702e5f6275636b6574732e2052756e202773686f77206275636b65747320696e206170702720746f206c6973742077686174206578697374732c206f722027637265617465206275636b65742055736572207b203c4669656c643e20737472696e67207d2720746f206372656174652069740000",
+        "payload_hex": "ad00000010636f64650001000000026d65737361676500910000006e6f206275636b6574206e616d65642022557365722220696e2064617461626173652022617070222e2052756e202773686f77206275636b65747320696e206170702720746f206c6973742077686174206578697374732c206f722027637265617465206275636b65742055736572207b203c4669656c643e20737472696e67207d2720746f206372656174652069740000",
         "payload_json": {
           "code": {
             "$numberInt": "1"
           },
-          "message": "bucket \"User\" not found in database \"app\": the declaration fetch returned no document under that name in app._buckets. Run 'show buckets in app' to list what exists, or 'create bucket User { <Field> string }' to create it"
+          "message": "no bucket named \"User\" in database \"app\". Run 'show buckets in app' to list what exists, or 'create bucket User { <Field> string }' to create it"
         },
         "fields": [
           "code",
@@ -1352,7 +1408,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -1388,7 +1445,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -1426,7 +1484,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -1464,7 +1523,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -1495,7 +1555,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -1530,7 +1591,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -3209,10 +3271,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3232,7 +3298,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -3302,10 +3371,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3325,7 +3398,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -3428,10 +3504,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3451,7 +3531,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -3546,10 +3629,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3569,7 +3656,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -3635,10 +3725,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3658,19 +3752,22 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d76310000236d",
-        "payload_hex": "fa00000010636f64650001000000026d65737361676500de0000006275636b657420225573657222206e6f7420666f756e6420696e2064617461626173652022617070223a20746865206465636c61726174696f6e2066657463682072657475726e6564206e6f20646f63756d656e7420756e6465722074686174206e616d6520696e206170702e5f6275636b6574732e2052756e202773686f77206275636b65747320696e206170702720746f206c6973742077686174206578697374732c206f722027637265617465206275636b65742055736572207b203c4669656c643e20737472696e67207d2720746f206372656174652069740000",
+        "payload_hex": "ad00000010636f64650001000000026d65737361676500910000006e6f206275636b6574206e616d65642022557365722220696e2064617461626173652022617070222e2052756e202773686f77206275636b65747320696e206170702720746f206c6973742077686174206578697374732c206f722027637265617465206275636b65742055736572207b203c4669656c643e20737472696e67207d2720746f206372656174652069740000",
         "payload_json": {
           "code": {
             "$numberInt": "1"
           },
-          "message": "bucket \"User\" not found in database \"app\": the declaration fetch returned no document under that name in app._buckets. Run 'show buckets in app' to list what exists, or 'create bucket User { <Field> string }' to create it"
+          "message": "no bucket named \"User\" in database \"app\". Run 'show buckets in app' to list what exists, or 'create bucket User { <Field> string }' to create it"
         },
         "fields": [
           "code",
@@ -3720,10 +3817,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3743,7 +3844,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -3800,10 +3904,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3823,7 +3931,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -3862,10 +3973,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3885,7 +4000,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -3920,10 +4038,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -3943,7 +4065,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -3997,10 +4122,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -4020,7 +4149,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -4053,10 +4185,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -4076,7 +4212,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -4111,10 +4250,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -4134,7 +4277,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -4166,10 +4312,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -4189,7 +4339,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -4217,10 +4370,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -4240,7 +4397,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -5455,7 +5615,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
@@ -5544,7 +5705,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
@@ -5603,7 +5765,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -5642,7 +5805,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -5683,7 +5847,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -5724,7 +5889,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "refuse": {
@@ -5919,10 +6085,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -5942,7 +6112,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6047,10 +6220,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6070,7 +6247,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6172,10 +6352,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6195,7 +6379,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6257,10 +6444,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6280,7 +6471,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6343,10 +6537,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6366,7 +6564,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6428,10 +6629,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6451,7 +6656,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6508,10 +6716,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6531,7 +6743,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6588,10 +6803,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6611,7 +6830,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6668,10 +6890,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6691,7 +6917,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -6745,10 +6974,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6768,7 +7001,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -6803,10 +7039,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6826,7 +7066,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -6861,10 +7104,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6884,7 +7131,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -6918,10 +7168,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -6941,7 +7195,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -7039,10 +7296,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7062,7 +7323,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7116,10 +7380,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7139,7 +7407,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7191,10 +7462,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7214,7 +7489,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7266,10 +7544,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7289,7 +7571,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7341,10 +7626,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7364,7 +7653,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7417,10 +7709,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7440,7 +7736,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7494,10 +7793,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7517,7 +7820,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7570,10 +7876,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7593,7 +7903,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7648,10 +7961,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7671,7 +7988,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -7725,10 +8045,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7748,7 +8072,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -7781,10 +8108,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7804,7 +8135,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -7837,10 +8171,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7860,7 +8198,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -7894,10 +8235,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7917,7 +8262,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -7951,10 +8299,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -7974,7 +8326,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -8008,10 +8363,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -8031,7 +8390,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -8065,10 +8427,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -8088,7 +8454,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -8408,7 +8777,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
@@ -8798,10 +9168,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -8821,7 +9195,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10329,10 +10706,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10352,7 +10733,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10441,10 +10825,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10464,7 +10852,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10527,10 +10918,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10550,7 +10945,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10610,10 +11008,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10633,7 +11035,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10695,10 +11100,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10718,7 +11127,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10779,10 +11191,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10802,7 +11218,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10863,10 +11282,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10886,7 +11309,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -10944,10 +11370,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -10967,7 +11397,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11073,10 +11506,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11096,7 +11533,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11214,10 +11654,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11237,7 +11681,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11295,10 +11742,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11318,7 +11769,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11372,10 +11826,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11395,7 +11853,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11449,10 +11910,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11472,7 +11937,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11525,10 +11993,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11548,7 +12020,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11602,10 +12077,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11625,7 +12104,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -11715,10 +12197,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11738,7 +12224,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -11810,10 +12299,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11833,7 +12326,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -11904,10 +12400,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11927,7 +12427,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -11959,10 +12462,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -11982,7 +12489,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -12015,10 +12525,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12038,7 +12552,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -12070,10 +12587,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12093,7 +12614,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -12220,10 +12744,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12243,7 +12771,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -12308,10 +12839,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12331,7 +12866,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -12389,10 +12927,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12412,7 +12954,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -12470,10 +13015,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12493,7 +13042,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -12550,10 +13102,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12573,7 +13129,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -12627,10 +13186,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12650,7 +13213,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -12685,10 +13251,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12708,7 +13278,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -12739,10 +13312,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12762,7 +13339,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -12886,10 +13466,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -12909,7 +13493,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -13032,10 +13619,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -13055,7 +13646,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -13167,10 +13761,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -13190,7 +13788,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -14799,10 +15400,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -14822,7 +15427,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -14902,10 +15510,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -14925,7 +15537,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -15014,10 +15629,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -15037,7 +15656,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -15113,10 +15735,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -15136,7 +15762,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -15416,7 +16045,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
@@ -15660,10 +16290,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -15683,7 +16317,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -15865,7 +16502,7 @@
       "group": "ring",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "LOG_BELOW_HORIZON (0x1B, exit 8): the record a copy needs is older than the log keeps, so the copy stays behind until the slot is seeded again.",
+      "notes": "LOG_BELOW_HORIZON (0x1B, exit 8): the record a copy needs is older than the log keeps, so the slot has to be copied whole to the node that is behind.",
       "topology": "static",
       "replay": false,
       "request": {
@@ -15879,12 +16516,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d763100002496",
-        "payload_hex": "2d01000010636f6465001b000000026d657373616765001101000063616e6e6f74206361746368206e6f64652d6220757020666f7220736c6f742035373337206f66206170703a206974206e6565647320343a39303020616e6420746865206c6f672773206f6c64657374207265636f726420666f722074686520736c6f7420697320343a3130303020283630302073206b6570742c2032363834333534353620636170292e2054686520636f707920737461797320626568696e6420756e74696c2074686520736c6f742069732072652d7365656465642c2077686963682074686973206275696c6420646f6573206e6f7420737461727420627920697473656c663b2074686520736c6f742069732073657276656420627920697473206f7468657220636f706965730000",
+        "payload_hex": "be01000010636f6465001b000000026d65737361676500a201000063616e6e6f74206361746368206e6f64652d6220757020666f7220736c6f742035373337206f66206170702066726f6d20746865206c6f67206f66206e6f64652d613a206974206e6565647320746865207265636f7264732066726f6d20343a39303020616e6420746865206c6f672773206f6c64657374207265636f726420666f722074686520736c6f7420697320343a313030302e2054686973206c6f672063616e6e6f74206272696e67206e6f64652d62206c6576656c3a2074686520736c6f742068617320746f20626520636f706965642077686f6c6520746f206e6f64652d622066726f6d2061206d656d626572207468617420686f6c64732069742e20556e74696c207468617420697320646f6e652c206120736c6f74206e6f64652d6220686f6c6473206120636f7079206f662069732073657276656420627920697473206f776e65722c20616e64206120736c6f74206e6f64652d62206f776e73206973206e6f74207365727665642e2052756e20277374617475732073656564696e6727206f6e206e6f64652d6220746f207365652074686520636f70790000",
         "payload_json": {
           "code": {
             "$numberInt": "27"
           },
-          "message": "cannot catch node-b up for slot 5737 of app: it needs 4:900 and the log's oldest record for the slot is 4:1000 (600 s kept, 268435456 cap). The copy stays behind until the slot is re-seeded, which this build does not start by itself; the slot is served by its other copies"
+          "message": "cannot catch node-b up for slot 5737 of app from the log of node-a: it needs the records from 4:900 and the log's oldest record for the slot is 4:1000. This log cannot bring node-b level: the slot has to be copied whole to node-b from a member that holds it. Until that is done, a slot node-b holds a copy of is served by its owner, and a slot node-b owns is not served. Run 'status seeding' on node-b to see the copy"
         },
         "fields": [
           "code",
@@ -15899,7 +16536,7 @@
         "code": 27,
         "name": "LOG_BELOW_HORIZON",
         "message_contains": [
-          "re-seeded"
+          "copied whole"
         ]
       }
     },
@@ -15933,10 +16570,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -15956,7 +16597,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16011,10 +16655,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16034,7 +16682,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16089,10 +16740,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16112,7 +16767,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16212,7 +16870,8 @@
           "cursor",
           "epoch",
           "local",
-          "expand"
+          "expand",
+          "snapshot"
         ]
       },
       "response": {
@@ -16316,10 +16975,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16339,19 +17002,22 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d7631000024a4",
-        "payload_hex": "4e01000010636f64650023000000026d65737361676500320100006275636b65742022557365722220616c72656164792065786973747320696e206461746162617365202261707022207769746820696420316634613263396237646533303031352c207374617465206163746976652e2052756e202773686f77206275636b65747320696e206170702720746f207365652069742c206f7220276465736372696265206275636b6574205573657220696e206170702720746f2073656520697473206669656c647320616e64207468652076657273696f6e20697420776173206372656174656420776974683b20696620746865206669656c64207461626c6520646966666572732c2074686973207265747279206973206f6c6420e280942072652d7265616420746865206465636c61726174696f6e206265666f726520747279696e6720616761696e0000",
+        "payload_hex": "c800000010636f64650023000000026d65737361676500ac0000006275636b65742022557365722220616c72656164792065786973747320696e2064617461626173652022617070222e2052756e202773686f77206275636b65747320696e206170702720746f207365652069742c206f7220276465736372696265206275636b6574205573657220696e206170702720746f2073656520697473206669656c647320616e64207468652076657273696f6e20697420776173206372656174656420776974680000",
         "payload_json": {
           "code": {
             "$numberInt": "35"
           },
-          "message": "bucket \"User\" already exists in database \"app\" with id 1f4a2c9b7de30015, state active. Run 'show buckets in app' to see it, or 'describe bucket User in app' to see its fields and the version it was created with; if the field table differs, this retry is old — re-read the declaration before trying again"
+          "message": "bucket \"User\" already exists in database \"app\". Run 'show buckets in app' to see it, or 'describe bucket User in app' to see its fields and the version it was created with"
         },
         "fields": [
           "code",
@@ -16400,10 +17066,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16423,7 +17093,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16484,10 +17157,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16507,7 +17184,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16562,10 +17242,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16585,7 +17269,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16727,10 +17414,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16750,7 +17441,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -16805,10 +17499,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -16828,7 +17526,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -17467,10 +18168,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -17490,7 +18195,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -17541,10 +18249,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -17564,7 +18276,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -17682,10 +18397,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -17705,7 +18424,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -17817,10 +18539,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -17840,7 +18566,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -17894,10 +18623,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -17917,7 +18650,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -17974,10 +18710,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -17997,7 +18737,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18054,10 +18797,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18077,7 +18824,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18133,10 +18883,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18156,7 +18910,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18209,10 +18966,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18232,7 +18993,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18285,10 +19049,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18308,7 +19076,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -18342,10 +19113,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18365,7 +19140,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -18399,10 +19177,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18422,7 +19204,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -18456,10 +19241,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18479,7 +19268,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -18513,10 +19305,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18536,7 +19332,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "refuse": {
@@ -18626,10 +19425,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18649,7 +19452,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18706,10 +19512,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18729,7 +19539,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18788,10 +19601,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18811,7 +19628,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18881,10 +19701,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -18904,7 +19728,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -18984,10 +19811,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -19007,7 +19838,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -19063,10 +19897,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -19086,7 +19924,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -19154,10 +19995,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -19177,7 +20022,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -19227,10 +20075,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -19250,7 +20102,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -19306,10 +20161,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -19329,7 +20188,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -19383,10 +20245,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -19406,7 +20272,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -20006,10 +20875,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -20029,7 +20902,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -20097,10 +20973,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -20120,7 +21000,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -20188,10 +21071,14 @@
           "name",
           "bucket",
           "rf",
+          "storage",
           "fields",
           "aggregates",
           "add",
           "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
           "slot",
           "anyway",
           "limit",
@@ -20211,7 +21098,10 @@
           "db",
           "key_id",
           "to",
-          "durability"
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
         ]
       },
       "response": {
@@ -20243,6 +21133,2518 @@
         "message_contains": [
           "create bucket User in app"
         ]
+      }
+    },
+    {
+      "name": "ring admin: turn stale_reads on",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "alter_cluster takes set, a document that holds stale_reads, a boolean, and nothing else. It commits the cluster setting and answers node_id, the node that answered, state_seq, the state it read the value from after the commit, and settings, one row per setting: key, value (in force now), was (before the statement), default and source (set when the value differs from the default, otherwise default). While stale_reads is on a ready copy answers every read by id, as local does for one read. Needs the cluster-manager role on every database. A driver sends it once: a resend after another operator's flip would undo it.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002507",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": true
+          }
+        },
+        "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300010000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002507",
+        "payload_hex": "9700000002636d64000e000000616c7465725f636c757374657200026e6f64655f696400070000006e6f64652d61001273746174655f7365710029000000000000000473657474696e6773004a00000003300042000000026b6579000c0000007374616c655f7265616473000876616c756500010877617300000864656661756c74000002736f75726365000400000073657400000000",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "node_id": "node-a",
+          "state_seq": {
+            "$numberLong": "41"
+          },
+          "settings": [
+            {
+              "key": "stale_reads",
+              "value": true,
+              "was": false,
+              "default": false,
+              "source": "set"
+            }
+          ]
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "state_seq",
+          "settings[].key",
+          "settings[].value",
+          "settings[].was",
+          "settings[].default",
+          "settings[].source"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: turn stale_reads off",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "The same statement with stale_reads false: the value is the default again, so source is default.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002509",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": false
+          }
+        },
+        "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002509",
+        "payload_hex": "9b00000002636d64000e000000616c7465725f636c757374657200026e6f64655f696400070000006e6f64652d61001273746174655f736571002a000000000000000473657474696e6773004e00000003300046000000026b6579000c0000007374616c655f7265616473000876616c756500000877617300010864656661756c74000002736f75726365000800000064656661756c7400000000",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "node_id": "node-a",
+          "state_seq": {
+            "$numberLong": "42"
+          },
+          "settings": [
+            {
+              "key": "stale_reads",
+              "value": false,
+              "was": true,
+              "default": false,
+              "source": "default"
+            }
+          ]
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "state_seq",
+          "settings[].key",
+          "settings[].value",
+          "settings[].was",
+          "settings[].default",
+          "settings[].source"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: alter cluster without the cluster-manager role",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "alter_cluster needs the cluster-manager role granted on every database; PERMISSION_DENIED names no node.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000250b",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": true
+          }
+        },
+        "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300010000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d76310000250b",
+        "payload_hex": "3e01000010636f64650003000000026d6573736167650022010000746869732073657373696f6e2063616e6e6f742072756e207468617420636f6d6d616e643a20616c74657220636c7573746572206368616e6765732073657474696e6773206576657279206d656d6265722072756e73206f6e2c20616e642069732072756e2062792074686520636c75737465722d6d616e6167657220726f6c65206772616e746564206f6e2065766572792064617461626173652028636c75737465722d6d616e61676572402a292e204e6f7468696e672077617320646f6e652e2041736b20616e2061646d696e6973747261746f7220746f2072756e20276772616e7420726f6c6520636c75737465722d6d616e61676572402a20746f203c757365723e272069662074686520757365722073686f756c642072756e2069740000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "3"
+          },
+          "message": "this session cannot run that command: alter cluster changes settings every member runs on, and is run by the cluster-manager role granted on every database (cluster-manager@*). Nothing was done. Ask an administrator to run 'grant role cluster-manager@* to <user>' if the user should run it"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 3,
+        "name": "PERMISSION_DENIED",
+        "message_contains": [
+          "cluster-manager@*"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: alter cluster from a view another flip overtook",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "CONFLICT (0x1D, exit 8): the node proposes the value it sees as the one expected, and the setting moved first, so nothing was changed. The text is the state machine's.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000250d",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": true
+          }
+        },
+        "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300010000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d76310000250d",
+        "payload_hex": "c400000010636f6465001d000000026d65737361676500a800000073657474696e6720227374616c655f7265616473222069732074727565206e6f772c206e6f74207468652066616c73652074686973206368616e676520776173206275696c74206f6e2c20736f20697420776173206e6f74206170706c6965642e2052656164207468652073657474696e6720616761696e20616e642072756e20746865206368616e676520616761696e206966206974206973207374696c6c2077616e7465640000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "29"
+          },
+          "message": "setting \"stale_reads\" is true now, not the false this change was built on, so it was not applied. Read the setting again and run the change again if it is still wanted"
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 29,
+        "name": "CONFLICT",
+        "message_contains": [
+          "stale_reads",
+          "not applied"
+        ]
+      }
+    },
+    {
+      "name": "ring admin refused: alter cluster of another setting",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "alter_cluster sets stale_reads only; heartbeat_ms and the other committed settings are refused and keep their values.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000250f",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {
+            "heartbeat_ms": {
+              "$numberLong": "100"
+            }
+          }
+        },
+        "payload_hex": "3c00000002636d64000e000000616c7465725f636c75737465720003736574001b000000126865617274626561745f6d730064000000000000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin refused: stale_reads as an int32",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "stale_reads is a boolean.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002510",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": {
+              "$numberInt": "1"
+            }
+          }
+        },
+        "payload_hex": "3700000002636d64000e000000616c7465725f636c757374657200037365740016000000107374616c655f726561647300010000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin refused: alter cluster with reset",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "reset is not available yet.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002511",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "reset": [
+            "stale_reads"
+          ]
+        },
+        "payload_hex": "3b00000002636d64000e000000616c7465725f636c75737465720004726573657400180000000230000c0000007374616c655f7265616473000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin refused: alter cluster with an empty set",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "set names stale_reads.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002512",
+        "payload_json": {
+          "cmd": "alter_cluster",
+          "set": {}
+        },
+        "payload_hex": "2600000002636d64000e000000616c7465725f636c7573746572000373657400050000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin: describe a member while stale_reads is on",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_node writes stale_reads true after catch_up and before host while the cluster setting is on, and leaves it out while it is off, so a reply of an earlier build keeps its bytes.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002513",
+        "payload_json": {
+          "cmd": "describe_node"
+        },
+        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002513",
+        "payload_hex": "8702000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d61000276657273696f6e0006000000646576656c0012757074696d655f6d730080ee360000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d62001064656661756c745f726600030000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3800026b65795f696400480000005348413235363a323261343830353135393463313934396465656437303430383530633166306638373634353337663531393162653536373332643136613534633164383135330002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00080000000270617373776f72645f6b6579000500000068656c6400087374616c655f7265616473000103686f737400b60000001063707573000400000010686f73745f637075730008000000016c6f61645f3100000000000000e03f016c6f61645f35009a9999999999d93f016c6f61645f313500333333333333d33f126d656d5f75736564000000004000000000126d656d5f746f74616c000000000002000000026d656d5f736f757263650005000000686f7374001270726f636573735f757365640000000010000000001270726f636573735f6c696d69740000000000010000000000",
+        "payload_json": {
+          "cmd": "describe_node",
+          "node_id": "node-a",
+          "version": "devel",
+          "uptime_ms": {
+            "$numberLong": "3600000"
+          },
+          "member_state": "active",
+          "members": {
+            "$numberInt": "3"
+          },
+          "voters": {
+            "$numberInt": "3"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "leader": "node-b",
+          "default_rf": {
+            "$numberInt": "3"
+          },
+          "serving": "ok",
+          "state_range": "1-8",
+          "key_id": "SHA256:22a48051594c1949deed7040850c1f0f8764537f5191be56732d16a54c1d8153",
+          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
+          "cluster_version": {
+            "$numberInt": "8"
+          },
+          "password_key": "held",
+          "stale_reads": true,
+          "host": {
+            "cpus": {
+              "$numberInt": "4"
+            },
+            "host_cpus": {
+              "$numberInt": "8"
+            },
+            "load_1": {
+              "$numberDouble": "0.5"
+            },
+            "load_5": {
+              "$numberDouble": "0.4"
+            },
+            "load_15": {
+              "$numberDouble": "0.3"
+            },
+            "mem_used": {
+              "$numberLong": "1073741824"
+            },
+            "mem_total": {
+              "$numberLong": "8589934592"
+            },
+            "mem_source": "host",
+            "process_used": {
+              "$numberLong": "268435456"
+            },
+            "process_limit": {
+              "$numberLong": "4294967296"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "version",
+          "uptime_ms",
+          "member_state",
+          "members",
+          "voters",
+          "epoch",
+          "leader",
+          "default_rf",
+          "serving",
+          "state_range",
+          "refused_peers[]",
+          "key_id",
+          "cluster_identity",
+          "cluster_version",
+          "password_key",
+          "catch_up.pairs_behind",
+          "catch_up.held",
+          "catch_up.seeding",
+          "catch_up.checked",
+          "stale_reads",
+          "host.cpus",
+          "host.host_cpus",
+          "host.load_1",
+          "host.load_5",
+          "host.load_15",
+          "host.mem_used",
+          "host.mem_total",
+          "host.mem_source",
+          "host.process_used",
+          "host.process_limit"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a member that waits for a down member",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_node on a member whose pairs wait for a down member answers top-level waiting, waiting_for and waiting_left_ms after catch_up and before host: waiting, how many pairs it owns wait for the down member; waiting_for, the member's id; and waiting_left_ms, how long the wait has left in milliseconds. The three are written only while waiting is above 0, so a node that waits for nobody leaves them out and the catching-up row keeps its bytes. catch_up.held includes the waiting pairs so a reader that skips the top-level members still sees them held.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002515",
+        "payload_json": {
+          "cmd": "describe_node"
+        },
+        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002515",
+        "payload_hex": "0503000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d61000276657273696f6e0006000000646576656c0012757074696d655f6d730080ee360000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d62001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a323261343830353135393463313934396465656437303430383530633166306638373634353337663531393162653536373332643136613534633164383135330002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000363617463685f757000440000001270616972735f626568696e64000c000000000000001268656c64001d0d0000000000001273656564696e6700000000000000000008636865636b65640001001277616974696e67004d050000000000000277616974696e675f666f7200030000006e31001277616974696e675f6c6566745f6d730040ef07000000000003686f737400b60000001063707573000400000010686f73745f637075730008000000016c6f61645f3100000000000000e03f016c6f61645f35009a9999999999d93f016c6f61645f313500333333333333d33f126d656d5f75736564000000004000000000126d656d5f746f74616c000000000002000000026d656d5f736f757263650005000000686f7374001270726f636573735f757365640000000010000000001270726f636573735f6c696d69740000000000010000000000",
+        "payload_json": {
+          "cmd": "describe_node",
+          "node_id": "node-a",
+          "version": "devel",
+          "uptime_ms": {
+            "$numberLong": "3600000"
+          },
+          "member_state": "active",
+          "members": {
+            "$numberInt": "3"
+          },
+          "voters": {
+            "$numberInt": "3"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "leader": "node-b",
+          "default_rf": {
+            "$numberInt": "2"
+          },
+          "serving": "ok",
+          "state_range": "1-4",
+          "key_id": "SHA256:22a48051594c1949deed7040850c1f0f8764537f5191be56732d16a54c1d8153",
+          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
+          "cluster_version": {
+            "$numberInt": "4"
+          },
+          "password_key": "held",
+          "catch_up": {
+            "pairs_behind": {
+              "$numberLong": "12"
+            },
+            "held": {
+              "$numberLong": "3357"
+            },
+            "seeding": {
+              "$numberLong": "0"
+            },
+            "checked": true
+          },
+          "waiting": {
+            "$numberLong": "1357"
+          },
+          "waiting_for": "n1",
+          "waiting_left_ms": {
+            "$numberLong": "520000"
+          },
+          "host": {
+            "cpus": {
+              "$numberInt": "4"
+            },
+            "host_cpus": {
+              "$numberInt": "8"
+            },
+            "load_1": {
+              "$numberDouble": "0.5"
+            },
+            "load_5": {
+              "$numberDouble": "0.4"
+            },
+            "load_15": {
+              "$numberDouble": "0.3"
+            },
+            "mem_used": {
+              "$numberLong": "1073741824"
+            },
+            "mem_total": {
+              "$numberLong": "8589934592"
+            },
+            "mem_source": "host",
+            "process_used": {
+              "$numberLong": "268435456"
+            },
+            "process_limit": {
+              "$numberLong": "4294967296"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "version",
+          "uptime_ms",
+          "member_state",
+          "members",
+          "voters",
+          "epoch",
+          "leader",
+          "default_rf",
+          "serving",
+          "state_range",
+          "refused_peers[]",
+          "key_id",
+          "cluster_identity",
+          "cluster_version",
+          "password_key",
+          "catch_up.pairs_behind",
+          "catch_up.held",
+          "catch_up.seeding",
+          "catch_up.checked",
+          "waiting",
+          "waiting_for",
+          "waiting_left_ms",
+          "host.cpus",
+          "host.host_cpus",
+          "host.load_1",
+          "host.load_5",
+          "host.load_15",
+          "host.mem_used",
+          "host.mem_total",
+          "host.mem_source",
+          "host.process_used",
+          "host.process_limit"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a member that waits for two down members",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_node on a member whose pairs wait for more than one down member also answers the top-level waiting_members array after waiting_left_ms and before host: each waited member's id, its own pair count (pairs) and its time left (left_ms), sorted by the wait that ends first. waiting and waiting_for still name the total and the first member, and catch_up.held still includes every waiting pair.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002517",
+        "payload_json": {
+          "cmd": "describe_node"
+        },
+        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002517",
+        "payload_hex": "8903000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d61000276657273696f6e0006000000646576656c0012757074696d655f6d730080ee360000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d62001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a323261343830353135393463313934396465656437303430383530633166306638373634353337663531393162653536373332643136613534633164383135330002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000363617463685f757000440000001270616972735f626568696e64000c000000000000001268656c640004000000000000001273656564696e6700000000000000000008636865636b65640001001277616974696e670002000000000000000277616974696e675f666f7200030000006e32001277616974696e675f6c6566745f6d7300e0930400000000000477616974696e675f6d656d62657273007300000003300034000000026d656d62657200030000006e3200127061697273000100000000000000126c6566745f6d7300e0930400000000000003310034000000026d656d62657200030000006e3100127061697273000100000000000000126c6566745f6d7300c027090000000000000003686f737400b60000001063707573000400000010686f73745f637075730008000000016c6f61645f3100000000000000e03f016c6f61645f35009a9999999999d93f016c6f61645f313500333333333333d33f126d656d5f75736564000000004000000000126d656d5f746f74616c000000000002000000026d656d5f736f757263650005000000686f7374001270726f636573735f757365640000000010000000001270726f636573735f6c696d69740000000000010000000000",
+        "payload_json": {
+          "cmd": "describe_node",
+          "node_id": "node-a",
+          "version": "devel",
+          "uptime_ms": {
+            "$numberLong": "3600000"
+          },
+          "member_state": "active",
+          "members": {
+            "$numberInt": "3"
+          },
+          "voters": {
+            "$numberInt": "3"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "leader": "node-b",
+          "default_rf": {
+            "$numberInt": "2"
+          },
+          "serving": "ok",
+          "state_range": "1-4",
+          "key_id": "SHA256:22a48051594c1949deed7040850c1f0f8764537f5191be56732d16a54c1d8153",
+          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
+          "cluster_version": {
+            "$numberInt": "4"
+          },
+          "password_key": "held",
+          "catch_up": {
+            "pairs_behind": {
+              "$numberLong": "12"
+            },
+            "held": {
+              "$numberLong": "4"
+            },
+            "seeding": {
+              "$numberLong": "0"
+            },
+            "checked": true
+          },
+          "waiting": {
+            "$numberLong": "2"
+          },
+          "waiting_for": "n2",
+          "waiting_left_ms": {
+            "$numberLong": "300000"
+          },
+          "waiting_members": [
+            {
+              "member": "n2",
+              "pairs": {
+                "$numberLong": "1"
+              },
+              "left_ms": {
+                "$numberLong": "300000"
+              }
+            },
+            {
+              "member": "n1",
+              "pairs": {
+                "$numberLong": "1"
+              },
+              "left_ms": {
+                "$numberLong": "600000"
+              }
+            }
+          ],
+          "host": {
+            "cpus": {
+              "$numberInt": "4"
+            },
+            "host_cpus": {
+              "$numberInt": "8"
+            },
+            "load_1": {
+              "$numberDouble": "0.5"
+            },
+            "load_5": {
+              "$numberDouble": "0.4"
+            },
+            "load_15": {
+              "$numberDouble": "0.3"
+            },
+            "mem_used": {
+              "$numberLong": "1073741824"
+            },
+            "mem_total": {
+              "$numberLong": "8589934592"
+            },
+            "mem_source": "host",
+            "process_used": {
+              "$numberLong": "268435456"
+            },
+            "process_limit": {
+              "$numberLong": "4294967296"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "version",
+          "uptime_ms",
+          "member_state",
+          "members",
+          "voters",
+          "epoch",
+          "leader",
+          "default_rf",
+          "serving",
+          "state_range",
+          "refused_peers[]",
+          "key_id",
+          "cluster_identity",
+          "cluster_version",
+          "password_key",
+          "catch_up.pairs_behind",
+          "catch_up.held",
+          "catch_up.seeding",
+          "catch_up.checked",
+          "waiting",
+          "waiting_for",
+          "waiting_left_ms",
+          "waiting_members[].member",
+          "waiting_members[].pairs",
+          "waiting_members[].left_ms",
+          "host.cpus",
+          "host.host_cpus",
+          "host.load_1",
+          "host.load_5",
+          "host.load_15",
+          "host.mem_used",
+          "host.mem_total",
+          "host.mem_source",
+          "host.process_used",
+          "host.process_limit"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: open a dump snapshot of every database",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "dump_open pins one snapshot on every ranked data member that is not down. Without databases it covers every database the session can read. snapshot is the 16-byte id (binary subtype 0) the reads, dump_keepalive and dump_close name; nodes is how many members hold it; expires_ms is the time left until its maximum age; idle_ms is how long it lives without a call, so a client sends a keepalive every idle_ms / 3. Each node's snapshot is of its own moment. A driver sends it once: a resend would open a second session.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002519",
+        "payload_json": {
+          "cmd": "dump_open"
+        },
+        "payload_hex": "1800000002636d64000a00000064756d705f6f70656e0000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002519",
+        "payload_hex": "7b00000002636d64000a00000064756d705f6f70656e0005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6312736e617073686f745f65706f6368000400000000000000106e6f646573000300000012657870697265735f6d730080ee3600000000001069646c655f6d730060ea000000",
+        "payload_json": {
+          "cmd": "dump_open",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          },
+          "snapshot_epoch": {
+            "$numberLong": "4"
+          },
+          "nodes": {
+            "$numberInt": "3"
+          },
+          "expires_ms": {
+            "$numberLong": "3600000"
+          },
+          "idle_ms": {
+            "$numberInt": "60000"
+          }
+        },
+        "fields": [
+          "cmd",
+          "snapshot",
+          "snapshot_epoch",
+          "nodes",
+          "expires_ms",
+          "idle_ms"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: open a dump snapshot of two databases",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "databases is an array of 1 to 256 names, none twice; a read of any other database through the snapshot is refused INVALID_ARGUMENT.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000251b",
+        "payload_json": {
+          "cmd": "dump_open",
+          "databases": [
+            "app",
+            "billing"
+          ]
+        },
+        "payload_hex": "4200000002636d64000a00000064756d705f6f70656e0004646174616261736573001f00000002300004000000617070000231000800000062696c6c696e67000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000251b",
+        "payload_hex": "7b00000002636d64000a00000064756d705f6f70656e0005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6312736e617073686f745f65706f6368000400000000000000106e6f646573000300000012657870697265735f6d730080ee3600000000001069646c655f6d730060ea000000",
+        "payload_json": {
+          "cmd": "dump_open",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          },
+          "snapshot_epoch": {
+            "$numberLong": "4"
+          },
+          "nodes": {
+            "$numberInt": "3"
+          },
+          "expires_ms": {
+            "$numberLong": "3600000"
+          },
+          "idle_ms": {
+            "$numberInt": "60000"
+          }
+        },
+        "fields": [
+          "cmd",
+          "snapshot",
+          "snapshot_epoch",
+          "nodes",
+          "expires_ms",
+          "idle_ms"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: keep a dump snapshot alive",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "dump_keepalive resets the idle time on every member that holds the snapshot and answers nodes and expires_ms. It does not move the maximum age.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000251d",
+        "payload_json": {
+          "cmd": "dump_keepalive",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "3c00000002636d64000f00000064756d705f6b656570616c6976650005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000251d",
+        "payload_hex": "3c00000002636d64000f00000064756d705f6b656570616c69766500106e6f646573000300000012657870697265735f6d7300200436000000000000",
+        "payload_json": {
+          "cmd": "dump_keepalive",
+          "nodes": {
+            "$numberInt": "3"
+          },
+          "expires_ms": {
+            "$numberLong": "3540000"
+          }
+        },
+        "fields": [
+          "cmd",
+          "nodes",
+          "expires_ms"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: close a dump snapshot",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "dump_close ends the snapshot on every member and answers how many held it; 0 is a snapshot that had ended already, so a repeat is harmless.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000251f",
+        "payload_json": {
+          "cmd": "dump_close",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "3800000002636d64000b00000064756d705f636c6f73650005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000251f",
+        "payload_hex": "2400000002636d64000b00000064756d705f636c6f736500106e6f646573000300000000",
+        "payload_json": {
+          "cmd": "dump_close",
+          "nodes": {
+            "$numberInt": "3"
+          }
+        },
+        "fields": [
+          "cmd",
+          "nodes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: keepalive of a dump snapshot that ended",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "SNAPSHOT_ENDED (0x2D, exit 2): one member no longer holds the snapshot, so the dump cannot finish. Never retried: a new dump opens a new snapshot.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002521",
+        "payload_json": {
+          "cmd": "dump_keepalive",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "3c00000002636d64000f00000064756d705f6b656570616c6976650005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d763100002521",
+        "payload_hex": "8a00000010636f6465002d000000026d657373616765006e00000064756d7020736e617073686f74203966326335316530206973206e6f206c6f6e6765722068656c64206279206e6f6465206e6f64652d623a2069742077617320636c6f7365642e204e6f7468696e672077617320726561642e2052756e207468652064756d7020616761696e2e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "45"
+          },
+          "message": "dump snapshot 9f2c51e0 is no longer held by node node-b: it was closed. Nothing was read. Run the dump again."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 45,
+        "name": "SNAPSHOT_ENDED",
+        "message_contains": [
+          "9f2c51e0",
+          "Run the dump again"
+        ]
+      }
+    },
+    {
+      "name": "ring admin refused: dump_open with no database",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "Leave databases out for every database; an empty array is refused.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002523",
+        "payload_json": {
+          "cmd": "dump_open",
+          "databases": []
+        },
+        "payload_hex": "2800000002636d64000a00000064756d705f6f70656e000464617461626173657300050000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin refused: dump_open names a database twice",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "Each name once.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002524",
+        "payload_json": {
+          "cmd": "dump_open",
+          "databases": [
+            "app",
+            "app"
+          ]
+        },
+        "payload_hex": "3e00000002636d64000a00000064756d705f6f70656e0004646174616261736573001b000000023000040000006170700002310004000000617070000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin refused: dump_keepalive with a short snapshot",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "A session id is 16 bytes.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002525",
+        "payload_json": {
+          "cmd": "dump_keepalive",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXu",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "3b00000002636d64000f00000064756d705f6b656570616c6976650005736e617073686f74000f000000009f2c51e007bd4a88b1360d74ca15ee00",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "aggregates",
+          "add",
+          "drop",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring list: a page through a dump snapshot",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "snapshot, the 16-byte id dump_open answered (binary subtype 0), is the last member. Every page then reads each node's snapshot instead of the current data.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 218,
+        "opcode_name": "RING_LIST",
+        "request_id_hex": "766563746f722d69642d763100002526",
+        "payload_json": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "database",
+          "bucket",
+          "filter",
+          "fields",
+          "limit",
+          "cursor",
+          "epoch",
+          "local",
+          "expand",
+          "snapshot"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002526",
+        "payload_hex": "6000000005656e7472696573002b000000001669065061646100002121000000025f69645f000400000061646100024e616d65000400000041646100001265706f63680004000000000000001273746174655f73657100090000000000000000",
+        "payload_json": {
+          "entries": {
+            "$binary": {
+              "base64": "FmkGUGFkYQAAISEAAAACX2lkXwAEAAAAYWRhAAJOYW1lAAQAAABBZGEAAA==",
+              "subType": "00"
+            }
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          }
+        },
+        "fields": [
+          "write_outcome",
+          "copies_confirmed",
+          "served_by",
+          "position",
+          "id",
+          "found",
+          "elements",
+          "keys",
+          "priorities",
+          "scores",
+          "scanned",
+          "skipped",
+          "entries",
+          "lease",
+          "count",
+          "more",
+          "cursor",
+          "deduped",
+          "reason",
+          "guard_field",
+          "document",
+          "document_truncated",
+          "epoch",
+          "state_seq",
+          "outcome",
+          "answers",
+          "expanded",
+          "expand_filtered",
+          "served_from",
+          "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring list: a dump snapshot that ended",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "SNAPSHOT_ENDED (0x2D, exit 2): nothing was read. Never retried, and never answered from the current data.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 218,
+        "opcode_name": "RING_LIST",
+        "request_id_hex": "766563746f722d69642d763100002528",
+        "payload_json": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "database",
+          "bucket",
+          "filter",
+          "fields",
+          "limit",
+          "cursor",
+          "epoch",
+          "local",
+          "expand",
+          "snapshot"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d763100002528",
+        "payload_hex": "8a00000010636f6465002d000000026d657373616765006e00000064756d7020736e617073686f74203966326335316530206973206e6f206c6f6e6765722068656c64206279206e6f6465206e6f64652d623a2069742077617320636c6f7365642e204e6f7468696e672077617320726561642e2052756e207468652064756d7020616761696e2e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "45"
+          },
+          "message": "dump snapshot 9f2c51e0 is no longer held by node node-b: it was closed. Nothing was read. Run the dump again."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 45,
+        "name": "SNAPSHOT_ENDED",
+        "message_contains": [
+          "9f2c51e0",
+          "Nothing was read"
+        ]
+      }
+    },
+    {
+      "name": "ring list: a bucket the dump snapshot lacks",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "NOT_FOUND: the bucket was created, or dropped and created again, after the snapshot was taken. The snapshot stays open and the other buckets can still be read.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 218,
+        "opcode_name": "RING_LIST",
+        "request_id_hex": "766563746f722d69642d76310000252a",
+        "payload_json": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "database",
+          "bucket",
+          "filter",
+          "fields",
+          "limit",
+          "cursor",
+          "epoch",
+          "local",
+          "expand",
+          "snapshot"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d76310000252a",
+        "payload_hex": "dc00000010636f64650001000000026d65737361676500c00000006275636b657420225573657222206f66206461746162617365202261707022206973206e6f7420696e2064756d7020736e617073686f742039663263353165303a2069742077617320637265617465642c206f722064726f7070656420616e64206372656174656420616761696e2c2061667465722074686520736e617073686f74207761732074616b656e2e204e6f7468696e672077617320726561642e2053746172742061206e65772064756d7020746f20696e636c7564652069742e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "1"
+          },
+          "message": "bucket \"User\" of database \"app\" is not in dump snapshot 9f2c51e0: it was created, or dropped and created again, after the snapshot was taken. Nothing was read. Start a new dump to include it."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 1,
+        "name": "NOT_FOUND",
+        "message_contains": [
+          "User",
+          "not in dump snapshot"
+        ]
+      }
+    },
+    {
+      "name": "ring list refused: a short snapshot",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "A session id is 16 bytes.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 218,
+        "opcode_name": "RING_LIST",
+        "request_id_hex": "766563746f722d69642d76310000252c",
+        "payload_json": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXu",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "46000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f74000f000000009f2c51e007bd4a88b1360d74ca15ee00",
+        "allowed_fields": [
+          "database",
+          "bucket",
+          "filter",
+          "fields",
+          "limit",
+          "cursor",
+          "epoch",
+          "local",
+          "expand",
+          "snapshot"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring list refused: an all-zero snapshot",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "No dump_open answers it; leave snapshot out for a plain read.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 218,
+        "opcode_name": "RING_LIST",
+        "request_id_hex": "766563746f722d69642d76310000252d",
+        "payload_json": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot": {
+            "$binary": {
+              "base64": "AAAAAAAAAAAAAAAAAAAAAA==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000000000000000000000000000000000000000",
+        "allowed_fields": [
+          "database",
+          "bucket",
+          "filter",
+          "fields",
+          "limit",
+          "cursor",
+          "epoch",
+          "local",
+          "expand",
+          "snapshot"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring list refused: snapshot with local",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "A snapshot is held by each slot's owner only, so it cannot go with local or expand.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 218,
+        "opcode_name": "RING_LIST",
+        "request_id_hex": "766563746f722d69642d76310000252e",
+        "payload_json": {
+          "database": "app",
+          "bucket": "User",
+          "local": true,
+          "snapshot": {
+            "$binary": {
+              "base64": "nyxR4Ae9SoixNg10yhXuYw==",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "4f000000026461746162617365000400000061707000026275636b657400050000005573657200086c6f63616c000105736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": [
+          "database",
+          "bucket",
+          "filter",
+          "fields",
+          "limit",
+          "cursor",
+          "epoch",
+          "local",
+          "expand",
+          "snapshot"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring keyed: a get through a dump snapshot (0x81 trailer)",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "The options trailer carries snapshot after local and expand, and never with either.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d76310000252f",
+        "payload_hex": "0000000000000004000000000000000900000000811f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000252f",
+        "payload_hex": "6700000008666f756e64000104656c656d656e7473002e000000053000210000000021000000025f69645f000400000061646100024e616d6500040000004164610000001265706f63680004000000000000001273746174655f73657100090000000000000000",
+        "payload_json": {
+          "found": true,
+          "elements": [
+            {
+              "$binary": {
+                "base64": "IQAAAAJfaWRfAAQAAABhZGEAAk5hbWUABAAAAEFkYQAA",
+                "subType": "00"
+              }
+            }
+          ],
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          }
+        },
+        "fields": [
+          "write_outcome",
+          "copies_confirmed",
+          "served_by",
+          "position",
+          "id",
+          "found",
+          "elements",
+          "keys",
+          "priorities",
+          "scores",
+          "scanned",
+          "skipped",
+          "entries",
+          "lease",
+          "count",
+          "more",
+          "cursor",
+          "deduped",
+          "reason",
+          "guard_field",
+          "document",
+          "document_truncated",
+          "epoch",
+          "state_seq",
+          "outcome",
+          "answers",
+          "expanded",
+          "expand_filtered",
+          "served_from",
+          "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring keyed: a get_fields through a dump snapshot (0x89 trailer)",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "As the get.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d763100002531",
+        "payload_hex": "0000000000000004000000000000000900000000891f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000001044e616d6500242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002531",
+        "payload_hex": "6700000008666f756e64000104656c656d656e7473002e000000053000210000000021000000025f69645f000400000061646100024e616d6500040000004164610000001265706f63680004000000000000001273746174655f73657100090000000000000000",
+        "payload_json": {
+          "found": true,
+          "elements": [
+            {
+              "$binary": {
+                "base64": "IQAAAAJfaWRfAAQAAABhZGEAAk5hbWUABAAAAEFkYQAA",
+                "subType": "00"
+              }
+            }
+          ],
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          }
+        },
+        "fields": [
+          "write_outcome",
+          "copies_confirmed",
+          "served_by",
+          "position",
+          "id",
+          "found",
+          "elements",
+          "keys",
+          "priorities",
+          "scores",
+          "scanned",
+          "skipped",
+          "entries",
+          "lease",
+          "count",
+          "more",
+          "cursor",
+          "deduped",
+          "reason",
+          "guard_field",
+          "document",
+          "document_truncated",
+          "epoch",
+          "state_seq",
+          "outcome",
+          "answers",
+          "expanded",
+          "expand_filtered",
+          "served_from",
+          "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring keyed: a store list through a dump snapshot (0x83 trailer)",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "Every page of the element list names the same snapshot.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d763100002533",
+        "payload_hex": "0000000000000004000000000000000900000000831f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000040002000000242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002533",
+        "payload_hex": "6100000008666f756e64000104656c656d656e747300120000000530000500000000050000000000046b65797300100000000230000400000061646100001265706f63680004000000000000001273746174655f73657100090000000000000000",
+        "payload_json": {
+          "found": true,
+          "elements": [
+            {
+              "$binary": {
+                "base64": "BQAAAAA=",
+                "subType": "00"
+              }
+            }
+          ],
+          "keys": [
+            "ada"
+          ],
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          }
+        },
+        "fields": [
+          "write_outcome",
+          "copies_confirmed",
+          "served_by",
+          "position",
+          "id",
+          "found",
+          "elements",
+          "keys",
+          "priorities",
+          "scores",
+          "scanned",
+          "skipped",
+          "entries",
+          "lease",
+          "count",
+          "more",
+          "cursor",
+          "deduped",
+          "reason",
+          "guard_field",
+          "document",
+          "document_truncated",
+          "epoch",
+          "state_seq",
+          "outcome",
+          "answers",
+          "expanded",
+          "expand_filtered",
+          "served_from",
+          "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring keyed: a store count through a dump snapshot (0x84 trailer)",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "Class 0x84 takes the trailer for snapshot only: a count has no local and no expand.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d763100002535",
+        "payload_hex": "0000000000000004000000000000000900000000841f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000400242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002535",
+        "payload_hex": "3e00000008666f756e64000112636f756e740002000000000000001265706f63680004000000000000001273746174655f73657100090000000000000000",
+        "payload_json": {
+          "found": true,
+          "count": {
+            "$numberLong": "2"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          }
+        },
+        "fields": [
+          "write_outcome",
+          "copies_confirmed",
+          "served_by",
+          "position",
+          "id",
+          "found",
+          "elements",
+          "keys",
+          "priorities",
+          "scores",
+          "scanned",
+          "skipped",
+          "entries",
+          "lease",
+          "count",
+          "more",
+          "cursor",
+          "deduped",
+          "reason",
+          "guard_field",
+          "document",
+          "document_truncated",
+          "epoch",
+          "state_seq",
+          "outcome",
+          "answers",
+          "expanded",
+          "expand_filtered",
+          "served_from",
+          "aggregate"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring keyed: a dump snapshot that ended",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "SNAPSHOT_ENDED (0x2D, exit 2) on a keyed read: never retried and never answered as a miss.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d763100002537",
+        "payload_hex": "0000000000000004000000000000000900000000811f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": []
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d763100002537",
+        "payload_hex": "8a00000010636f6465002d000000026d657373616765006e00000064756d7020736e617073686f74203966326335316530206973206e6f206c6f6e6765722068656c64206279206e6f6465206e6f64652d623a2069742077617320636c6f7365642e204e6f7468696e672077617320726561642e2052756e207468652064756d7020616761696e2e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "45"
+          },
+          "message": "dump snapshot 9f2c51e0 is no longer held by node node-b: it was closed. Nothing was read. Run the dump again."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 45,
+        "name": "SNAPSHOT_ENDED",
+        "message_contains": [
+          "9f2c51e0",
+          "Nothing was read"
+        ]
+      }
+    },
+    {
+      "name": "ring keyed refused: a peek through a dump snapshot",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "Only get (0x81), store list (0x83), store count (0x84) and get_fields (0x89) read through a snapshot.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 220,
+        "opcode_name": "RING_KEYED",
+        "request_id_hex": "766563746f722d69642d763100002539",
+        "payload_hex": "0000000000000004000000000000000900000000821f4a2c9b7de3001500000000000000010000000000000001000000000000000000000000000000005061646100000004000100242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+        "allowed_fields": []
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
       }
     }
   ]

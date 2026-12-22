@@ -435,8 +435,32 @@ type NodeDescription struct {
 	// node serves while its copies are still behind. Before stopping another node, wait until
 	// CatchUp is not nil and CatchUp.CaughtUp() is true.
 	CatchUp *CatchUp
+	// StaleReads is the cluster setting stale_reads as this node applied it: true lets a ready copy
+	// answer every read by id (AlterCluster sets it). A server older than the setting says false.
+	StaleReads bool
+	// Waiting is how many of the pairs CatchUp.Held counts wait for a member that is down, 0 when
+	// none does. Such a pair is held until the member returns or its wait runs out.
+	Waiting int64
+	// WaitingFor is the id of the down member the pairs wait for: the one whose wait ends first
+	// when there is more than one. Empty while Waiting is 0.
+	WaitingFor string
+	// WaitingLeftMS is how long that wait has left, in milliseconds.
+	WaitingLeftMS int64
+	// WaitingMembers is every waited member, the wait that ends first at the front, when the pairs
+	// wait for more than one down member; nil otherwise.
+	WaitingMembers []WaitingMember
 	// Host is the machine the node runs on; nil when the server could not read it.
 	Host *HostDescription
+}
+
+// WaitingMember is one down member that pairs of the node that answered DescribeNode wait for.
+type WaitingMember struct {
+	// Member is the down member's id.
+	Member string
+	// Pairs is how many pairs wait for it.
+	Pairs int64
+	// LeftMS is how long its wait has left, in milliseconds.
+	LeftMS int64
 }
 
 // CatchUp is the catch-up state of the node that answered DescribeNode. While CaughtUp is false,
@@ -446,7 +470,8 @@ type CatchUp struct {
 	// PairsBehind is how many pairs this node copies are not yet proven current with their owners:
 	// after a restart every one of them, until its catch-up has run.
 	PairsBehind int64
-	// Held is how many pairs this node owns are held until it has caught up to their copies.
+	// Held is how many pairs this node owns are held until it has caught up to their copies. It
+	// includes the pairs NodeDescription.Waiting counts.
 	Held int64
 	// Seeding is how many pairs are still being copied to this node (SeedingStatus lists them).
 	Seeding int64

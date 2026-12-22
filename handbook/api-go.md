@@ -169,6 +169,17 @@ func (b *Bucket) StoreCount(ctx context.Context, id, field string) (int64, error
 func (b *Bucket) PeekKeyed(ctx context.Context, id, field string, count int) (ElementPage, error)
 ```
 
+A dump reads through a snapshot, one moment per node:
+
+```go
+func (c *Client) OpenDumpSnapshot(ctx context.Context, databases []string) (DumpSnapshot, error)   // nil: every database the session can read
+func (c *Client) KeepDumpSnapshot(ctx context.Context, id [16]byte) (time.Duration, error)         // send it more often than DumpSnapshot.Idle
+func (c *Client) CloseDumpSnapshot(ctx context.Context, id [16]byte) (int, error)
+func (b *Bucket) Through(id [16]byte) *SnapshotBucket                                              // List, Get, GetFields, StoreList, StoreCount
+```
+
+A read through a snapshot that ended is `SNAPSHOT_ENDED`: open a new one and start the dump again.
+
 A single-value read that finds nothing (`Get`, `Pop`, `Take`, `StoreGet`) is `ErrNotFound`; a list-shaped
 read (`Peek`, `StoreList`, `List`) answers an empty result. `Claim` of an empty store answers an
 all-zero lease ID and no elements. `Claim` asks for 1 to 65535 messages and the server leases at most 100,

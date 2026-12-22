@@ -94,7 +94,7 @@ func TestRingLoginSharesOneLoginAcrossPoolsOfARealNode(t *testing.T) {
 // TestRingLoginOfACreatedUserSurvivesARevocationAndEndsAtAPasswordChange: a user the driver
 // creates (StoredKey and ServerKey, never the password) logs in; disabling and enabling it revokes
 // its connections, and its next call is sent once more on a connection that logs in afresh
-// (section 17 item 3); a new password ends its Login with ErrPasswordChanged within the 5 s grace,
+// a new password ends its Login with ErrPasswordChanged within the 5 s grace,
 // without deriving again, and a Login with the new password works.
 func TestRingLoginOfACreatedUserSurvivesARevocationAndEndsAtAPasswordChange(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

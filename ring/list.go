@@ -37,6 +37,7 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 	if err != nil {
 		return EntryPage{}, err
 	}
+	options.Snapshot = b.snapshot
 	request := ringwire.RingListRequest{Database: b.database, Bucket: b.bucket, Filter: raw, Fields: page.Fields, Cursor: page.Cursor, Options: options}
 	if page.Limit != 0 {
 		request.Limit = &page.Limit

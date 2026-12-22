@@ -160,6 +160,8 @@ func backoffDelay(failures int) time.Duration {
 //     a create of a bucket that exists with the same declaration answers with the existing one.
 //     A create_database that finds the database already there is CONFLICT, which a restore
 //     reads as success when the options match.
+//   - dump_keepalive and dump_close repeat: the second does what the first did. dump_open is sent once,
+//     because a second one opens a second session.
 //   - Everything else is sent once and the refusal is the caller's. alter_database changes the
 //     replication factor, and a repeat after an unknown outcome could answer "already at N" and
 //     hide the first result. alter_bucket and drop_bucket wait until their idempotence is stated
@@ -174,7 +176,8 @@ func adminRepeats(cmd string) bool {
 	case ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket,
 		ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
 		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
-		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase:
+		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase,
+		ringwire.AdminDumpKeepalive, ringwire.AdminDumpClose:
 		return true
 	}
 	return false
@@ -189,7 +192,7 @@ func adminWrites(cmd string) bool {
 		ringwire.AdminAlterBucket, ringwire.AdminDropBucket,
 		ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave,
 		ringwire.AdminRemoveNode, ringwire.AdminReplaceNode,
-		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminFinalize,
+		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminFinalize, ringwire.AdminAlterCluster,
 		ringwire.AdminCreateUser, ringwire.AdminAlterUser, ringwire.AdminDropUser,
 		ringwire.AdminGrantRole, ringwire.AdminRevokeRole:
 		return true

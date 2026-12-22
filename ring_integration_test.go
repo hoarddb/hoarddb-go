@@ -66,6 +66,11 @@ type ringScene struct {
 	eve         *ring.Entity
 	evePurchase *ring.Store
 	eveLease    ring.Lease
+
+	// notes is a bucket changed after the dump snapshot was taken, and dumped is that bucket through it.
+	notes    *ring.Bucket
+	snapshot ring.DumpSnapshot
+	dumped   *ring.SnapshotBucket
 }
 
 // ringStep is one row of the table: an exported function or method of package
@@ -241,6 +246,16 @@ func ringSteps() []ringStep {
 		{"Store.PutMany", nextOr(stepStorePutMany, stepStorePutManyOnARelease)},
 		{"Client.UpgradeStatus", stepUpgradeStatus},
 		{"Client.Finalize", stepFinalize},
+		{"Client.AlterCluster", stepAlterCluster},
+		{"Client.OpenDumpSnapshot", nextOr(stepOpenDumpSnapshot, skipOnARelease)},
+		{"Bucket.Through", nextOr(stepThrough, skipOnARelease)},
+		{"SnapshotBucket.List", nextOr(stepSnapshotList, skipOnARelease)},
+		{"SnapshotBucket.Get", nextOr(stepSnapshotGet, skipOnARelease)},
+		{"SnapshotBucket.GetFields", nextOr(stepSnapshotGetFields, skipOnARelease)},
+		{"SnapshotBucket.StoreList", nextOr(stepSnapshotStoreList, skipOnARelease)},
+		{"SnapshotBucket.StoreCount", nextOr(stepSnapshotStoreCount, skipOnARelease)},
+		{"Client.KeepDumpSnapshot", nextOr(stepKeepDumpSnapshot, skipOnARelease)},
+		{"Client.CloseDumpSnapshot", nextOr(stepCloseDumpSnapshot, skipOnARelease)},
 		{"Client.Close", stepClose},
 	}
 }
@@ -2284,6 +2299,117 @@ func stepFinalize(t *testing.T, scene *ringScene) {
 	refusal := ringRefusal(t, "Finalize to the version the cluster runs", err)
 	if !strings.Contains(refusal.Message, "nothing to finalize") {
 		t.Fatalf("Finalize to %d = %v; want the refusal that says there is nothing to finalize", report.ClusterVersion, refusal)
+	}
+}
+
+// stepAlterCluster turns stale_reads on, reads it back from DescribeNode, and turns it off again,
+// so no run of this table leaves the setting on.
+func stepAlterCluster(t *testing.T, scene *ringScene) {
+	for _, on := range []bool{true, false} {
+		answer, err := scene.client.AlterCluster(scene.ctx, ring.ClusterChange{StaleReads: &on})
+		if err != nil {
+			t.Fatalf("AlterCluster(stale_reads %t): %v", on, err)
+		}
+		if len(answer.Settings) != 1 || answer.Settings[0].Key != "stale_reads" || answer.Settings[0].Value != on || answer.Settings[0].Was == on {
+			t.Fatalf("AlterCluster(stale_reads %t) = %+v; want one stale_reads row that changed to %t", on, answer, on)
+		}
+		node, err := scene.client.DescribeNode(scene.ctx)
+		if err != nil || node.StaleReads != on {
+			t.Fatalf("DescribeNode after AlterCluster(stale_reads %t): StaleReads %t, %v", on, node.StaleReads, err)
+		}
+	}
+}
+
+// stepOpenDumpSnapshot takes a snapshot of a bucket and then changes every part of it: the steps after it
+// must read what the bucket held before.
+func stepOpenDumpSnapshot(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.CreateBucket(scene.ctx, "app", "Note", []ring.FieldDecl{{Name: "Name", Type: "string"}, {Name: "Tags", Type: "hashStore"}}); err != nil {
+		t.Fatal(err)
+	}
+	scene.notes = scene.client.Bucket("app", "Note")
+	write := func(name, key string) {
+		t.Helper()
+		if _, err := scene.notes.Upsert(scene.ctx, "n1", ring.Doc{"Name": name}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := scene.notes.Put(scene.ctx, "n1", "Tags", key, bson.D{{Key: "V", Value: key}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("before", "a")
+	var err error
+	if scene.snapshot, err = scene.client.OpenDumpSnapshot(scene.ctx, []string{"app"}); err != nil {
+		t.Fatal(err)
+	}
+	if scene.snapshot.Nodes != 1 || scene.snapshot.Idle <= 0 || scene.snapshot.Expires <= 0 {
+		t.Fatalf("OpenDumpSnapshot = %+v; want 1 node and an idle time and an expiry above 0", scene.snapshot)
+	}
+	write("after", "b")
+	if _, err := scene.notes.Insert(scene.ctx, "n2", ring.Doc{"Name": "after"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func stepThrough(_ *testing.T, scene *ringScene) {
+	scene.dumped = scene.notes.Through(scene.snapshot.ID)
+}
+
+// wantNote checks a document read through the snapshot: n1 as it was before the change.
+func wantNote(t *testing.T, call string, document bson.Raw, err error) {
+	t.Helper()
+	if err != nil || document.Lookup("Name").StringValue() != "before" {
+		t.Fatalf("%s through the snapshot = %v, %v; want n1 with Name before", call, document, err)
+	}
+}
+
+func stepSnapshotList(t *testing.T, scene *ringScene) {
+	page, err := scene.dumped.List(scene.ctx, nil, ring.PageRequest{})
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatalf("List through the snapshot = %d documents, %v; want n1 alone", len(page.Entries), err)
+	}
+	wantNote(t, "List", page.Entries[0].Body, err)
+}
+
+func stepSnapshotGet(t *testing.T, scene *ringScene) {
+	document, err := scene.dumped.Get(scene.ctx, "n1")
+	wantNote(t, "Get", document, err)
+	if _, err := scene.dumped.Get(scene.ctx, "n2"); !errors.Is(err, ring.ErrNotFound) {
+		t.Fatalf("Get of a document inserted after the snapshot = %v; want ErrNotFound", err)
+	}
+}
+
+func stepSnapshotGetFields(t *testing.T, scene *ringScene) {
+	document, err := scene.dumped.GetFields(scene.ctx, "n1", []string{"Name"})
+	wantNote(t, "GetFields", document, err)
+}
+
+func stepSnapshotStoreList(t *testing.T, scene *ringScene) {
+	page, err := scene.dumped.StoreList(scene.ctx, "n1", "Tags", 0, nil)
+	if err != nil || len(page.Keys) != 1 || page.Keys[0] != "a" {
+		t.Fatalf("StoreList through the snapshot = %v, %v; want the key a alone", page.Keys, err)
+	}
+}
+
+func stepSnapshotStoreCount(t *testing.T, scene *ringScene) {
+	if count, err := scene.dumped.StoreCount(scene.ctx, "n1", "Tags"); err != nil || count != 1 {
+		t.Fatalf("StoreCount through the snapshot = %d, %v; want 1", count, err)
+	}
+}
+
+func stepKeepDumpSnapshot(t *testing.T, scene *ringScene) {
+	expires, err := scene.client.KeepDumpSnapshot(scene.ctx, scene.snapshot.ID)
+	if err != nil || expires <= 0 || expires > scene.snapshot.Expires {
+		t.Fatalf("KeepDumpSnapshot = %s, %v; want a time above 0 and at most %s", expires, err, scene.snapshot.Expires)
+	}
+}
+
+func stepCloseDumpSnapshot(t *testing.T, scene *ringScene) {
+	if nodes, err := scene.client.CloseDumpSnapshot(scene.ctx, scene.snapshot.ID); err != nil || nodes != 1 {
+		t.Fatalf("CloseDumpSnapshot = %d nodes, %v; want 1", nodes, err)
+	}
+	_, err := scene.dumped.List(scene.ctx, nil, ring.PageRequest{})
+	if refusal := ringRefusal(t, "List through a closed snapshot", err); refusal.Code != ringwire.CodeSnapshotEnded {
+		t.Fatalf("List through a closed snapshot = %v; want SNAPSHOT_ENDED", refusal)
 	}
 }
 

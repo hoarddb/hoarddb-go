@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased (needs a hoarddb-wire release after v0.5.0 that carries `write_outcome`)
+## v0.6.0 (2026-12-22, needs hoarddb-wire v0.7.0)
+
+### Added
+
+- **`DescribeNode` says what a node waits for.** `NodeDescription.Waiting` is how many pairs the node owns wait
+  for a member that is down, `WaitingFor` names that member and `WaitingLeftMS` is how long the wait has left;
+  `WaitingMembers` lists every waited member when there is more than one. `CatchUp.Held` includes those pairs, so
+  `CatchUp.CaughtUp()` is false while the node waits. A server that sends none leaves them zero.
+- **`Client.AlterCluster` sets the cluster setting `stale_reads`.** `AlterCluster(ctx, ring.ClusterChange{StaleReads:
+  &on})` turns it on or off for every member and returns the row the server answered: the value after the commit,
+  what it was, its default and whether it is set. While it is on, a ready copy answers every read by id, as `Local`
+  does for one read. It needs the cluster-manager role on every database, and it is sent once, never repeated.
+  `NodeDescription.StaleReads` says whether it is on. Needs the hoarddb-wire release that carries `alter_cluster`.
+- **Read whole databases through one snapshot per node.** `Client.OpenDumpSnapshot(ctx, databases)` opens a dump
+  session, `Bucket.Through(snapshot.ID)` gives the bucket as it was then, with `List`, `Get`, `GetFields`,
+  `StoreList` and `StoreCount`, and `Client.KeepDumpSnapshot` and `Client.CloseDumpSnapshot` keep the session
+  alive and end it. Each node's snapshot is of its own moment. A read whose snapshot ended is refused with
+  `SNAPSHOT_ENDED` (`ringwire.CodeSnapshotEnded`), is never sent again and is never answered from the current data.
+  It needs a server at cluster version 8 and the hoarddb-wire release that carries `dump_open`.
 
 ### Changed
 

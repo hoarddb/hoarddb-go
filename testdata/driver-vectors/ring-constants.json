@@ -459,6 +459,12 @@
       "name": "STOPPING",
       "exit": 8,
       "ring": true
+    },
+    {
+      "value": 45,
+      "name": "SNAPSHOT_ENDED",
+      "exit": 2,
+      "ring": true
     }
   ],
   "limits": [
@@ -509,6 +515,10 @@
     {
       "name": "MaxEncodedID",
       "value": 1024
+    },
+    {
+      "name": "MaxDumpDatabases",
+      "value": 256
     },
     {
       "name": "MaxExpandFields",
@@ -686,6 +696,18 @@
         "value": "sync_database"
       },
       {
+        "name": "AdminDumpOpen",
+        "value": "dump_open"
+      },
+      {
+        "name": "AdminDumpKeepalive",
+        "value": "dump_keepalive"
+      },
+      {
+        "name": "AdminDumpClose",
+        "value": "dump_close"
+      },
+      {
         "name": "AdminJoin",
         "value": "join"
       },
@@ -724,6 +746,10 @@
       {
         "name": "AdminFinalize",
         "value": "finalize"
+      },
+      {
+        "name": "AdminAlterCluster",
+        "value": "alter_cluster"
       },
       {
         "name": "AdminCreateUser",
@@ -1254,6 +1280,20 @@
       ]
     },
     {
+      "name": "adminAlterClusterDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "set",
+          "type": "document",
+          "element_document": "adminClusterSetDoc"
+        }
+      ]
+    },
+    {
       "name": "adminAlterDatabaseDoc",
       "members": [
         {
@@ -1434,6 +1474,39 @@
         },
         {
           "name": "checked",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "adminClusterReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "state_seq",
+          "type": "int64"
+        },
+        {
+          "name": "settings",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminSettingsRowDoc"
+        }
+      ]
+    },
+    {
+      "name": "adminClusterSetDoc",
+      "members": [
+        {
+          "name": "stale_reads",
           "type": "bool"
         }
       ]
@@ -1686,6 +1759,93 @@
         {
           "name": "state",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminDumpCloseReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "nodes",
+          "type": "int32"
+        }
+      ]
+    },
+    {
+      "name": "adminDumpKeepaliveReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "nodes",
+          "type": "int32"
+        },
+        {
+          "name": "expires_ms",
+          "type": "int64"
+        }
+      ]
+    },
+    {
+      "name": "adminDumpOpenDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "databases",
+          "type": "array",
+          "optional": true,
+          "element": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminDumpOpenReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "snapshot",
+          "type": "binary"
+        },
+        {
+          "name": "snapshot_epoch",
+          "type": "int64"
+        },
+        {
+          "name": "nodes",
+          "type": "int32"
+        },
+        {
+          "name": "expires_ms",
+          "type": "int64"
+        },
+        {
+          "name": "idle_ms",
+          "type": "int32"
+        }
+      ]
+    },
+    {
+      "name": "adminDumpSnapshotDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "snapshot",
+          "type": "binary"
         }
       ]
     },
@@ -2043,6 +2203,36 @@
           "element_document": "adminCatchUpDoc"
         },
         {
+          "name": "stale_reads",
+          "type": "bool",
+          "optional": true
+        },
+        {
+          "name": "waiting",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "waiting_for",
+          "type": "string",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "waiting_left_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "waiting_members",
+          "type": "array",
+          "optional": true,
+          "element": "document",
+          "element_document": "adminWaitingMemberDoc"
+        },
+        {
           "name": "host",
           "type": "document",
           "optional": true,
@@ -2250,6 +2440,31 @@
       ]
     },
     {
+      "name": "adminSettingsRowDoc",
+      "members": [
+        {
+          "name": "key",
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "type": "bool"
+        },
+        {
+          "name": "was",
+          "type": "bool"
+        },
+        {
+          "name": "default",
+          "type": "bool"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "adminShowDatabasesDoc",
       "members": [
         {
@@ -2391,6 +2606,23 @@
           "written_when_empty": true,
           "element": "document",
           "element_document": "adminUpgradeMemberDoc"
+        }
+      ]
+    },
+    {
+      "name": "adminWaitingMemberDoc",
+      "members": [
+        {
+          "name": "member",
+          "type": "string"
+        },
+        {
+          "name": "pairs",
+          "type": "int64"
+        },
+        {
+          "name": "left_ms",
+          "type": "int64"
         }
       ]
     },
@@ -2616,6 +2848,11 @@
           "optional": true,
           "element": "document",
           "element_document": "ringExpandDoc"
+        },
+        {
+          "name": "snapshot",
+          "type": "binary",
+          "optional": true
         }
       ]
     },
@@ -2633,6 +2870,11 @@
           "optional": true,
           "element": "document",
           "element_document": "ringExpandDoc"
+        },
+        {
+          "name": "snapshot",
+          "type": "binary",
+          "optional": true
         }
       ]
     },

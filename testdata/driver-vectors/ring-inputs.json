@@ -9,14 +9,14 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 176,
+    "inputs": 196,
     "intents": 19,
     "held": {
       "awaiting_codec": 0,
       "no_request_codec": 9,
       "not_a_ring_request": 3,
       "reply_or_error_direction": 28,
-      "server_canonical": 43,
+      "server_canonical": 54,
       "undecodable_request": 9
     }
   },
@@ -7573,6 +7573,337 @@
           ]
         }
       }
+    },
+    {
+      "row": "ring admin: turn stale_reads on",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300010000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": true
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: turn stale_reads off",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": false
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter cluster without the cluster-manager role",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300010000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": true
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter cluster from a view another flip overtook",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3400000002636d64000e000000616c7465725f636c757374657200037365740013000000087374616c655f726561647300010000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_cluster",
+          "set": {
+            "stale_reads": true
+          }
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a member while stale_reads is on",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a member that waits for a down member",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a member that waits for two down members",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring admin: open a dump snapshot of every database",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1800000002636d64000a00000064756d705f6f70656e0000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "dump_open"
+        }
+      }
+    },
+    {
+      "row": "ring admin: open a dump snapshot of two databases",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4200000002636d64000a00000064756d705f6f70656e0004646174616261736573001f00000002300004000000617070000231000800000062696c6c696e67000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "dump_open",
+          "databases": [
+            "app",
+            "billing"
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: keep a dump snapshot alive",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3c00000002636d64000f00000064756d705f6b656570616c6976650005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "dump_keepalive",
+          "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+        }
+      }
+    },
+    {
+      "row": "ring admin: close a dump snapshot",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3800000002636d64000b00000064756d705f636c6f73650005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "dump_close",
+          "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+        }
+      }
+    },
+    {
+      "row": "ring admin: keepalive of a dump snapshot that ended",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3c00000002636d64000f00000064756d705f6b656570616c6976650005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "dump_keepalive",
+          "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+        }
+      }
+    },
+    {
+      "row": "ring list: a page through a dump snapshot",
+      "opcode": 218,
+      "opcode_name": "RING_LIST",
+      "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 218,
+        "list": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+        }
+      }
+    },
+    {
+      "row": "ring list: a dump snapshot that ended",
+      "opcode": 218,
+      "opcode_name": "RING_LIST",
+      "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 218,
+        "list": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+        }
+      }
+    },
+    {
+      "row": "ring list: a bucket the dump snapshot lacks",
+      "opcode": 218,
+      "opcode_name": "RING_LIST",
+      "payload_hex": "47000000026461746162617365000400000061707000026275636b65740005000000557365720005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 218,
+        "list": {
+          "database": "app",
+          "bucket": "User",
+          "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+        }
+      }
+    },
+    {
+      "row": "ring keyed: a get through a dump snapshot (0x81 trailer)",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900000000811f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 0
+        },
+        "read": {
+          "class": 129,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "options": {
+            "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring keyed: a get_fields through a dump snapshot (0x89 trailer)",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900000000891f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000001044e616d6500242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 0
+        },
+        "read": {
+          "class": 137,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "fields": [
+            "Name"
+          ],
+          "options": {
+            "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring keyed: a store list through a dump snapshot (0x83 trailer)",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900000000831f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000040002000000242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 0
+        },
+        "read": {
+          "class": 131,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "field_id": 4,
+          "limit": 2,
+          "options": {
+            "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring keyed: a store count through a dump snapshot (0x84 trailer)",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900000000841f4a2c9b7de300150000000000000001000000000000000100000000000000000000000000000000506164610000000400242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 0
+        },
+        "read": {
+          "class": 132,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "field_id": 4,
+          "options": {
+            "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+          }
+        }
+      }
+    },
+    {
+      "row": "ring keyed: a dump snapshot that ended",
+      "opcode": 220,
+      "opcode_name": "RING_KEYED",
+      "payload_hex": "0000000000000004000000000000000900000000811f4a2c9b7de30015000000000000000100000000000000010000000000000000000000000000000050616461000000242400000005736e617073686f740010000000009f2c51e007bd4a88b1360d74ca15ee6300",
+      "input": {
+        "opcode": 220,
+        "prologue": {
+          "epoch": 4,
+          "state_seq": 9,
+          "deadline_ms": 0
+        },
+        "read": {
+          "class": 129,
+          "bucket_id": 2254663609795936277,
+          "decl_version": 1,
+          "schema_seen": 1,
+          "id_hex": "506164610000",
+          "options": {
+            "snapshot_hex": "9f2c51e007bd4a88b1360d74ca15ee63"
+          }
+        }
+      }
     }
   ],
   "intents": [
@@ -7758,7 +8089,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users, describe_user or sync_database"
+        "message": "cmd \"drop_database\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, alter_cluster, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users, describe_user, sync_database, dump_open, dump_keepalive or dump_close"
       }
     },
     {

@@ -38,7 +38,7 @@ func (b *Bucket) readDocument(ctx context.Context, id string, class byte, fields
 	}
 	reply, err := b.keyed(ctx, nil, func(info BucketInfo) (ringwire.RingKeyedRequest, error) {
 		read := readHeader(info, class, encoded)
-		read.Fields = fields
+		read.Fields, read.Options.Snapshot = fields, b.snapshot
 		return ringwire.RingKeyedRequest{Read: &read}, nil
 	})
 	if err != nil {

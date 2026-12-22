@@ -318,8 +318,7 @@ func (login *Login) exchange(ctx context.Context, conn Exchanger, address string
 	}
 	// A proven login on the derived salt says the password has not changed
 	// since the sighting, so the sighting was a lagging node's, and a later
-	// lagging node serving the same old salt starts its own grace (spec
-	// section 17 item 2).
+	// lagging node serving the same old salt starts its own grace.
 	login.mu.Lock()
 	login.sighting = nil
 	login.mu.Unlock()

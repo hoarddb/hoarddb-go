@@ -218,11 +218,11 @@ so the opcode tells success from refusal.
 | `RING_REPLY` | DF | (the success reply of the other seven) | BSON, matched by request ID |
 
 **`RING_LIST`** takes BSON `{database, bucket, filter?, fields?, limit?, cursor?, epoch?, local?,
-expand?}`, in that member order and with no prologue (the epoch is a BSON field). It replies `{entries,
+expand?, snapshot?}`, in that member order and with no prologue (the epoch is a BSON field). It replies `{entries,
 more?, cursor?, epoch, state_seq}`, where `entries` is a concatenation of `[slot:2 BE][uvarint
 idlen][encID][uvarint bodylen][body]` records. Read-only. `fields` is a non-empty array of strings, each
-name once, written between `filter` and `limit`; `local` and `expand` are the read options of section
-11.3, written last in the order above.
+name once, written between `filter` and `limit`; `local`, `expand` and `snapshot` are the read options of
+section 11.3, written last in the order above.
 
 **`RING_COUNT`** takes BSON `{database, bucket, filter?}` and nothing else (a count takes no limit). It
 replies `{count, epoch, state_seq}`, with `count` an int64. Read-only.
@@ -234,19 +234,36 @@ replies `{count, epoch, state_seq}`, with `count` an int64. Read-only.
 command. Not a read. The commands: `create_database`, `create_bucket`, `describe_bucket`,
 `show_buckets`, `show_databases`, `describe_database`, `describe_node`, `alter_database`,
 `sync_database`, `alter_bucket`, `drop_bucket`, `seeding_status`, `seeding_retry`, `seeding_forget`, the upgrade commands
-`upgrade_status` and `finalize`, the membership commands `join`, `promote`, `remove_node` and
+`upgrade_status` and `finalize`, the cluster setting command `alter_cluster`, the dump session commands
+`dump_open`, `dump_keepalive` and `dump_close`, the membership commands `join`, `promote`, `remove_node` and
 `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`,
 `revoke_role`, `show_users` and `describe_user`. `drop_bucket` carries `confirm`, the bucket's name
 again, written right after `bucket` and before `expect_bucket_id`; a drop without it or with another
 name is refused and nothing is dropped. `remove_node` and `replace_node` take the optional
 `accept_loss`, written only when true (a request that writes it as `false` is refused). `finalize`
-takes `to`, an int32 from 1 to 255. `alter_database` takes exactly one of `rf`, which only raises the
+takes `to`, an int32 from 1 to 255. `alter_cluster` takes `set`, a document holding exactly
+`stale_reads` as a boolean, and answers `{node_id, state_seq, settings[{key, value, was, default, source}]}`;
+it needs the `cluster-manager` role on every database (vector rows `ring admin: turn stale_reads on`, `ring admin: turn stale_reads off` and `ring admin refused: alter cluster ...`). `alter_database` takes exactly one of `rf`, which only raises the
 replication factor, and `durability`, which only accepts `durable` and makes a buffered database durable
 before it answers; `sync_database` takes `database` and answers `{database_id, synced_nodes}` once every
 member's log is on disk. `create_database` takes the optional `durability`, written only when
 `buffered`. Their members are in `operations.md` and the vector rows `ring admin: raise ...`,
 `ring admin: make a buffered database durable` and `ring admin: sync a database` pin the bytes. Each command's own
 layout is pinned by the vector rows `ring admin: ...`.
+
+**The dump session commands.** `dump_open`, `dump_keepalive` and `dump_close` hold one snapshot per node for a
+client that copies whole databases (cluster version 8 or later).
+
+| Command | Request members | Reply members |
+|---|---|---|
+| `dump_open` | `databases?`, 1 to 256 names, none twice; absent for every database the session can read | `snapshot` (16 bytes, binary subtype 0), `snapshot_epoch` int64, `nodes` int32, `expires_ms` int64, `idle_ms` int32 |
+| `dump_keepalive` | `snapshot` | `nodes`, `expires_ms` |
+| `dump_close` | `snapshot` | `nodes`, 0 when the snapshot had already ended |
+
+Send `dump_open` once: a resend opens a second session. Send a keepalive every `idle_ms / 3`, and
+`dump_close` when done, on a failure too. Each node's snapshot is of that node's own moment, so entities on
+different nodes come from different moments. A read or a keepalive that answers `SNAPSHOT_ENDED` is
+never retried and never repeated without the snapshot: the copy starts again with a new `dump_open`.
 
 **`RING_TOPOLOGY`** takes BSON `{epoch, state_seq}`, both int64, with no prologue. It replies `{epoch,
 state_seq, unchanged: true}`, or `{epoch, state_seq, members, witnesses?, voters?, table,
@@ -321,7 +338,7 @@ the document id's encoding. An unknown class byte, a truncated body and a byte a
 | 8A | `nearest` | read | `[encID][fieldID:2][metric:1][k:1][nameLen:1][name][vectorLen:2][vector]`; `metric` 1 cosine, 2 dot, 3 l2; `k` 1 to 100; `name` 1 to 255 bytes; `vector` 4 to 16,384 bytes and a multiple of 4 (little-endian float32 values) (vector row `ring store: nearest`) |
 | 8B | `aggregate` | read | `[encID][fieldID:2][kind:1][fieldLen:1][field][byLen:1][by][limit:2][afterLen:2][after]`; `kind` 0 describes every aggregate of the store field and names no path, 1 sums `field`, 2 sums `field` by `by`, 3 counts by `by`; a path is at most 255 bytes; `limit` 0 takes 100 and at most 10,000; `after` pages the by forms (vector rows `ring store: sum`, `sum by`, `count by` and `describe aggregates`) |
 
-**Read options.** A `get`, `get_fields` or `store list` may end with an options trailer, a 2-byte
+**Read options.** A `get`, `get_fields`, `store list` or `store count` may end with an options trailer, a 2-byte
 big-endian length then one BSON document `{local?: bool, expand?: [{field?, database?, bucket?, fields?,
 where?}]}`. `local` asks the owner to answer from its own copy. `expand` reads fields of a far bucket: the
 `field` whose value is that bucket's id (empty on a store list, whose element keys are the ids),
@@ -329,6 +346,13 @@ where?}]}`. `local` asks the owner to answer from its own copy. `expand` reads f
 projecting the far document (absent: every scalar) and `where` a filter of equalities on the far
 document's declared scalars. A read names at most **8** expansions, `database` never without `bucket`,
 and the trailer is at most **4096 bytes** including its length.
+
+**`snapshot`.** The trailer's last member, and `RING_LIST`'s, is `snapshot?`: the 16-byte id `dump_open`
+answered, as binary subtype 0. The read is answered from the owner's snapshot instead of its current data.
+It goes with neither `local` nor `expand`, and only on `RING_LIST`, `get`, `get_fields`, `store list` and
+`store count`, whose trailer holds nothing else. A list of a bucket created, or dropped and created again,
+after the snapshot was taken is `NOT_FOUND`, and the snapshot stays open. An all-zero id is refused (vector
+rows `... through a dump snapshot`).
 
 **Push many and put many (verbs 6 and 7).** One `STORE_VERB` writes 1 to 1,000 elements of one store field of one
 document, all or none, with one position and one write acknowledgement (no count). The arg is one BSON document with one
@@ -471,6 +495,7 @@ is a refusal the caller corrects, exit 8 one that clears by retrying, waiting or
 | `0x2A` | `SEED_HELD` | 8 | an operator's: `seeding retry <db> <slot>` |
 | `0x2B` | `USER_EXISTS` | 2 | no: a user of that name exists; describe it, or choose another name |
 | `0x2C` | `STOPPING` | 8 | yes, same request ID: the node is stopping and wrote nothing; the retry reaches the node after its restart or the slot's new owner. The Go driver retries it for every request, a write included, on the backoff of `UNAVAILABLE` |
+| `0x2D` | `SNAPSHOT_ENDED` | 2 | no: the dump snapshot the read named has ended (closed, aged out, idle, the node stopped or restarted, or the cluster moved on) and nothing was read; run the dump again, which opens a new snapshot |
 
 A forwarded write
 whose owner could not be reached is `UNAVAILABLE` `0x06`, exit 8, and **whether it was applied is unknown**: the
@@ -583,17 +608,17 @@ What a reply decoder must refuse, and what it may skip:
 - An `ERROR` payload's message is never refused for its bytes: a driver keeps the code and the detail and
   escapes unsafe bytes in the text (`errors.md` section 1).
 
-**Vector coverage.** The group named `ring` holds 287 rows, and no other group carries a ring opcode
+**Vector coverage.** The group named `ring` holds 318 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
 request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
 rows, which are node to node and not a ring opcode.
 
 | Opcode | Rows | Exchanges | Refusals |
 |---|---|---|---|
-| `RING_LIST` | 17 | 7 | 10 |
+| `RING_LIST` | 23 | 10 | 13 |
 | `RING_COUNT` | 5 | 2 | 3 |
-| `RING_KEYED` | 79 | 71 | 8 |
-| `RING_ADMIN` | 117 | 86 | 31 |
+| `RING_KEYED` | 85 | 76 | 9 |
+| `RING_ADMIN` | 136 | 98 | 38 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
 | `RING_BATCH` | 13 | 8 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
@@ -601,9 +626,9 @@ rows, which are node to node and not a ring opcode.
 | `ERROR`, rows with no request | 4 | 0 | 4 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **287** | **191** | **96** |
+| **Total** | **318** | **211** | **107** |
 
-Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 79
+Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 85
 `RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and
 `0x87` to `0x8B` all appear. One row carries the unknown class `0x7f`, which is refused, and one is too short
 to have a class byte. Two of the write rows are the acknowledgements whose `write_outcome` is not `applied`:

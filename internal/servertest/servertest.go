@@ -164,7 +164,7 @@ func reserveRingPort(t testing.TB, taken map[int]bool) int {
 func Start(t testing.TB, opts Options) *Server {
 	t.Helper()
 	directory := t.TempDir()
-	ports := reservePorts(t, 4)
+	ports := reservePorts(t, 3)
 	server := &Server{
 		Address:  net.JoinHostPort("127.0.0.1", fmt.Sprint(ports[0])),
 		User:     rootUser,
@@ -173,8 +173,7 @@ func Start(t testing.TB, opts Options) *Server {
 	server.env = []string{
 		"HOARDDB_TCP_LISTEN=" + server.Address,
 		fmt.Sprintf("HOARDDB_LISTEN=127.0.0.1:%d", ports[1]),
-		fmt.Sprintf("HOARDDB_TCP_INTERNODE_LISTEN=127.0.0.1:%d", ports[2]),
-		fmt.Sprintf("HOARDDB_METRICS_LISTEN=127.0.0.1:%d", ports[3]),
+		fmt.Sprintf("HOARDDB_METRICS_LISTEN=127.0.0.1:%d", ports[2]),
 	}
 	if opts.Password != "" {
 		server.Password = opts.Password

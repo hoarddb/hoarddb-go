@@ -491,9 +491,13 @@ func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 	out := NodeDescription{NodeID: node.NodeID, Version: node.Version, UptimeMS: node.UptimeMS, MemberState: node.MemberState, Members: node.Members,
 		Voters: node.Voters, Epoch: node.Epoch, Leader: node.Leader, DefaultRF: node.DefaultRF, Serving: node.Serving,
 		StateRange: node.StateRange, RefusedPeers: node.RefusedPeers, ClusterVersion: node.ClusterVersion,
-		KeyID: node.KeyID, ClusterIdentity: node.ClusterIdentity, PasswordKey: node.PasswordKey}
+		KeyID: node.KeyID, ClusterIdentity: node.ClusterIdentity, PasswordKey: node.PasswordKey, StaleReads: node.StaleReads}
 	if catchUp := node.CatchUp; catchUp != nil {
 		out.CatchUp = &CatchUp{PairsBehind: catchUp.PairsBehind, Held: catchUp.Held, Seeding: catchUp.Seeding, Checked: catchUp.Checked}
+	}
+	out.Waiting, out.WaitingFor, out.WaitingLeftMS = node.Waiting, node.WaitingFor, node.WaitingLeftMS
+	for _, wait := range node.WaitingMembers {
+		out.WaitingMembers = append(out.WaitingMembers, WaitingMember(wait))
 	}
 	if host := node.Host; host != nil {
 		out.Host = &HostDescription{CPUs: host.CPUs, HostCPUs: host.HostCPUs, MemUsed: host.MemUsed, MemTotal: host.MemTotal, MemSource: host.MemSource}
@@ -697,6 +701,53 @@ func (c *Client) Finalize(ctx context.Context, to int) (MembershipResult, error)
 		return MembershipResult{}, fmt.Errorf("ring: a cluster version is 1 to 255 and finalize was asked for %d. Send the version 'status upgrade' says every member can run", to)
 	}
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminFinalize, To: int32(to)})
+}
+
+// ClusterChange is what AlterCluster changes. StaleReads is the only cluster setting it changes in
+// this release: true lets a ready copy answer every read by id, as Local does for one read; nil
+// changes nothing, and AlterCluster refuses a change that sets nothing.
+type ClusterChange struct {
+	StaleReads *bool
+}
+
+// ClusterSetting is one cluster setting as AlterCluster's reply reads it: Value after the commit,
+// Was before it, Default the value a new cluster runs on, and Source "set" when Value differs from
+// Default, otherwise "default".
+type ClusterSetting struct {
+	Key                 string
+	Value, Was, Default bool
+	Source              string
+}
+
+// ClusterSettings is AlterCluster's answer: the node that answered, the state it read the values
+// from, and one row per setting it changed.
+type ClusterSettings struct {
+	Node     string
+	StateSeq int64
+	Settings []ClusterSetting
+}
+
+// AlterCluster changes a committed cluster setting; every member applies it. It needs the
+// cluster-manager role on every database (cluster-manager@*). It is sent once and never repeated
+// by the driver: a lost reply surfaces as an unknown outcome, and DescribeNode then says whether
+// stale_reads is on (NodeDescription.StaleReads).
+func (c *Client) AlterCluster(ctx context.Context, change ClusterChange) (ClusterSettings, error) {
+	if change.StaleReads == nil {
+		return ClusterSettings{}, errors.New("ring: AlterCluster was given no setting to change. Set ClusterChange.StaleReads to true or false")
+	}
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterCluster, StaleReads: change.StaleReads})
+	if err != nil {
+		return ClusterSettings{}, err
+	}
+	answer := reply.Settings
+	if answer == nil {
+		return ClusterSettings{}, errors.New("ring: the server answered alter_cluster without its settings. Check that the server is a hoarddb server of this version")
+	}
+	out := ClusterSettings{Node: answer.NodeID, StateSeq: answer.StateSeq, Settings: make([]ClusterSetting, len(answer.Rows))}
+	for i, row := range answer.Rows {
+		out.Settings[i] = ClusterSetting(row)
+	}
+	return out, nil
 }
 
 func (c *Client) membership(ctx context.Context, request ringwire.RingAdminRequest) (MembershipResult, error) {

@@ -33,6 +33,8 @@ type Bucket struct {
 	// batch, when set, makes the write methods queue their operation on it instead of
 	// sending a request; see [Bucket.In].
 	batch *Batch
+	// snapshot, when set, is the dump session the reads of a [SnapshotBucket] go through.
+	snapshot [16]byte
 }
 
 // Bucket returns the handle for bucket name of database.

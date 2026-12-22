@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
-	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
 )
 
@@ -74,17 +73,30 @@ func context30(t *testing.T) context.Context {
 	return ctx
 }
 
+// TestStartServesPing pings the started server on both sides of the login: the
+// server answers only the two login frames before a login succeeds, so the PING
+// of a fresh connection is refused, and the one after the login is a PONG. The
+// two session rows of the vectors hold the same pair.
 func TestStartServesPing(t *testing.T) {
 	server := servertest.Start(t, servertest.Options{})
 	ctx := context30(t)
 
-	config, err := trust.NewTLSConfig(server.Address, trust.Policy{Pin: server.Fingerprint})
+	fresh, err := server.DialUnauthenticated(ctx)
+	if err != nil {
+		t.Fatalf("dialing the started server by its logged fingerprint %q: %v", server.Fingerprint, err)
+	}
+	defer func() { _ = fresh.Close() }()
+	refused, err := fresh.Do(ctx, hoarddbwire.OpPing, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := hoarddbwire.Dial(ctx, server.Address, config, hoarddbwire.DialOptions{})
+	if refused.Op != hoarddbwire.OpError {
+		t.Fatalf("PING before the login answered %v, want ERROR", refused.Op)
+	}
+
+	conn, err := server.Dial(ctx)
 	if err != nil {
-		t.Fatalf("dialing the started server by its logged fingerprint %q: %v", server.Fingerprint, err)
+		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
 	reply, err := conn.Do(ctx, hoarddbwire.OpPing, nil, nil)
@@ -92,7 +104,7 @@ func TestStartServesPing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if reply.Op != hoarddbwire.OpPong {
-		t.Fatalf("PING answered %v, want PONG", reply.Op)
+		t.Fatalf("PING after the login answered %v, want PONG", reply.Op)
 	}
 	log, err := os.ReadFile(server.LogPath)
 	if err != nil {
