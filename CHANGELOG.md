@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A connection that delivers nothing between a request and its deadline is not used for the next call.** It
+  gets no new request while the pool has another link, and it is closed as soon as no request waits on it, so
+  the next call dials again. A network path that drops packets without closing made every call meet its
+  deadline until the operating system gave the socket up, often minutes. A deadline on a connection that has
+  delivered a frame since the request was written keeps the connection, as before, and one caller's deadline
+  still ends no other caller's request.
+
 ## v0.6.0 (2026-12-22, needs hoarddb-wire v0.7.0)
 
 ### Added

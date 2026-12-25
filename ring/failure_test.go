@@ -126,7 +126,7 @@ func TestAMemberThatFailsTheTrustCheckIsUntrusted(t *testing.T) {
 	if got := pool.status(); got != memberUntrusted {
 		t.Fatalf("the status of a member that failed the trust check is %d, want memberUntrusted", got)
 	}
-	_, _, dialAt := pool.links[0].load()
+	_, _, dialAt, _ := pool.links[0].load()
 	if wait := time.Until(dialAt); wait < capHold-5*time.Second {
 		t.Fatalf("the slot of an untrusted member may redial in %v, want it held for about %v", wait, capHold)
 	}

@@ -28,6 +28,10 @@ package ring
 //	The connection ended while the call        all      ended        advances if never answered   see "ended" below           fails; outcome unknown
 //	waited (read error, server closed it)
 //	No answer before the caller's deadline     all      kept         none                         unchanged                   fails; outcome unknown
+//	No answer before the caller's deadline,    all      silent:      advances if never answered,  see "ended" below, once     fails; outcome unknown
+//	and no frame read on the connection                 ended once   once it is ended             it is ended
+//	since the request was registered                    nothing
+//	(link.settle)                                       waits on it
 //	The server answered with a refusal         all      kept,        reset                        reachable                   the refusal is returned;
 //	(any ring error)                                    proven                                                              UNAVAILABLE to a write
 //	                                                                                                                        is returned declared

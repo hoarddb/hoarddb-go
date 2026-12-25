@@ -70,12 +70,23 @@ func newMemberPool(client *Client, addr string, size int) *memberPool {
 //     and a call goes out rather than waiting for a dial;
 //  4. else, with no link up, the one whose redial may start first, so a call waits for the
 //     shortest backoff there is.
+//
+// A link whose connection went silent (link.silent) counts as none of these while any other link
+// can be used: it stays open only for the requests still waiting on it, and a path that drops
+// packets without closing would let every request sent down it meet its deadline.
 func (p *memberPool) pick() *link {
 	busiestIndex, busiestPending := -1, 0
 	earliestIndex := -1
 	var earliestDialAt time.Time
+	silentIndex, silentPending := -1, 0
 	for index, l := range p.links {
-		pending, up, dialAt := l.load()
+		pending, up, dialAt, silent := l.load()
+		if up && silent {
+			if silentIndex < 0 || pending < silentPending {
+				silentIndex, silentPending = index, pending
+			}
+			continue
+		}
 		if up {
 			if pending == 0 {
 				return l
@@ -95,7 +106,10 @@ func (p *memberPool) pick() *link {
 	if busiestIndex >= 0 {
 		return p.links[busiestIndex]
 	}
-	return p.links[earliestIndex]
+	if earliestIndex >= 0 {
+		return p.links[earliestIndex]
+	}
+	return p.links[silentIndex]
 }
 
 // acquire picks the link the next request goes out on and makes sure it has a connection. A
@@ -136,12 +150,13 @@ func (p *memberPool) openLinks() int {
 	return open
 }
 
-// leastBusyUpLink is the up link with the fewest requests waiting, and whether there is one.
+// leastBusyUpLink is the up link with the fewest requests waiting, and whether there is one. A
+// link whose connection went silent is not one to fall back on.
 func (p *memberPool) leastBusyUpLink() (*link, bool) {
 	least, pending := -1, 0
 	for index, l := range p.links {
-		waiting, up, _ := l.load()
-		if up && (least < 0 || waiting < pending) {
+		waiting, up, _, silent := l.load()
+		if up && !silent && (least < 0 || waiting < pending) {
 			least, pending = index, waiting
 		}
 	}

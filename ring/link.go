@@ -64,6 +64,14 @@ type link struct {
 	// success is the hot loop P4 closes. False while the connection is not answered; under
 	// state.
 	proven bool
+	// heard counts the frames read on the current connection, and silent is whether a request
+	// on it met its deadline with none read since the request was registered, and none has been
+	// read since. A network path that drops packets without closing looks exactly like that,
+	// and a slow server stops looking like it with its next frame. A silent link gets no new
+	// request while the pool has another (memberPool.pick) and is ended as soon as nothing
+	// waits on it (settle). Both under state.
+	heard  uint64
+	silent bool
 
 	// redialLock makes one dial at a time, so two callers that found the same dead connection
 	// do not open two. It guards nothing else, and it is a ctxMutex so a caller queued behind
@@ -80,11 +88,12 @@ func (l *link) up() bool {
 }
 
 // load is what the pool's pick needs from a link: how many requests are waiting for an answer
-// on it, whether its connection is up, and when its next redial may start.
-func (l *link) load() (pending int, up bool, dialAt time.Time) {
+// on it, whether its connection is up, when its next redial may start, and whether its
+// connection went silent.
+func (l *link) load() (pending int, up bool, dialAt time.Time, silent bool) {
 	l.state.Lock()
 	defer l.state.Unlock()
-	return len(l.pending), l.failure == nil && l.conn != nil, l.nextRedialAt
+	return len(l.pending), l.failure == nil && l.conn != nil, l.nextRedialAt, l.silent
 }
 
 // readLoop hands every reply frame to the request that is waiting for it. It exits when its
@@ -98,6 +107,10 @@ func (l *link) readLoop(conn net.Conn, reader *bufio.Reader) {
 			return
 		}
 		l.state.Lock()
+		if l.conn == conn {
+			l.heard++
+			l.silent = false
+		}
 		if l.conn == conn && !l.proven {
 			// The first frame is what proves the connection: only now may the redial ladder be
 			// forgotten, so a login the server accepts and then drops keeps its wait.
@@ -152,6 +165,17 @@ func (l *link) fail(conn net.Conn, reason error) {
 		_ = conn.Close()
 		return
 	}
+	waiters := l.endLocked(reason)
+	l.state.Unlock()
+	for _, waiter := range waiters {
+		close(waiter) // removed from the map by endLocked, so the reader can no longer send on it
+	}
+	_ = conn.Close()
+}
+
+// endLocked marks the current connection ended for reason and returns the waiters to wake, for
+// a caller that holds state and closes them and the connection once it has let go of it.
+func (l *link) endLocked(reason error) map[[16]byte]chan hoarddbwire.Frame {
 	if l.failure == nil {
 		// Marked, so a caller can tell a request that may have left from one that never did.
 		ended := &connectionEnded{reason: reason}
@@ -162,11 +186,7 @@ func (l *link) fail(conn net.Conn, reason error) {
 	}
 	waiters := l.pending
 	l.pending = map[[16]byte]chan hoarddbwire.Frame{}
-	l.state.Unlock()
-	for _, waiter := range waiters {
-		close(waiter) // removed from the map above, so the reader can no longer send on it
-	}
-	_ = conn.Close()
+	return waiters
 }
 
 // endedError is what a call gets once the connection is over.
@@ -233,22 +253,25 @@ func (l *link) goneLocked() error {
 // register records the waiter for id on the live connection. A connection that ended is
 // replaced first; a link that was closed, or a Client whose login a redial found rejected,
 // answers with that error. The request id is claimed for the whole Client before the pool picks
-// a link, so nothing checks it here.
-func (l *link) register(ctx context.Context, id [16]byte, waiter chan hoarddbwire.Frame) error {
+// a link, so nothing checks it here. It returns the connection the request is registered on and
+// how many frames that connection had delivered, which is what settle needs to tell a deadline
+// on a connection that went silent from one on a connection that is only slow.
+func (l *link) register(ctx context.Context, id [16]byte, waiter chan hoarddbwire.Frame) (net.Conn, uint64, error) {
 	for {
 		l.state.Lock()
 		if l.closed {
 			defer l.state.Unlock()
-			return l.goneLocked()
+			return nil, 0, l.goneLocked()
 		}
 		if l.failure == nil {
 			l.pending[id] = waiter
+			conn, heard := l.conn, l.heard
 			l.state.Unlock()
-			return nil
+			return conn, heard, nil
 		}
 		l.state.Unlock()
 		if err := l.redial(ctx); err != nil {
-			return err
+			return nil, 0, err
 		}
 	}
 }
@@ -375,6 +398,7 @@ func (l *link) dialOnce(ctx context.Context, patient bool) error {
 	}
 	l.conn, l.failure = conn, nil
 	l.proven = false
+	l.heard, l.silent = 0, false
 	l.lastDialErr = nil
 	l.client.passwordMinLength.Store(minLength)
 	l.client.reader.Add(1)
@@ -432,12 +456,13 @@ func (l *link) noteRedialFailureLocked() {
 // context carries the deadline: memberPool.roundtrip gives one to a context that has none.
 func (l *link) roundtrip(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte) (hoarddbwire.Frame, error) {
 	waiter := make(chan hoarddbwire.Frame, 1)
-	if err := l.register(ctx, id, waiter); err != nil {
+	conn, heard, err := l.register(ctx, id, waiter)
+	if err != nil {
 		return hoarddbwire.Frame{}, err
 	}
 
 	if err := l.write(ctx, hoarddbwire.Frame{Op: op, ID: id, Payload: payload}); err != nil {
-		l.forget(id)
+		l.settle(id, conn, heard, false)
 		return hoarddbwire.Frame{}, err
 	}
 	select {
@@ -447,16 +472,41 @@ func (l *link) roundtrip(ctx context.Context, op hoarddbwire.Opcode, id [16]byte
 		}
 		return frame, nil
 	case <-ctx.Done():
-		l.forget(id)
+		// A cancel says nothing about the connection; a deadline with no frame read since the
+		// request was registered is what a dead path looks like.
+		l.settle(id, conn, heard, errors.Is(ctx.Err(), context.DeadlineExceeded))
 		return hoarddbwire.Frame{}, &noAnswerError{cause: fmt.Errorf("ring: no answer to %s (request id %x) before the deadline, so the server may or may not have applied it. "+
 			"To retry a write safely, pass WithRequestID(%x): %w", op, id, id, ctx.Err())}
 	}
 }
 
-func (l *link) forget(id [16]byte) {
+// settle forgets a request that stopped waiting for its answer on conn, registered when conn had
+// delivered heard frames. unanswered says its deadline came after it was written: when the
+// connection has delivered no frame since, the link is marked silent. A silent connection that
+// nothing waits on any more is ended here, in the critical section that finds it idle, so the
+// next request dials a new one instead of waiting out its own deadline on a path that drops
+// packets without closing (which the kernel can take minutes to give up). Another caller's
+// request is never ended by this: while one waits, the connection stays.
+func (l *link) settle(id [16]byte, conn net.Conn, heard uint64, unanswered bool) {
 	l.state.Lock()
 	delete(l.pending, id)
+	if l.conn != conn || l.failure != nil {
+		l.state.Unlock()
+		return
+	}
+	if unanswered && l.heard == heard {
+		l.silent = true
+	}
+	if !l.silent || len(l.pending) > 0 {
+		l.state.Unlock()
+		return
+	}
+	waiters := l.endLocked(fmt.Errorf("ring: the connection to %s delivered nothing between a request and its deadline, so it was ended; the next request dials again", l.addr))
 	l.state.Unlock()
+	for _, waiter := range waiters {
+		close(waiter)
+	}
+	_ = conn.Close()
 }
 
 // writeStallFloor is the shortest time a socket write is given, and the reason a caller's
