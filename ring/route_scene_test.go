@@ -42,6 +42,8 @@ type sceneMember struct {
 	logins             atomic.Int64
 	// refuseTopology makes the member refuse the topology request.
 	refuseTopology atomic.Bool
+	// holdTopology makes the member leave the topology request unanswered.
+	holdTopology atomic.Bool
 
 	// onGetMany, when set, sees each get-many frame before the fake does; when it returns true the
 	// fake never sees the frame (the hook answered it, or closed the connection under it).
@@ -111,6 +113,7 @@ func (m *sceneMember) handle(conn *fakeConn, frame hoarddbwire.Frame) {
 	fixture, moved := m.fixture, m.moved
 	m.lock.Unlock()
 	switch {
+	case m.holdTopology.Load():
 	case m.refuseTopology.Load():
 		conn.refuse(frame, ringwire.CodeUnavailable, "the scene refuses the topology request")
 	case request.Epoch == 4 && request.StateSeq == 9 && !moved:

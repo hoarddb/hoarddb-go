@@ -16,6 +16,7 @@ package ring
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -70,7 +71,8 @@ func (c *Client) newRouteView(topology *Topology) *routeView {
 
 // routingView is the view the Client routes with, fetched from the dialled node the first time it
 // is asked for. It returns nil when there is none: the fetch failed, or failed less than
-// viewRetryEvery ago, or ctx ended while another caller was fetching. A caller with no view sends
+// viewRetryEvery ago, or ctx ended while another caller was fetching. A fetch that ended because
+// its caller cancelled is not a failure of the node and is tried again by the next caller. A caller with no view sends
 // its request to the dialled node.
 func (c *Client) routingView(ctx context.Context) *routeView {
 	if view := c.view.Load(); view != nil {
@@ -88,7 +90,12 @@ func (c *Client) routingView(ctx context.Context) *routeView {
 	}
 	topology, err := c.Topology(ctx, nil)
 	if err != nil {
-		c.viewRetryAt = time.Now().Add(viewRetryEvery)
+		// A caller that cancelled its own call says nothing about the node: the next caller
+		// fetches. Every other failure, a caller's deadline included, waits, so a node that
+		// is slow to answer does not cost each call its whole deadline.
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			c.viewRetryAt = time.Now().Add(viewRetryEvery)
+		}
 		return nil
 	}
 	view := c.newRouteView(topology)

@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **A call cancelled during the first topology request no longer turns routing off.** The request runs under
+  the context of whichever call asks first, and when that caller cancelled, every call for the next 5 seconds
+  went through the dialled node. The next call now asks again. A request that fails or meets a deadline still
+  waits 5 seconds, as before.
 - **`AlterBucket` refuses an added field with `Aggregates` or an `ExpirePath`.** An alter carries a field's
   name, type and `Of` only, so the aggregates and the expiry path were left out and the call returned the
   altered bucket as if they were declared. It now returns an error before anything is sent, naming the field.

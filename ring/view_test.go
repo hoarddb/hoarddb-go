@@ -15,8 +15,10 @@
 package ring
 
 import (
+	"context"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestTheViewIsFetchedOnceAndDialsNothing: the Client fetches the view it routes with once, from
@@ -82,6 +84,33 @@ func TestAFailedViewFetchIsNotRetriedAtOnce(t *testing.T) {
 	}
 	if asked := scene.topologyAsked("node-a"); len(asked) != 1 {
 		t.Fatalf("the dialled node saw %d topology requests, want 1: a failed fetch waits %v before the next", len(asked), viewRetryEvery)
+	}
+}
+
+// TestACancelledViewFetchDoesNotTurnRoutingOff: the first fetch runs under the context of the
+// call that happened to ask first. When that caller gives up, the node did not fail: holding the
+// retry time for it sent every other caller's request through the dialled node for
+// viewRetryEvery, on a cluster whose routing works.
+func TestACancelledViewFetchDoesNotTurnRoutingOff(t *testing.T) {
+	scene := newRouteScene(t)
+	scene.members["node-a"].holdTopology.Store(true)
+	ctx, cancel := context.WithCancel(testContext(t))
+	fetched := make(chan *routeView, 1)
+	go func() { fetched <- scene.client.routingView(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(scene.topologyAsked("node-a")) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the topology request never reached the dialled node")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if view := <-fetched; view != nil {
+		t.Fatal("a cancelled fetch returned a view")
+	}
+	scene.members["node-a"].holdTopology.Store(false)
+	if view := scene.client.routingView(testContext(t)); view == nil {
+		t.Fatalf("the next caller got no view: one caller's cancelled fetch turned routing off for %v", viewRetryEvery)
 	}
 }
 
