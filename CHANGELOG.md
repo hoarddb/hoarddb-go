@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **A reply that says found without exactly one element is an error, not `ErrNotFound`.** `Get`,
+  `GetExpanded`, `StoreGet`, `Pop` and `Take` reported "not found" for such a reply, so a program was told a
+  document did not exist, or that a pop removed nothing, when the server had said the opposite. The error now
+  says what the server sent, and for `Pop` and `Take` it counts as an unknown outcome.
 - **A connection that delivers nothing between a request and its deadline is not used for the next call.** It
   gets no new request while the pool has another link, and it is closed as soon as no request waits on it, so
   the next call dials again. A network path that drops packets without closing made every call meet its

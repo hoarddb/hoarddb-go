@@ -99,10 +99,14 @@ func (b *Bucket) StoreGet(ctx context.Context, id, field, key string) (bson.Raw,
 	if err != nil {
 		return nil, err
 	}
-	if reply.Found == nil || !*reply.Found || len(reply.Elements) != 1 {
+	element, found, err := foundOne(reply)
+	if err != nil {
+		return nil, fmt.Errorf("ring: reading key %q of field %q of %q in bucket %s: %w", key, field, id, b.where(), err)
+	}
+	if !found {
 		return nil, fmt.Errorf("ring: field %q of %q in bucket %s has no key %q. List the keys with StoreList: %w", field, id, b.where(), key, ErrNotFound)
 	}
-	return bson.Raw(reply.Elements[0]), nil
+	return element, nil
 }
 
 // StoreList reads one page of a store field, limit elements at most (0 means 100, the

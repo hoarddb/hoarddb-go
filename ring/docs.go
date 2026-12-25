@@ -44,10 +44,14 @@ func (b *Bucket) readDocument(ctx context.Context, id string, class byte, fields
 	if err != nil {
 		return nil, err
 	}
-	if reply.Found == nil || !*reply.Found || len(reply.Elements) != 1 {
+	element, found, err := foundOne(reply)
+	if err != nil {
+		return nil, fmt.Errorf("ring: reading document %q of bucket %s: %w", id, b.where(), err)
+	}
+	if !found {
 		return nil, fmt.Errorf("ring: no document %q in bucket %s. Insert it first, or list the ids with List: %w", id, b.where(), ErrNotFound)
 	}
-	return bson.Raw(reply.Elements[0]), nil
+	return element, nil
 }
 
 // GetFields is Get returning only _id_ and the named scalar fields, in field-id order. A
@@ -87,13 +91,17 @@ func (b *Bucket) GetExpanded(ctx context.Context, id string, fields []string, ex
 	if err != nil {
 		return nil, nil, err
 	}
-	if reply.Found == nil || !*reply.Found || len(reply.Elements) != 1 {
+	element, found, err := foundOne(reply)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ring: reading document %q of bucket %s: %w", id, b.where(), err)
+	}
+	if !found {
 		return nil, nil, fmt.Errorf("ring: no document %q in bucket %s, or its expansion did not match the where. Insert it first, or list the ids with List: %w", id, b.where(), ErrNotFound)
 	}
 	if len(reply.Expanded) == 1 {
 		expanded = bson.Raw(reply.Expanded[0])
 	}
-	return bson.Raw(reply.Elements[0]), expanded, nil
+	return element, expanded, nil
 }
 
 // storeVerb sends one push, pop, put, inc or take on a store field of document id.
@@ -378,10 +386,29 @@ func (b *Bucket) removed(reply ringwire.RingReply, id, field, what string) (bson
 	if b.batch != nil {
 		return nil, nil // queued on a Batch: the element comes back in its BatchAnswer
 	}
-	if reply.Found == nil || !*reply.Found || len(reply.Elements) != 1 {
+	element, found, err := foundOne(reply)
+	if err != nil {
+		// The server answered, so the pop or take may have removed an element this client cannot hand back.
+		return nil, fmt.Errorf("ring: %s of field %q of %q in bucket %s: %w", what, field, id, b.where(), err)
+	}
+	if !found {
 		return nil, fmt.Errorf("ring: %s of field %q of %q in bucket %s found nothing: %w", what, field, id, b.where(), ErrNotFound)
 	}
-	return bson.Raw(reply.Elements[0]), nil
+	return element, nil
+}
+
+// foundOne is the one element of a reply to a request for one thing, and whether the reply says
+// it was found. A reply that says found and carries no element, or more than one, is not "not
+// found": the server said the opposite, so it is a reply this client cannot read
+// (unreadableReply), never ErrNotFound.
+func foundOne(reply ringwire.RingReply) (element bson.Raw, found bool, err error) {
+	if reply.Found == nil || !*reply.Found {
+		return nil, false, nil
+	}
+	if len(reply.Elements) != 1 {
+		return nil, true, &unreadableReply{cause: fmt.Errorf("the server said found and sent %d elements where exactly one belongs. Check that the server is a hoarddb server of this version", len(reply.Elements))}
+	}
+	return bson.Raw(reply.Elements[0]), true, nil
 }
 
 // Pop removes and returns the next element of a fifoStore (the oldest) or lifoStore (the
