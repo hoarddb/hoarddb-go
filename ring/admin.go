@@ -236,11 +236,20 @@ type AlterChange struct {
 // AlterBucket adds and drops fields of bucket name in database and returns the declaration
 // in force afterwards, which it also caches as the bucket's header. Adding a field rewrites no
 // document; a dropped field's values are deleted in the background and read as unset at once.
-// A field's type never changes (INVALID_ARGUMENT). It is safe to repeat: the same alter run
+// A field's type never changes (INVALID_ARGUMENT), and an added field with Aggregates or an
+// ExpirePath is refused before anything is sent, because an alter cannot declare them. It is safe to repeat: the same alter run
 // again changes nothing, and run after an interrupted one it finishes that one.
 func (c *Client) AlterBucket(ctx context.Context, database, name string, change AlterChange) (BucketInfo, error) {
 	added := make([]ringwire.RingAdminField, len(change.Add))
 	for i, field := range change.Add {
+		// An alter carries a field's name, type and "of" only: sending the field without the
+		// rest would report success for aggregates or an expiry that were never declared.
+		if len(field.Aggregates) > 0 {
+			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with aggregates: an alter adds a field's name, type and of only, and nothing was sent. Declare the aggregates when the bucket is created (CreateBucket), or add the field without them", database, name, field.Name)
+		}
+		if field.ExpirePath != "" {
+			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with ExpirePath %q: an alter adds a field's name, type and of only, and nothing was sent. Declare the expiry path when the bucket is created (CreateBucketExpiring), or add the field without it", database, name, field.Name, field.ExpirePath)
+		}
 		added[i] = ringwire.RingAdminField{Name: field.Name, Type: field.Type, Of: field.Of}
 	}
 	dropped := change.Drop

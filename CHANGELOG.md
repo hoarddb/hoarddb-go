@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- **`AlterBucket` refuses an added field with `Aggregates` or an `ExpirePath`.** An alter carries a field's
+  name, type and `Of` only, so the aggregates and the expiry path were left out and the call returned the
+  altered bucket as if they were declared. It now returns an error before anything is sent, naming the field.
+  Declare them when the bucket is created, or add the field without them.
 - **A reply that says found without exactly one element is an error, not `ErrNotFound`.** `Get`,
   `GetExpanded`, `StoreGet`, `Pop` and `Take` reported "not found" for such a reply, so a program was told a
   document did not exist, or that a pop removed nothing, when the server had said the opposite. The error now
