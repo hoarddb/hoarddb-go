@@ -165,7 +165,8 @@ func backoffDelay(failures int) time.Duration {
 //   - Everything else is sent once and the refusal is the caller's. alter_database changes the
 //     replication factor, and a repeat after an unknown outcome could answer "already at N" and
 //     hide the first result. alter_bucket and drop_bucket wait until their idempotence is stated
-//     (a drop of a recreated name drops the new bucket). The membership verbs change who the
+//     (a drop of a recreated name drops the new bucket), and drop_database is never repeated for
+//     the same reason: the name is free at once, so a repeat could drop a new database. The membership verbs change who the
 //     cluster is, the seeding verbs act on a node's pull state, finalize cannot be undone and its
 //     outcome after a lost reply is read from the cluster version (the CLI's repeat is safe: a
 //     finalize that did commit is answered "already runs version"), and an account change carries a
@@ -177,6 +178,7 @@ func adminRepeats(cmd string) bool {
 		ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
 		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
 		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase,
+		ringwire.AdminShowClusterSettings, ringwire.AdminShowMembers,
 		ringwire.AdminDumpKeepalive, ringwire.AdminDumpClose:
 		return true
 	}
@@ -189,7 +191,7 @@ func adminRepeats(cmd string) bool {
 func adminWrites(cmd string) bool {
 	switch cmd {
 	case ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterDatabase,
-		ringwire.AdminAlterBucket, ringwire.AdminDropBucket,
+		ringwire.AdminAlterBucket, ringwire.AdminDropBucket, ringwire.AdminDropDatabase,
 		ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave,
 		ringwire.AdminRemoveNode, ringwire.AdminReplaceNode,
 		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminFinalize, ringwire.AdminAlterCluster,

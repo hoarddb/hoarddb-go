@@ -10,13 +10,13 @@ vectors (`testdata/driver-vectors/v1.json`) win where they disagree with this pa
 - **TCP + TLS, TLS 1.3 minimum.** There is no plaintext mode and none may be offered.
 - **ALPN is mandatory: offer exactly `hoarddb/1`.** The server re-checks the negotiated protocol after
   the handshake and refuses any other value, including none (a client that offers no ALPN at all). The
-  refusal is an `OpError` `UNSUPPORTED_VERSION` with an all-zero request ID, then close (section 8).
+  refusal is an `OpError` `UNSUPPORTED_VERSION` with an all-zero request ID, then close (section 7).
 - **Default driver port: 7433.** A URI with no port means 7433.
 - **The server binary listens on loopback (`127.0.0.1:7433`) by default.** The container image listens
   on every interface; what is reachable is decided by which ports are published. Say so in an
   "unreachable" message: a developer whose connection is refused from another machine meets it.
-- The internode port (by default the ring port plus one, `4434`) is for nodes, not drivers. A
-  node-to-node opcode sent on the driver port is refused.
+- Nodes talk to each other on the cluster peer port (by default the ring port, `4433`), never on the
+  driver port: a node-to-node opcode sent on the driver port is refused.
 - The server's certificate is self-signed ed25519; there is no certificate authority and no hostname in
   it. Trust is by key fingerprint: `trust.md`.
 
@@ -39,7 +39,7 @@ Every message, in both directions, is one frame:
   the requests in flight on that connection. The server echoes it verbatim on the response. Correlate by
   it always, even with one request in flight: a response whose ID matches no request in flight is a
   protocol violation, and the connection is torn down, not guessed at. **One exception:** a
-  connection-level refusal (section 8) carries an **all-zero** request ID and is followed by a close;
+  connection-level refusal (section 7) carries an **all-zero** request ID and is followed by a close;
   read it as the answer to whatever was in flight.
 - **What the server does with a bad frame.**
   - A length word over 32 MiB is **answered**: the server reads the opcode and request ID and writes an
@@ -52,7 +52,7 @@ Every message, in both directions, is one frame:
   - So a driver **refuses an oversize frame itself, before writing a byte of it**, with a local
     `INVALID_ARGUMENT` error that gives the arithmetic (`1 + 16 + payload` against 33,554,432). The
     server's answer exists for clients that do not.
-- **Payloads are BSON documents**, except that `RING_KEYED`, `RING_BATCH` and `RING_GET_MANY` start with a binary prologue (section 11.2). An empty payload is legal
+- **Payloads are BSON documents**, except that `RING_KEYED`, `RING_BATCH` and `RING_GET_MANY` start with a binary prologue (section 10.2). An empty payload is legal
   (`PING` carries none; `PONG` answers with an empty payload: the transport answers it before any handler runs).
 
 ## 3. BSON payload rules
@@ -64,7 +64,7 @@ Every message, in both directions, is one frame:
   is what it is; a driver pins every name in its own request and response types.
 - **Decode any numeric width** for the integer fields of the admin and auth documents. The server sends
   `int32` or `int64` depending on the field and may change width within the range a field holds. For the
-  ring request and reply documents of section 11.1 the vectors fix the widths (`limit` is `int32`,
+  ring request and reply documents of section 10.1 the vectors fix the widths (`limit` is `int32`,
   `epoch` and `state_seq` `int64`), and a codec refuses a widened integer.
 - **Ignore fields you do not know.** The server adds optional fields to answers without a protocol
   version change. A decoder that fails on an unknown field breaks on the next server release.
@@ -93,39 +93,40 @@ place of the success opcode. The opcodes a driver sends:
 | `AUTH` | 01 | `AUTH_CHALLENGE` 05, or `AUTH_FAIL` 03 | client-first / server-first (`auth.md` section 1) |
 | `AUTH_PROOF` | 06 | `AUTH_OK` 02, or `AUTH_FAIL` 03 | client-final / auth response with `server_final` (`auth.md` section 1) |
 | `PING` | A0 | `PONG` A1 | (empty) |
-| `RING_LIST` | DA | `RING_REPLY` DF | section 11.1 |
-| `RING_COUNT` | DB | `RING_REPLY` DF | section 11.1 |
-| `RING_KEYED` | DC | `RING_REPLY` DF | section 11.3 and 11.4 |
-| `RING_ADMIN` | DD | `RING_REPLY` DF | section 11.1 |
-| `RING_TOPOLOGY` | DE | `RING_REPLY` DF | section 11.6 |
-| `RING_BATCH` | E0 | `RING_REPLY` DF | section 11.8 |
-| `RING_GET_MANY` | E1 | `RING_REPLY` DF | section 11.1 |
+| `RING_LIST` | DA | `RING_REPLY` DF | section 10.1 |
+| `RING_COUNT` | DB | `RING_REPLY` DF | section 10.1 |
+| `RING_KEYED` | DC | `RING_REPLY` DF | section 10.3 and 10.4 |
+| `RING_ADMIN` | DD | `RING_REPLY` DF | section 10.1 |
+| `RING_TOPOLOGY` | DE | `RING_REPLY` DF | section 10.6 |
+| `RING_BATCH` | E0 | `RING_REPLY` DF | section 10.8 |
+| `RING_GET_MANY` | E1 | `RING_REPLY` DF | section 10.1 |
 
 The ring opcodes carry every verb a driver needs: databases and buckets (`RING_ADMIN`), documents and
 stores (`RING_KEYED`, `RING_BATCH`, `RING_GET_MANY`), listing and counting (`RING_LIST`, `RING_COUNT`) and
-routing (`RING_TOPOLOGY`). Section 11 has the bytes and `operations.md` the meaning of each verb.
+routing (`RING_TOPOLOGY`). Section 10 has the bytes and `operations.md` the meaning of each verb.
 
-**Outside the application API** (the vectors do not cover them; user administration is vectored as
-`RING_ADMIN`'s user commands in the `ring` group, `testing.md` section 1.2): `CLUSTER_ADD` 97, `MIGRATE` 98
-and `CLUSTER_REMOVE` 99 are operator triggers; `DUMP_START`/`DUMP_CHUNK`/`DUMP_DONE` A5 to A7 and
-`RESTORE_START`/`RESTORE_CHUNK`/`RESTORE_DONE` A8 to AA are the backup, root only. User administration
-with a client-derived Argon2id credential (never a plaintext password) is `auth.md` sections 6 and 7.
+**Outside the application API.** The earlier cluster engine's operator opcodes and the earlier
+single-engine backup opcodes are not driver verbs: a ring node refuses them with `INVALID_ARGUMENT` and
+says it has no earlier cluster mode or runs in ring mode. User administration with a client-derived
+credential (never a plaintext password) is `auth.md` sections 6 and 7; its commands are vectored in the
+`ring` group (`testing.md` section 1.2).
 
 **Never sent by a driver.** Node-to-node opcodes are refused on the driver port by name, with
-`INVALID_ARGUMENT` echoing the request ID, and the connection is then closed: `GOSSIP` 90, `REPL_PUSH`
-91, `REPL_ACK` 92, `MIGRATE_START`/`DATA`/`DONE` 93 to 95, `CLUSTER_PROPOSE` 96, `CLUSTER_PROBE`/`CLUSTER_PROBE_REPLY` 9A and 9B, `VERSIONED_GET` 9D,
-`MEMBERSHIP_CHANGE` 9E, `STREAM_OPEN`/`DATA`/`END`/`ACK` B0 to B3, `AUTH_CONFIG_PUSH`/`ACK` C4 to C5.
-**Reserved**: `0x04`. Any other byte is answered `INTERNAL` ("no authorization rule is declared for opcode
-... (default deny)").
+`INVALID_ARGUMENT` echoing the request ID, and the connection is then closed. The ring's own channels use
+`REPL_PUSH` 91 and `REPL_ACK` 92 (data and seed) and `CLUSTER_PROBE` 9A and `CLUSTER_PROBE_REPLY` 9B
+(control and identity).
+**Reserved**: `0x04`. Any other byte a build does not run is answered `UNSUPPORTED_VERSION`, with the
+opcode, the node's build and the upgrade in the text (it begins "no authorization rule is declared for
+opcode ... (default deny)" or "unsupported opcode ...").
 
-## 6. Capabilities
+## 5. Capabilities
 
 `AUTH_OK` carries `capabilities[]`. A driver records the list at AUTH and **ignores strings it does not
 know**. The server advertises `pipelining`, `get_fast`, `write_concern`, `consistent_get`,
 `bucket_rf`, `query_pipelining` and `batch`; the ring opcodes need no capability, and there is none for
 the write outcome: read the fields when they are present (`errors.md`).
 
-## 7. Concurrency on one connection
+## 6. Concurrency on one connection
 
 - The server reads ahead up to **16 frames or 1 MiB** per connection (operator-tunable) and runs each
   admitted frame **concurrently**. With more than one request in flight, **neither response order nor
@@ -140,7 +141,7 @@ the write outcome: read the fields when they are present (`errors.md`).
 - `RING_LIST` and `RING_COUNT` read every document of a bucket, so they can be slow. Keep
   latency-sensitive keyed reads and long listings on **separate connections**.
 
-## 8. Refusals at the connection level
+## 7. Refusals at the connection level
 
 These complete the TLS handshake, send exactly one `ERROR` frame with an **all-zero request ID**, and
 close:
@@ -149,15 +150,16 @@ close:
   fatal to a pool**: back off that one dial; the connections already open are fine.
 - `UNSUPPORTED_VERSION` (`0x0A`): ALPN not served (section 1).
 
-Any non-`AUTH` request before AUTH succeeds is answered `NOT_AUTHENTICATED` (`0x0C`), "connection not
-authenticated; send AUTH first", and the connection stays open. `PING` is answered before AUTH, so a
-pre-authentication liveness probe is legal.
+Any request but the two login frames before AUTH succeeds is answered `NOT_AUTHENTICATED` (`0x0C`),
+"connection not authenticated; send AUTH first", and the connection stays open. `PING` is one of them:
+a driver pings only connections it has logged in, and a connection that has not logged in is closed
+at the server's login deadline whatever it sends.
 
 The server closes every live connection of a user who is dropped or disabled. A pooled connection can
 therefore disappear for an authorization reason, not a network one; the next login on a new connection
 says why (`auth.md` section 8).
 
-## 9. Timeouts, heartbeats, budgets
+## 8. Timeouts, heartbeats, budgets
 
 Server defaults (operator-tunable; a driver does not read them from the server):
 
@@ -176,7 +178,7 @@ Server defaults (operator-tunable; a driver does not read them from the server):
   deadline a driver hangs forever on a dropped connection.
 - Do not run a single request that can take longer than the idle timeout on an otherwise silent connection.
 
-## 10. Size limits
+## 9. Size limits
 
 A driver enforces **only the frame limit** itself and passes the server's refusal through for the rest:
 
@@ -184,10 +186,11 @@ A driver enforces **only the frame limit** itself and passes the server's refusa
 |---|---|---|
 | Frame | 32 MiB (33,554,432 bytes), fixed | refused by the driver before sending (section 2) |
 | A request before AUTH succeeds | 64 KiB, fixed | `INVALID_ARGUMENT`, then the server closes the connection |
-| A document | no limit of its own: it and everything else in its request stay under the frame limit | `INVALID_ARGUMENT` |
-| One `RING_BATCH` or `RING_GET_MANY` | 255 operations, fixed | refused by the driver before sending; the server refuses the frame with `INVALID_ARGUMENT`, nothing written |
-| The answers of one batch | 16 MiB kept whole | answers past the budget are not kept whole; error answers are always kept (section 11.8) |
+| A document | at most 16 MiB less 64 KiB (16,711,680 bytes) | `INVALID_ARGUMENT`, nothing written: a write carrying more values, or an update or upsert that would leave a document over it, is refused; a write that does not grow a document is not refused |
+| One `RING_BATCH` or `RING_GET_MANY` | 255 operations per frame, fixed | a driver either refuses more before sending or cuts it into frames of 255; the server refuses a malformed frame with `INVALID_ARGUMENT`, nothing written |
+| The answers of one batch | 16 MiB kept whole | answers past the budget are not kept whole; error answers are always kept (section 10.8) |
 | One page of `RING_LIST` | 100 documents by default, at most 10,000 and at most 16 MiB | the page ends early and its cursor continues from there |
+| One page of a sorted `RING_LIST` | 100 documents by default, at most 1,000 | `INVALID_ARGUMENT` naming the maximum |
 | One page of a store list | 1 to 1000 elements | `INVALID_ARGUMENT` |
 | A peek | 1 to 100 elements | `INVALID_ARGUMENT` |
 | Any response frame | 32 MiB, fixed | replaced by `RESULT_TOO_LARGE` echoing the request ID: ask for a smaller page, project fewer fields, or narrow the filter |
@@ -195,16 +198,16 @@ A driver enforces **only the frame limit** itself and passes the server's refusa
 | A field name | 1 to 255 bytes, fixed | the create or alter is refused |
 | A user name | 1 to 1021 bytes of UTF-8, no control character, fixed | the command is refused |
 
-## 11. Ring opcodes (0xDA to 0xE1)
+## 10. Ring opcodes (0xDA to 0xE1)
 
 The entry-ring client wire: seven opcodes a driver sends to a ring node, and `RING_REPLY`, their success reply.
 The vector group `ring` in `testdata/driver-vectors/v1.json` pins the bytes.
 
 The frame (section 2: 22-byte header, 32 MiB cap), TLS and `AUTH` are unchanged, and `AUTH` comes before any
-ring opcode. A refusal is never a `RING_REPLY`: it is `ERROR` (`0xA2`) with the payload of section 11.5,
+ring opcode. A refusal is never a `RING_REPLY`: it is `ERROR` (`0xA2`) with the payload of section 10.5,
 so the opcode tells success from refusal.
 
-### 11.1 The ring opcode table
+### 10.1 The ring opcode table
 
 | Request | Hex | Success reply | Payload |
 |---|---|---|---|
@@ -217,34 +220,103 @@ so the opcode tells success from refusal.
 | `RING_GET_MANY` | E1 | `RING_REPLY` DF | prologue + count + keys |
 | `RING_REPLY` | DF | (the success reply of the other seven) | BSON, matched by request ID |
 
-**`RING_LIST`** takes BSON `{database, bucket, filter?, fields?, limit?, cursor?, epoch?, local?,
-expand?, snapshot?}`, in that member order and with no prologue (the epoch is a BSON field). It replies `{entries,
-more?, cursor?, epoch, state_seq}`, where `entries` is a concatenation of `[slot:2 BE][uvarint
+**`RING_LIST`** takes BSON `{database, bucket, filter?, fields?, sort?, by?, range?, reverse?, limit?,
+cursor?, epoch?, local?, expand?, snapshot?}`, in that member order and with no prologue (the epoch is a BSON field). It replies `{entries,
+more?, cursor?, scanned?, kinds?, epoch, state_seq}`, where `entries` is a concatenation of `[slot:2 BE][uvarint
 idlen][encID][uvarint bodylen][body]` records. Read-only. `fields` is a non-empty array of strings, each
-name once, written between `filter` and `limit`; `local`, `expand` and `snapshot` are the read options of
-section 11.3, written last in the order above.
+name once, written between `filter` and `limit`; `sort` sits after `fields`, and `by`, `range` and `reverse`
+after `sort` and before `limit`; `local`,
+`expand` and `snapshot` are the read options of section 10.3, written last in the order above.
 
-**`RING_COUNT`** takes BSON `{database, bucket, filter?}` and nothing else (a count takes no limit). It
-replies `{count, epoch, state_seq}`, with `count` an int64. Read-only.
+`sort` is an optional BSON array of 1 to 4 documents, each of exactly one member mapping a field name
+(1 to 255 bytes of UTF-8, none twice) to int32 `1` ascending or `-1` descending. Absent `sort` is the
+earlier request byte for byte. A sorted list's limit is at most 1,000 and its page carries `scanned`, the
+documents read (saturating at 2,147,483,647); it never carries `skipped`. Its cursor is version 3: `0x03 ‖ database id:8 ‖ bucket id:8 ‖ nkeys:1 ‖
+(field_id:2 ‖ dir:1) × nkeys ‖ (len:2 ‖ sort bytes) × nkeys ‖ uvarint idlen ‖ encoded id ‖ crc32c:4`,
+big-endian, 30 to 5,164 bytes, with `dir` 0x01 ascending and 0xFF descending. The cursor
+bound of a list request, and of a reply that carries `scanned` without `skipped`, is 5,164 bytes; a version 3 cursor given to a plain list is `INVALID_ARGUMENT` saying it continues
+a sorted list and this list has no sort.
+
+Entries of a sorted page are in the order of the sort, not of their slots, and are the whole bucket's
+through any member; a list with no `sort` stays the asked member's share. `sort` needs cluster version 9
+and is not taken with `expand` or `snapshot`. The refusals are in `errors.md` section 9.
+
+`by` names an index to read by: an ordered index the bucket declares (`describe_bucket` lists them) or a
+global index of the database (`show_indexes` lists them). The two never share a name, so the name means one
+index; a bucket's own index is looked for first. A read by a bucket's own ordered index takes `filter`,
+`range` and `reverse` in the forms below, and its cursor is version 2 and opaque. The rest of this section
+is the read by a global index. Its name is 1 to 1,015 bytes of UTF-8, and it needs cluster version 9.
+With it:
+
+- `bucket` is one bucket of the index, or the empty string to read every bucket of it. A read of every
+  bucket replies `kinds`, an array of strings naming the bucket of each document of the page, in page order.
+- `filter` must give the index's first field. It may also give the next fields, in the index's order, with
+  none skipped. Each is an equality.
+- `range` is optional: one document `{<field>: {from?: <value>, to?: <value>}}`, both bounds inclusive, or
+  `{<field>: {prefix: <string>}}` on a string field. `<field>` is the index field right after the ones
+  `filter` gives. A bound is one value of that field, at most 1,024 bytes once encoded.
+- `reverse` is an optional boolean, written only when true: the page is in the index's order backwards.
+- The page is in the index's order: its fields after the first, each in its declared direction, then the
+  bucket's place in the index, then the encoded `_id_`.
+- The cursor is version 4: `0x04 ‖ database id:8 ‖ index bucket id:8 ‖ reverse:1 ‖ kind:1 ‖ partition:4 ‖
+  len:2 ‖ key tail ‖ crc32c:4`, big-endian. Treat it as opaque. It continues only a list with the same
+  database, index, direction, bucket and first-field value; any other list answers `INVALID_ARGUMENT`.
+- `sort`, `local`, `expand` and `snapshot` are not taken with a `by` that names a global index, and `range`
+  and `reverse` are not taken without `by`.
+
+Absent `by`, `range` and `reverse` is the earlier request byte for byte.
+
+**`RING_COUNT`** takes BSON `{database, bucket, filter?, by?, range?}` and nothing else (a count takes no
+limit). It replies `{count, epoch, state_seq}`, with `count` an int64. Read-only. `by` and `range` are
+`RING_LIST`'s. A count by an index is exact: one that would examine more index entries than the server's
+`query.global_index_count_max_entries` (100,000 by default) answers `RESULT_TOO_LARGE` and counts nothing.
 
 **`RING_KEYED`** takes the prologue (20 bytes), a class byte and the 40-byte header, then the class form
-(section 11.3). It replies with the keyed reply of section 11.4.
+(section 10.3). It replies with the keyed reply of section 10.4.
 
 **`RING_ADMIN`** takes one BSON command document `{cmd, ...}` and replies with a body of its own per
 command. Not a read. The commands: `create_database`, `create_bucket`, `describe_bucket`,
 `show_buckets`, `show_databases`, `describe_database`, `describe_node`, `alter_database`,
-`sync_database`, `alter_bucket`, `drop_bucket`, `seeding_status`, `seeding_retry`, `seeding_forget`, the upgrade commands
-`upgrade_status` and `finalize`, the cluster setting command `alter_cluster`, the dump session commands
+`sync_database`, `alter_bucket`, `drop_bucket`, `drop_database`, `seeding_status`, `seeding_retry`, `seeding_forget`, the upgrade commands
+`upgrade_status` and `finalize`, the cluster setting commands `alter_cluster` and
+`show_cluster_settings`, the member read `show_members`, the dump session commands
 `dump_open`, `dump_keepalive` and `dump_close`, the membership commands `join`, `promote`, `remove_node` and
 `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`,
-`revoke_role`, `show_users` and `describe_user`. `drop_bucket` carries `confirm`, the bucket's name
+`revoke_role`, `show_users` and `describe_user`, and the global index commands `create_global_index`,
+`describe_global_index`, `show_indexes` and `drop_global_index`. `drop_bucket` carries `confirm`, the bucket's name
 again, written right after `bucket` and before `expect_bucket_id`; a drop without it or with another
-name is refused and nothing is dropped. `remove_node` and `replace_node` take the optional
+name is refused and nothing is dropped. `drop_database` takes `database` and `confirm`, the database's
+name again, under the same rule, and answers `{database_id, state, grants_kept, logins_kept}`: the name is
+free at once, and the grants that named the database stay. A driver sends it once and never repeats it by
+itself. `create_global_index` is `{cmd, database, name, kinds}`, where each
+element of `kinds` is `{bucket, fields, desc?}`: `fields` lists the bucket's component fields in order and
+`desc` the ones among them that sort descending, left out when none does. Its reply and the reply of
+`describe_global_index {cmd, database, name}` are `{cmd, name, state, kinds}`; the describe adds `node_id`,
+`pending` (int64) and `pending_more`, each left out when zero. `show_indexes {cmd, database, limit?, cursor?}`
+answers `{cmd, indexes[{name, state, buckets}], more?, cursor?}`. `drop_global_index` is
+`{cmd, database, name, confirm}`, `confirm` being the index's name again, and answers
+`{cmd, name, state: "dropped"}`. `remove_node` and `replace_node` take the optional
 `accept_loss`, written only when true (a request that writes it as `false` is refused). `finalize`
-takes `to`, an int32 from 1 to 255. `alter_cluster` takes `set`, a document holding exactly
-`stale_reads` as a boolean, and answers `{node_id, state_seq, settings[{key, value, was, default, source}]}`;
-it needs the `cluster-manager` role on every database (vector rows `ring admin: turn stale_reads on`, `ring admin: turn stale_reads off` and `ring admin refused: alter cluster ...`). `alter_database` takes exactly one of `rf`, which only raises the
-replication factor, and `durability`, which only accepts `durable` and makes a buffered database durable
+takes `to`, an int32 from 1 to 255. `alter_cluster` takes `set`, a document of settings and their new
+values, and `reset`, an array of the names of settings that return to their defaults. Each is left out when it is
+empty, at least one is present, no setting is in both, and the names in each follow the order of the reply's rows. The
+change is applied whole or not at all, needs cluster version 9 and, when every setting already holds its value,
+commits nothing and still succeeds (vector rows `ring admin: alter_cluster ...`). It answers
+`{node_id, state_seq, settings[{key, value, was, default, source}]}` with one row for each of the eight committed settings, in the order `stale_reads`, `heartbeat_ms`, `step_down_ms`,
+`failover_ms`, `dead_ms`, `probe_interval_ms`, `probe_timeout_ms`, `probe_failures`. `value`, `was` and `default`
+are a boolean for `stale_reads`, an int32 for `probe_failures` and an int64 for the rest; `was` equals `value` for a
+setting the statement did not change, and `source` is `set` when `value` differs from `default`. `show_cluster_settings`
+takes no member besides `cmd`, answers the same rows without `was` from the state the answering node has applied, and is
+open to any session with an identity (vector row `ring admin: show_cluster_settings`). `show_members`
+takes no member besides `cmd` and answers `{node_id, state_seq, members[{id, state, down_ms, down_ms_minimum}]}`: every
+committed member in id order with its state word (`joining`, `active`, `down`, `leaving`, `dead`, `removed` or
+`retiring`). `down_ms`, an int64, is present for a member that is `down` and for no other: how long the node that
+answers has seen it down, measured from when that node applied the change. `down_ms_minimum` is written only when
+true and says the node first saw the member already down (it started later), so the outage is at least `down_ms`
+long. The reply carries no address, key or setting, and is open to any session with an identity (vector rows
+`ring admin: show_members ...`). `alter_cluster`
+needs the `cluster-manager` role on every database (vector rows `ring admin: turn stale_reads on`, `ring admin: turn stale_reads off` and `ring admin refused: alter cluster ...`). `alter_database` takes exactly one of `rf`, which raises or lowers the
+replication factor (`was_rf` in the reply is above `rf` after a lowering), and `durability`, which only accepts `durable` and makes a buffered database durable
 before it answers; `sync_database` takes `database` and answers `{database_id, synced_nodes}` once every
 member's log is on disk. `create_database` takes the optional `durability`, written only when
 `buffered`. Their members are in `operations.md` and the vector rows `ring admin: raise ...`,
@@ -267,10 +339,10 @@ never retried and never repeated without the snapshot: the copy starts again wit
 
 **`RING_TOPOLOGY`** takes BSON `{epoch, state_seq}`, both int64, with no prologue. It replies `{epoch,
 state_seq, unchanged: true}`, or `{epoch, state_seq, members, witnesses?, voters?, table,
-databases[{name, id, rf}]}` (section 11.6). Read-only; any authenticated session may call it.
+trust?, databases[{name, id, rf}]}` (section 10.6). Read-only; any authenticated session may call it.
 
 **`RING_BATCH`** takes the prologue (20 bytes) once, a count byte (1 to 255) and that many `RING_KEYED`
-write bodies. It replies `{outcome, answers[], epoch, state_seq}` (section 11.8). Not a read.
+write bodies. It replies `{outcome, answers[], epoch, state_seq}` (section 10.8). Not a read.
 
 **`RING_GET_MANY`** takes the prologue once, a count byte (1 to 255) and that many keys, each a 2-byte
 big-endian length and a `RING_KEYED` `get` (`0x81`) or `get_fields` (`0x89`) body. It replies
@@ -285,7 +357,7 @@ with `INVALID_ARGUMENT`: members out of the order above; a member the table does
 integer (`limit` is int32, `epoch` and `state_seq` int64, `copies_confirmed` int32); a default that is written
 instead of omitted (`epoch` 0, `deduped` false); a truncated document; a byte after the document.
 
-### 11.2 The client prologue (20 bytes)
+### 10.2 The client prologue (20 bytes)
 
 `RING_KEYED`, `RING_BATCH` and `RING_GET_MANY` start their payload with this prologue; `RING_LIST`, `RING_COUNT`,
 `RING_TOPOLOGY` and `RING_ADMIN` carry none:
@@ -303,7 +375,7 @@ instead of omitted (`epoch` 0, `deduped` false); a truncated document; a byte af
 - A payload shorter than 20 bytes is refused `INVALID_ARGUMENT` (vector `ring keyed refused: shorter than the
   prologue`).
 
-### 11.3 The keyed body and its class bytes
+### 10.3 The keyed body and its class bytes
 
 ```
 +---------------+------------+-------------+------------------+
@@ -335,8 +407,8 @@ the document id's encoding. An unknown class byte, a truncated body and a byte a
 | 87 | `lease_get` | read | `[encID][fieldID:2][leaseID:16]`, nothing after; a `fifoStore` or `lifoStore` field only; an all-zero lease ID is refused |
 | 88 | `store_get` | read | `[encID][fieldID:2][keyLen:2][key]`, key 1 to 1024 bytes; a `fifoStore`, `lifoStore` or `blobStore` field is `INVALID_ARGUMENT` |
 | 89 | `get_fields` | read | `[encID][count:1]` then per name `[len:1][name]`; 1 to 64 declared scalar names, 1 to 255 bytes each, none twice; no field ID, limit or cursor |
-| 8A | `nearest` | read | `[encID][fieldID:2][metric:1][k:1][nameLen:1][name][vectorLen:2][vector]`; `metric` 1 cosine, 2 dot, 3 l2; `k` 1 to 100; `name` 1 to 255 bytes; `vector` 4 to 16,384 bytes and a multiple of 4 (little-endian float32 values) (vector row `ring store: nearest`) |
-| 8B | `aggregate` | read | `[encID][fieldID:2][kind:1][fieldLen:1][field][byLen:1][by][limit:2][afterLen:2][after]`; `kind` 0 describes every aggregate of the store field and names no path, 1 sums `field`, 2 sums `field` by `by`, 3 counts by `by`; a path is at most 255 bytes; `limit` 0 takes 100 and at most 10,000; `after` pages the by forms (vector rows `ring store: sum`, `sum by`, `count by` and `describe aggregates`) |
+| 8A | `nearest` | read | `[encID][fieldID:2][metric:1][k:1][nameLen:1][name][vectorLen:2][vector]`; `metric` 1 cosine, 2 dot, 3 l2; `k` 1 to 100; `name` 1 to 255 bytes; `vector` 4 to 16,384 bytes and a multiple of 4 (little-endian float32 values) (vector row `ring store: nearest`). With the one byte `0x00` where `[encID]` goes it is a **bucket-wide nearest**: `fieldID` names a field declared `vector` or `vector(n)`, `nameLen` is 0, and `[filterLen:4][filter]` follows `[vector]`, where `filter` is one BSON document of equality matches on the bucket's scalar fields as a list takes, at most 1 MiB, and length 0 means none. A name behind the marker, and a filter or a name length of 0 with a document id, are refused. Any member answers: `elements` are whole documents, best first, with one score each and no `keys`; `scanned` counts the documents scored and `skipped` those with no vector in the field or one of another length, and a document the filter leaves out is in neither. The search is exact and reads every document the filter keeps; a node refuses past `query.nearest_max_documents` scored documents (default 100,000). Needs the grant a list needs (vector rows `ring bucket: nearest ...`) |
+| 8B | `aggregate` | read | `[encID][fieldID:2][kind:1][fieldLen:1][field][byLen:1][by][limit:2][afterLen:2][after]`; `kind` 0 describes every aggregate of the store field and names no path, 1 sums `field`, 2 sums `field` by `by`, 3 counts by `by`; a path is at most 255 bytes; `limit` 0 takes 100 and at most 10,000; `after` pages the by forms (vector rows `ring store: sum`, `sum by`, `count by` and `describe aggregates`). Kinds 4, 5 and 6 are the same sum, sum by and count by over **every document of the bucket**: the one byte `0x00` stands where `[encID]` goes (no key component starts with it), and `[filterLen:4][filter]` follows `[after]`, where `filter` is one BSON document of equality matches on the bucket's scalar fields as a list takes, at most 1 MiB, and length 0 means none. Kind 4 takes `limit` 0 and no `after`; a page of kinds 5 and 6 holds at most 1,000 values. Kinds 0 to 3 are refused behind the marker or with a filter, and kinds 4 to 6 with a document id. The server reads the elements to answer (nothing is maintained for these kinds), every page of a by form reads them again, an element leased by a claim is counted, and the reply carries `scanned`. Needs cluster version 9 and the grant a list needs (vector rows `ring bucket: ...`) |
 
 **Read options.** A `get`, `get_fields`, `store list` or `store count` may end with an options trailer, a 2-byte
 big-endian length then one BSON document `{local?: bool, expand?: [{field?, database?, bucket?, fields?,
@@ -391,7 +463,7 @@ both.
 The write forms' `now` is stamped by the owner. The `UPDATE` operator codes and the `STORE_VERB` `arg` shapes
 are the same canonical BSON forms, and the field names of a store verb's `arg` are one letter each.
 
-### 11.4 The keyed reply
+### 10.4 The keyed reply
 
 A `RING_REPLY` to a `RING_KEYED` is one BSON document; an absent field is omitted:
 
@@ -408,8 +480,11 @@ A `RING_REPLY` to a `RING_KEYED` is one BSON document; an absent field is omitte
 | `priorities` | array of int64 | `store list` and `peek` of a heap store only |
 | `lease` | bin | the 16-byte lease ID of a claim or `lease_get` |
 | `count` | int64 | `store count` |
-| `more`, `cursor` | bool, bin | `store list`: another page exists, and where it resumes |
+| `more`, `cursor` | bool, bin | `store list` or a list page: another page exists, and where it resumes |
+| `scanned` | int32 | a sorted list's or a nearest reply's count of documents read; on a nearest, `scanned` and `skipped` go together and scores need both, while a sorted list sends `scanned` alone and never `skipped`; a bucket-wide aggregate read (class `0x8B`, kinds 4 to 6) sends `scanned` alone, the elements it read, and never `skipped` |
 | `deduped` | bool | the answer came from the dedupe window |
+| `index` | string | on a write to a bucket in a global index: `applied` when the write's index entries were written before the answer, `pending` when they are still being delivered and a read by the index may not see the write yet. The entries follow without a resend. Absent for a bucket in no global index |
+| `kinds` | array of string | on a `RING_LIST` with `by` and an empty `bucket`: the bucket of each document of the page, in page order |
 | `reason` | string | with `not_applied`: `guard` |
 | `guard_field` | string | with `reason`: the declared name of the first guarded field that differed |
 | `document` | bin (BSON) | the scalar fields, `_id_` first: as the write left it (`return` after), as it was (`return` before), or the current document when a guard refused. Also sent with `unknown`, where the write is durable and the reply carries its `position`: the document is as certain as the position. Stores are not in it |
@@ -422,7 +497,7 @@ past its deadline, are `found: false` too, an answer and not an error. **A lost 
 (the owner answers the lease ID and no elements, `deduped`), then `lease_get` on that lease; `found: false`
 means the lease ran out and the messages are back in the field, so claim again with a new request ID.
 
-### 11.5 Errors: the payload, the detail and the new codes
+### 10.5 Errors: the payload, the detail and the new codes
 
 The payload of an `ERROR` answer to a ring opcode is BSON `{code: int32, message: string, detail?: document, write_outcome?: string}`
 (the vectors encode `code` as int32). The `uint8` codes `0x01` to `0x12` keep
@@ -469,15 +544,15 @@ is a refusal the caller corrects, exit 8 one that clears by retrying, waiting or
 | Code | Name | Exit | Retry |
 |---|---|---|---|
 | `0x12` | `DOCUMENT_EXISTS` | 2 | no: `upsert` replaces; a second `insert` of a client-`_id_` is the signal the first landed |
-| `0x13` | `NOT_OWNER` | 8 | yes, once, at the owner `detail` names, same request ID (section 11.7) |
-| `0x14` | `STALE_EPOCH` | 8 | yes: one topology refresh, then one re-send (section 11.7) |
+| `0x13` | `NOT_OWNER` | 8 | yes, once, at the owner `detail` names, same request ID (section 10.7) |
+| `0x14` | `STALE_EPOCH` | 8 | yes: one topology refresh, then one re-send (section 10.7) |
 | `0x15` | `OWNER_DOWN` | 8 | not silently: the driver never retries it or answers from a copy; the text says retry in a few seconds, or replace the node |
 | `0x16` | `NO_QUORUM` | 8 | yes, later: when a majority of voters answers |
 | `0x17` | `RF_UNSUPPORTED` | 2 | no: join a data node or change the replication factor |
 | `0x18` | `LEASE_LAPSED` | 8 | yes, later: after the cluster elects an owner for the slot |
 | `0x19` | `EPOCH_FENCED` | none | node to node only; a client sees `STALE_EPOCH` or `NOT_OWNER` |
 | `0x1A` | `SEQ_GAP` | none | internal; no client action |
-| `0x1B` | `LOG_BELOW_HORIZON` | 8 | an operator's: the copy stays behind until the slot is re-seeded (`status seeding <db> <slot>`) |
+| `0x1B` | `LOG_BELOW_HORIZON` | 8 | not the client's: the slot has to be copied whole to the node that is behind; `status seeding` on that node shows the copy |
 | `0x1C` | `STATE_MOVED` | 8 | a DDL statement built on an old `state_seq`: re-run it; the driver never retries DDL |
 | `0x1D` | `CONFLICT` | 8 | an operator's: stop the live node, then `replace-node` |
 | `0x1E` | `CLUSTER_MISMATCH` | 2 | no: the node belongs to another cluster |
@@ -494,14 +569,18 @@ is a refusal the caller corrects, exit 8 one that clears by retrying, waiting or
 | `0x29` | `CORRUPT_KEY` | 2 | no: restart the node and let it be seeded |
 | `0x2A` | `SEED_HELD` | 8 | an operator's: `seeding retry <db> <slot>` |
 | `0x2B` | `USER_EXISTS` | 2 | no: a user of that name exists; describe it, or choose another name |
-| `0x2C` | `STOPPING` | 8 | yes, same request ID: the node is stopping and wrote nothing; the retry reaches the node after its restart or the slot's new owner. The Go driver retries it for every request, a write included, on the backoff of `UNAVAILABLE` |
+| `0x2C` | `STOPPING` | 8 | yes, same request ID: the node is stopping and wrote nothing; the retry reaches the node after its restart or the slot's new owner |
 | `0x2D` | `SNAPSHOT_ENDED` | 2 | no: the dump snapshot the read named has ended (closed, aged out, idle, the node stopped or restarted, or the cluster moved on) and nothing was read; run the dump again, which opens a new snapshot |
+| `0x2E` | `CLAIM_EXPIRED` | 8 | yes, with a new request ID: the claim of a unique value is too old for the write to land |
+| `0x2F` | `CLAIM_PENDING` | 8 | yes, in a moment: another document's claim on a unique value has not completed or been released |
+| `0x30` | `ENCRYPTION_KEY_LOST` | 2 | no: every data node answered that it does not hold the database's encryption key, so no node can read it; a retry gets the same answer. Restore a dump into a database of a new name |
+| `0x31` | `VALUE_UNREADABLE` | 2 | no, not on this node: a stored value of an encrypted database did not open and was not returned; read through another node, or upgrade the node the message names when it says the value was written by a newer build |
 
 A forwarded write
 whose owner could not be reached is `UNAVAILABLE` `0x06`, exit 8, and **whether it was applied is unknown**: the
 text says to retry with the same request ID, which is safe.
 
-### 11.6 Topology
+### 10.6 Topology
 
 `RING_TOPOLOGY` is the first call after `AUTH` for a driver that routes. A request with `epoch` 0 gets the full
 reply; a non-zero `epoch` and `state_seq` that both match get `unchanged: true` and nothing more. The full
@@ -509,7 +588,8 @@ reply carries:
 
 - `members`: `count:uvarint`, then per member `state:1 | flags:1 | idlen:uvarint | id | addrlen:uvarint |
   data_addr | clen:uvarint | client_addr`; the ranked data members, sorted by ID. State is `1` joining, `2`
-  active, `3` down, `4` leaving, `5` dead; only `active`, `down` and `leaving` appear.
+  active, `3` down, `4` leaving, `5` dead or `6` removed; only `active`, `down` and `leaving` appear
+  (a removed member is not ranked and votes for nothing).
   `flags` bit 0 is "the member votes"; bits 1 to 7 are reserved and a row that
   sets one is refused. `client_addr` empty means `data_addr`.
 - `witnesses`: the same row layout for witnesses, which hold no documents; absent (never written with count
@@ -518,20 +598,26 @@ reply carries:
   because it is joining or dead.
 - `table`: 8192 slots, each `count:uvarint` then that many rank indices (`uvarint`) into `members`, in rank
   order. A `down` member keeps its rank; the table is the full ranking, not truncated by the replication factor.
+- `trust`: binary subtype 0, after `table` and before `databases`; absent when `unchanged`, when the node holds no
+  genesis record, and when the ledger holds more than 1024 entries or encodes to more than 256 KiB. It is the cluster's
+  signed membership record of the same committed state as `table`: a document `{genesis, genesis_sig, ledger}`
+  that lists every member's ed25519 public key. The node does not ask the reader to trust it: a client that uses it
+  verifies the signatures against a cluster identity (`SHA256:<hex>` of the anchor key) it already holds. A driver
+  that does not use it ignores it.
 - `databases`: `[{name, id, rf}]`, listed only to a session that holds a role on the database (or on `*`).
 
 The vectors refuse a non-canonical varint, a padded or truncated table, `unchanged` with blobs, a witness that
 is also ranked and an empty `witnesses` blob (vector rows `ring topology reply refused: ...`).
 
-### 11.7 Routing
+### 10.7 Routing
 
 A driver may be dumb (send keyed statements to any node, which forwards) or smart (hold the table and address
 the owner); a wrong route is a redirect, never a wrong answer. A smart driver:
 
 1. Sends `RING_TOPOLOGY` with `epoch` 0 after `AUTH` and keeps the answer.
 2. **Routes by slot.** `placementKey = uvarint(len(database)) | database | uvarint(len(bucket)) | bucket |
-   EncodeComponent(_id_)` and `slot = uint16(xxhash64(placementKey) >> 51)`: top 13 bits, 8192 slots. No
-   vector row pins this function.
+   EncodeComponent(_id_)` and `slot = uint16(xxhash64(placementKey) >> 51)`: top 13 bits, 8192 slots. The
+   routing vectors in `testdata/driver-vectors/ring-routing.json` pin this function.
 3. Takes `table[slot]`, truncates it to the database's `rf` from `databases`, and
    sends to the first member of that copy set whose state is not `down`. Truncating before choosing matters: the
    first non-`down` name of the untruncated ranking can be outside the copy set.
@@ -547,7 +633,7 @@ the owner); a wrong route is a redirect, never a wrong answer. A smart driver:
 Re-sending the same request ID is safe. Whether a re-send is also idempotent by value depends on the
 operation, and a lost reply is never a driver guess.
 
-### 11.8 RING_BATCH: one frame, many writes
+### 10.8 RING_BATCH: one frame, many writes
 
 ```
 +---------------+-----------+------------------------------------+
@@ -558,16 +644,17 @@ operation, and a lost reply is never a driver guess.
 - The prologue is once for the frame: one routing decision, and `deadline_ms` is the **whole frame's** budget.
   `Count` is 1 to 255. Each body is byte-identical to a `RING_KEYED` body (class, 40-byte header, class
   form) and is self-delimiting, so there is no length prefix.
-- Only the nine write classes of section 11.3; a read class is refused. A count of 0, a count past the bodies,
+- Only the nine write classes of section 10.3; a read class is refused. A count of 0, a count past the bodies,
   a truncated body and a byte after the last body are each `INVALID_ARGUMENT`, and so is a payload that is not
   a prologue and a count: one `ERROR`, nothing done (vectors `ring batch refused: ...`).
-- A 256th operation cannot be written (the count and the operation index are one byte each): a driver refuses
-  it when it is queued, before sending, with `at most 255 ... Split it into batches of 255 or fewer`
-  (vector `ring batch: 255 operations, the most a frame holds`).
+- A frame carries at most 255 operations (the count and the operation index are one byte each). A driver
+  either refuses a 256th operation when it is queued, before sending, or cuts a larger batch into frames
+  of at most 255 and sends them together; the published Go driver cuts. Vector `ring batch: 255
+  operations, the most a frame holds` pins a full frame.
 - **Reply.** A `RING_REPLY` `{outcome, answers, epoch, state_seq}`. `outcome` is `ok` when every operation was
   answered with a reply and `partial` when any was answered with an error. `answers` holds exactly `Count`
   documents in request order, each `{reply: bin}` (the bytes of a lone `RING_REPLY`) or `{error: bin}` (the
-  bytes of an `ERROR` payload); decode each with the decoders of sections 11.4 and 11.5. A reply that says `ok`
+  bytes of an `ERROR` payload); decode each with the decoders of sections 10.4 and 10.5. A reply that says `ok`
   over an error answer is refused (vector `ring batch reply refused`).
 - **Semantics**: no atomicity across operations; operations on the same pair apply in
   request order and others run concurrently; a refused operation does not stop the others; authorization and
@@ -585,7 +672,7 @@ operation, and a lost reply is never a driver guess.
   offered, because renumbered indexes would land on other operations' entries (vector `ring batch: the
   deadline leaves a not-attempted tail`).
 
-### 11.9 Decoder strictness and vector coverage
+### 10.9 Decoder strictness and vector coverage
 
 A reply carries no `stale` and no `stale_position` member: do not require them. The member lists above are
 the whole of what a driver reads.
@@ -593,7 +680,7 @@ the whole of what a driver reads.
 What a reply decoder must refuse, and what it may skip:
 
 - **Sent.** For the ring opcodes a driver sends, an unknown member, a different member order and a written
-  default are refused (section 11.1). That holds for what a server is sent.
+  default are refused (section 10.1). That holds for what a server is sent.
 - **Received.** A reply decoder may ignore a top-level reply member it does not model when every member it
   does know is in its canonical layout, so a newer server's new optional member does not break it. It still
   refuses a name that appears twice, a known member of another command, a reply with no known member and any
@@ -608,17 +695,17 @@ What a reply decoder must refuse, and what it may skip:
 - An `ERROR` payload's message is never refused for its bytes: a driver keeps the code and the detail and
   escapes unsafe bytes in the text (`errors.md` section 1).
 
-**Vector coverage.** The group named `ring` holds 318 rows, and no other group carries a ring opcode
+**Vector coverage.** The group named `ring` holds 372 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
 request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
 rows, which are node to node and not a ring opcode.
 
 | Opcode | Rows | Exchanges | Refusals |
 |---|---|---|---|
-| `RING_LIST` | 23 | 10 | 13 |
-| `RING_COUNT` | 5 | 2 | 3 |
-| `RING_KEYED` | 85 | 76 | 9 |
-| `RING_ADMIN` | 136 | 98 | 38 |
+| `RING_LIST` | 44 | 22 | 22 |
+| `RING_COUNT` | 6 | 3 | 3 |
+| `RING_KEYED` | 95 | 85 | 10 |
+| `RING_ADMIN` | 158 | 118 | 40 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
 | `RING_BATCH` | 13 | 8 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
@@ -626,13 +713,13 @@ rows, which are node to node and not a ring opcode.
 | `ERROR`, rows with no request | 4 | 0 | 4 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **318** | **211** | **107** |
+| **Total** | **372** | **253** | **119** |
 
-Every ring opcode has at least one row, and every class byte of section 11.3 has one: among the 85
+Every ring opcode has at least one row, and every class byte of section 10.3 has one: among the 96
 `RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and
 `0x87` to `0x8B` all appear. One row carries the unknown class `0x7f`, which is refused, and one is too short
 to have a class byte. Two of the write rows are the acknowledgements whose `write_outcome` is not `applied`:
 `ring store: a write acknowledged applied_degraded` is a concern wait that ran out, and `ring store: a write
 whose outcome is unknown` is a node that can no longer vouch for its copies, the row to read back from before
-resending. The classes inside a `RING_BATCH` or a `RING_GET_MANY` body were not counted. No vector pins the
-slot function of section 11.7.
+resending. The classes inside a `RING_BATCH` or a `RING_GET_MANY` body were not counted. The slot function
+of section 10.7 is pinned by `testdata/driver-vectors/ring-routing.json`.

@@ -14,8 +14,12 @@ pass against a real server, and each test was seen to fail before the code that 
 | `testdata/uri-vectors/v1.json` | **hand-maintained** (a URI never crosses the wire) | connection URIs that parse, and that are refused (`trust.md` section 6); an invalid case may carry `error_excludes`, substrings that must appear nowhere in the error message or its wrapped causes |
 | `testdata/bson-vectors/v1.json` | **generated**, by the server's own BSON package, with no server running | the BSON byte layer: the bytes of every type and edge, malformed inputs, size limits (section 1.3) |
 | `testdata/trust-vectors/v1.json` | **generated**, by the server's own `known_servers` code, with no server running | the `known_servers` rules of `trust.md` section 4: canonical host form, line grammar, lookup, saving, file safety (section 1.4) |
+| `testdata/driver-vectors/ring-routing.json` | **generated**, by the server's storage, store and cluster code, with no server running | routing placements and copy sets (the slot function, copy-set truncation and owner choice) and the batch and get-many frame plans by owner |
+| `testdata/driver-vectors/scram-argon2id.json` | **generated**, by `authscram`, with no server running | `scram-argon2id` known answers: RFC 7677 proof arithmetic, hoardDB's Argon2id exchange and key-mask rows, and the accepted and rejected challenge work-factor and salt window |
+| `testdata/driver-vectors/server-limits.json` | **generated**, from the server's constants, with no server running | limits every driver respects: max users, grants per account, user result bytes, many-call elements, salt range and the Argon2 memory, iterations and lanes range |
+| `testdata/driver-vectors/consume-constants.json` | **generated**, from the server's consume constants, with no server running | queue claim and lease constants (claim max, lease min/default/max ms, max deliveries, item ids max) and the consume backoff and margin values |
 
-**The `driver-vectors/v1.json` file is the driver contract** (`wire.md` section 11): the `ring` group, the
+**The `driver-vectors/v1.json` file is the driver contract** (`wire.md` section 10): the `ring` group, the
 `auth`, `trust`, `frame` and `session` groups, and the `decode` rows. Every exchange it captures is one a
 ring node produces; the `decode` rows are not captured exchanges but the codec and forward-compatibility
 rules every driver shares (`ERROR` with code `0`, with no code, or with a code it does not know;
@@ -24,7 +28,7 @@ reason 8), so a driver reads an old or foreign frame the same way. Those are bui
 its own structs with the BSON encoder and ask no server; the connection-level refusals (`OVERLOADED`, the
 ALPN refusal) are captured live from a ring node.
 
-All four are Apache-2.0 and are synced into every driver repository read-only. A driver never edits them
+All eight are Apache-2.0 and are synced into every driver repository read-only. A driver never edits them
 (handbook `README.md`, "Changing this handbook").
 
 ### 1.1 `driver-vectors/v1.json`: the format
@@ -51,7 +55,7 @@ Every vector has `name` (unique), `group`, `kind` and `status` (`"frozen"`, or `
 waits for>"`; a runner reports a provisional vector's result and never fails on it). `notes` is
 optional prose: read it, it often says why the answer is what it is. A `refuse` row whose notes open with
 `Applies to strict decoders only (the server's decoder; Go is lenient since A10; Node and Python have no ring decoder yet).` is a rule that a lenient decoder does not share: the server's own decoder refuses it;
-the Go driver, whose reply decoders skip an unknown top-level reply member (`wire.md` section 11.9),
+the Go driver, whose reply decoders skip an unknown top-level reply member (`wire.md` section 10.9),
 holds the row back and does not run it. Today that is one row, `ring reply refused: an extra member`. The
 tag is a notes convention, not a field, so the file's shape is unchanged. The kinds:
 
@@ -169,7 +173,7 @@ must compute from the key, and from the certificate), or a `known_servers` case 
 ### 1.2 What the vectors cover
 
 The `ring` group has one exchange per ring opcode and the refusals a strict decoder must make
-(`wire.md` section 11.9 counts the rows); the AUTH success,
+(`wire.md` section 10.9 counts the rows); the AUTH success,
 every `AUTH_FAIL` reason and the empty payload; the oversize-request answer; and BSON edge values
 (datetime to the millisecond, object id, every binary subtype in use, `int32` against `int64`,
 `decimal128`).
@@ -190,14 +194,17 @@ What is deliberately not a vector, and where it is tested instead:
   `user-manager@*` grant, a cluster member), and the requests and replies a strict decoder refuses (a
   create without `expect_drop_seq`, a `password` member, a fence as `int32`). The credentials are
   derived the way a driver must derive them (Argon2id, version 0x13, 64 MiB, three passes, four lanes,
-  a fixed 16-byte salt per account, a 32-byte hash, sent as binary) and no row carries a password. The
+  a fixed 16-byte salt per account; the client computes `StoredKey` and `ServerKey` and sends those as
+  `stored_key` and `server_key` with `algo` `scram-argon2id`, never the Argon2id output) and no row
+  carries a password. The
   `auth` rows pin the login exchange (`auth exchange: success`, `... wrong password`, `... unknown user
   (salt stable)`, `... password sent`, `... channel binding requested`, `... second exchange on a logged-in
   connection`, `... foreign nonce`, and the refusals of reasons 1 to 9); the nonces are normalised, and the
-  work-factor window rows pin what a client refuses. The `users` group keeps the rows that change an
-  account while a connection is open; they have `replay: false`: the account and the change are made on the
-  server's side, so they are decode vectors, and leg 8 exercises the behaviour live (a dropped user's
-  connections close and the next call reports the refusal).
+  work-factor window rows pin what a client refuses. The `ring` group keeps the user-administration rows
+  (`ring admin: create_user`, `alter_user`, `drop_user`, the grants and their refusals); they have
+  `replay: false`: the account and the change are made on the server's side, so they are decode vectors,
+  and leg 8 exercises the behaviour live (a dropped or disabled user's connections close and the next
+  call reports the refusal).
 
 ### 1.3 `bson-vectors/v1.json`: the BSON codec corpus
 
@@ -288,11 +295,17 @@ later language too.
 | 3 Replay | every `ring` and `auth` exchange vector with `replay: true` and its topology, sent by the driver's **public API** where a verb exists and by its raw wire layer otherwise, compared as in 1.1 | one node |
 | 4 Workload | create a database and a bucket that declares a scalar field and one store field of each type; for N documents, insert, then write and read each store through its document (`fifoStore` and `lifoStore` push, pop, peek, claim and ack; `hashStore` and `btreeStore` put, get, take; `heapStore` and `blobStore` as far as `operations.md` section 4 says they run); read back every value (field by field and BSON type for type; the server does not keep a document's field order, `wire.md` section 3) and report `hits=N misses=0`. A driver that returns nothing with no error fails here | one node |
 | 5 Errors | the same bad requests produce the same code and error class, and the server's message verbatim: missing bucket, missing database, a database that exists, a bucket that exists with other fields, an `insert` of a held `_id_`, an unauthenticated request, a verb the store does not answer, an undeclared field | one node |
-| 6 Limits | the driver refuses a frame over 32 MiB before sending, and a raw-socket test shows the server answers one by its request ID; a raw-socket test shows a bad version byte is closed without an answer; a batch of more than 255 operations is cut into frames of 255 (a driver that does not cut it refuses the 256th before sending); a result over the ceiling is `RESULT_TOO_LARGE` and the **same connection** then answers `PING`; the per-address cap surfaces `OVERLOADED` with a zero request ID and the pool survives it (start the server with a small cap) | one node, tuned |
+| 6 Limits | the driver refuses a frame over 32 MiB before sending, and a raw-socket test shows the server answers one by its request ID; a raw-socket test shows a bad version byte is closed without an answer; a batch of more than 255 operations is either refused by the driver before sending or cut into frames of 255 the server accepts; a result over the ceiling is `RESULT_TOO_LARGE` and the **same connection** then answers `PING`; the per-address cap surfaces `OVERLOADED` with a zero request ID and the pool survives it (start the server with a small cap) | one node, tuned |
 | 7 Lifecycle | the server killed mid-request: the driver reports a local `UNAVAILABLE`-class error, does not hang, and recovers on the next request after a restart; an idle connection the server closed is detected and replaced, not used | one node |
 | 8 Auth | **on a dedicated server**: a wrong password is `CREDENTIALS` and the next attempt dials a new connection; a pool derives once and every connection proves the same keys; a changed password ends the session with the changed-password error; a `server_final` that does not verify ends it; `RATE_LIMITED` is not retried in a loop; a dropped user's pooled connections close and the next call reports the refusal | one node, its own |
 | 9 Cluster | a request sent to a node that is not the owner is forwarded, or is a `NOT_OWNER` the driver follows once under the same request ID; a stale topology is a `STALE_EPOCH` the driver refreshes once; a write resent under the same request ID after a lost answer answers `deduped`; a node that leaves does not break the connection | three nodes |
 | 10 Pipelining | requests in flight on one connection are matched to their replies by request ID, in any order | one node |
+
+**The Go driver's legs.** The Go driver is package `ring`; it has no client of the single-engine opcodes,
+which a ring node refuses. Its harness runs leg 1, leg 2, leg 3 and leg 8. Leg 3 sends the `auth` and
+`session` vectors by the raw wire layer: the `ring` vectors are static (`replay: false`) and leg 1 holds
+the codec to them. Legs 2 and 8 connect with `ring.Dial`. Legs 4 to 7, 9 and 10 are not written for the
+ring client; the driver's own integration tests run the store verbs against a real node.
 
 ## 3. Getting a real server
 
@@ -310,9 +323,10 @@ published as an asset of a release of the driver repository, and named, with its
 ```
 
 `cli_assets` is the `hoarddb` command-line client built from the same server commit. It is fetched with
-`scripts/fetch-server.sh --cli` and read from `HOARDDB_CLI_BIN`. Leg 8 uses it to create (and drop) a second
-user, because `create_user` carries a client-derived Argon2id credential a driver with only the standard
-library and the BSON codec cannot compute (`handbook/auth.md` sections 6 and 7).
+`scripts/fetch-server.sh --cli` and read from `HOARDDB_CLI_BIN`. A driver that cannot create a user uses it
+in leg 8 to create (and drop) a second one: `create_user` carries the client-derived `scram-argon2id`
+credential (Argon2id, then `StoredKey` and `ServerKey`, `handbook/auth.md` sections 6 and 7). The Go
+driver computes the credential itself (`CreateUser`) and does not use the CLI.
 
 The binary is from the **same server commit as the vectors** (`server_commit` in both files must
 match). `scripts/fetch-server.sh` downloads the asset for the machine's platform through the GitHub
@@ -327,7 +341,6 @@ fixture, never vendored into the driver's source tree.
     HOARDDB_TCP_LISTEN=127.0.0.1:<free port>      # the driver port
     HOARDDB_LISTEN=127.0.0.1:<free port>          # the ring identity (nothing else binds it)
     HOARDDB_NODE_ID=vectors-node                  # the node id the single-node answers carry
-    HOARDDB_TCP_INTERNODE_LISTEN=127.0.0.1:<free port>
     HOARDDB_METRICS_LISTEN=127.0.0.1:<free port>  # default 127.0.0.1:9433 would collide between servers
     HOARDDB_ROOT_USER=admin
     HOARDDB_ROOT_PASSWORD=<a test password>
@@ -349,9 +362,11 @@ the server's environment, for example `HOARDDB_DISK_HIGH_WATER=95`. `0` turns th
 ### 3.2 Three nodes, on one machine
 
 Every node is a cluster member from its first start; a node that lists no seeds is a cluster of one.
-For three, the first node lists no seeds, each later node lists the nodes already in the cluster, and
-one `<node-id>=SHA256:<64 hex>` pin per node listed; copies are set per database with
-`create database <name> { replication_factor: N }`.
+For three, the first node lists no seeds; each later node lists the nodes already in the cluster in
+`hash_ring.seed_nodes` (`HOARDDB_SEED_NODES`) with no fingerprints, and is joined by running
+`join <node>@<host:port> --key-id SHA256:<64 hex>` on any member with the key id it printed at start-up
+(`hash_ring.seed_fingerprints` and `HOARDDB_SEED_FINGERPRINTS` are removed and a start that sets either is
+refused). Copies are set per database with `create database <name> { replication_factor: N }`.
 
 ### 3.3 With containers
 

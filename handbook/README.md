@@ -12,8 +12,9 @@ Boeger IT Sh.p.k.
 
 ## Published modules
 
-The Go driver is `github.com/hoarddb/hoarddb-go`, package `ring`, at v0.4.0. The wire codec it shares
-is `github.com/hoarddb/hoarddb-wire`, at v0.4.0. A driver in another language is written from this
+The Go driver is `github.com/hoarddb/hoarddb-go`, package `ring`, at v0.7.0. The wire codec it shares
+is `github.com/hoarddb/hoarddb-wire`, at v0.8.0. The Node.js and Python drivers are pre-release in their
+own repositories, not on npm or PyPI. A driver in another language is written from this
 handbook and the vectors; `clients/` holds only what the drivers share, and a driver under `clients/`
 never imports a server package.
 
@@ -37,8 +38,8 @@ All of `driver-vectors/v1.json` is the driver contract. A vector marked `"status
 |---|---|---|
 | [`wire.md`](wire.md) | transport, ports, ALPN, the 22-byte frame, request IDs, the opcode table (the ring opcodes, keyed classes, topology and routing), BSON payload rules, limits, timeouts, connection-level refusals | every driver |
 | [`trust.md`](trust.md) | TLS 1.3 trust without a certificate authority: fingerprints, pinning, the shared `known_servers` file, the named insecure mode; the connection URI | every driver |
-| [`auth.md`](auth.md) | the challenge-response login (four frames, `server_final` checked by the client), the refusal reasons 1 to 9 and what to do on each, one derivation per session, the failed-login limiter, roles | every driver |
-| [`errors.md`](errors.md) | the error frame, the ring codes, the outcomes that are not errors, the write outcome, the retry table, which connection survives which error | every driver |
+| [`auth.md`](auth.md) | the challenge-response login (four frames, `server_final` checked by the client), the refusal reasons 1 to 9 and what to do on each, one derivation per session, the failed-login limiter, the derived-key credential, roles | every driver |
+| [`errors.md`](errors.md) | the error frame, the ring codes, the outcomes that are not errors, `write_outcome`, the retry table with `STOPPING`, which connection survives which error | every driver |
 | [`operations.md`](operations.md) | the model (a bucket declares fields, a field can be a store of any of the six types per document), what each ring verb means, which verbs each store answers, cluster behaviour, request ids and retry | every driver |
 | [`testing.md`](testing.md) | the vector format, the conformance legs, how to get a real server (one node and three) to test against, CI | every driver |
 | [`api-go.md`](api-go.md) | the Go client's public API (`ringclient`) | the Go driver |
@@ -60,7 +61,7 @@ scheme is `hoarddb://`, the ALPN string is `hoarddb/1`.
 - **Entity**: the thing a document describes (a user, an order, a device). Data lives with the entity
   it describes.
 
-hoardDB is built for many small buckets, thousands per node. A driver must therefore hold **no
+hoardDB is built for many small buckets. A driver must therefore hold **no
 per-bucket state of its own**: a bucket handle costs a few bytes, does no I/O when created and holds no
 connection, goroutine, timer or metric. (The bucket's id and declaration, which a keyed request needs,
 are fetched on first use and may be cached per bucket.)

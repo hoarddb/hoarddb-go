@@ -49,10 +49,10 @@ func pingWithin(t *testing.T, client *Client, id [16]byte, timeout time.Duration
 	return client.call(ctx, hoarddbwire.OpRingAdmin, id, []byte("ping"))
 }
 
-// TestAConnectionThatSaidNothingBeforeADeadlineIsNotUsedAgain: a request whose deadline came with
+// TestASilentConnectionIsNotPickedAgainAfterATimeout: a request whose deadline came with
 // no frame received since it was written leaves a connection that may be dead with nothing
 // pending. It is ended, so the next call dials again instead of timing out on it too.
-func TestAConnectionThatSaidNothingBeforeADeadlineIsNotUsedAgain(t *testing.T) {
+func TestASilentConnectionIsNotPickedAgainAfterATimeout(t *testing.T) {
 	var logins atomic.Int64
 	server, _ := quietFirstServer(t, &logins)
 	client := dialWith(t, server.options())
@@ -120,6 +120,57 @@ func TestASilentConnectionKeepsItsOtherRequests(t *testing.T) {
 	}
 	if !link.up() || logins.Load() != 1 {
 		t.Fatalf("up %v, %d logins: a connection that answers is kept", link.up(), logins.Load())
+	}
+}
+
+// TestADeadlineOnAConnectionThatStillDeliversKeepsIt: a slow reply while other replies keep
+// arriving is a slow server, not a dead path. The deadline ends that caller's wait and the
+// connection stays, unmarked, for the next call.
+func TestADeadlineOnAConnectionThatStillDeliversKeepsIt(t *testing.T) {
+	var logins atomic.Int64
+	server := startFakeServer(t, func(conn *fakeConn, frame hoarddbwire.Frame) {
+		if string(frame.Payload) == "slow" {
+			return
+		}
+		conn.reply(frame, []byte("ok"))
+	})
+	server.onAuth = func(hoarddbwire.Frame) { logins.Add(1) }
+	opts := server.options()
+	opts.PoolSize = 1
+	client := dialWith(t, opts)
+
+	slow := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		_, err := client.call(ctx, hoarddbwire.OpRingAdmin, client.NextRequestID(), []byte("slow"))
+		slow <- err
+	}()
+	link := client.home.links[0]
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		if pending, _, _, _ := link.load(); pending == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the slow request never reached the connection")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if reply, err := pingWithin(t, client, client.NextRequestID(), 5*time.Second); err != nil || string(reply) != "ok" {
+		t.Fatalf("the ping beside the slow request: %q, %v, want ok", reply, err)
+	}
+	var unanswered *noAnswerError
+	if err := <-slow; !errors.As(err, &unanswered) {
+		t.Fatalf("the slow request: %v, want the no-answer error", err)
+	}
+	if _, up, _, silent := link.load(); !up || silent {
+		t.Fatalf("up %v, silent %v: a connection that delivered a frame since the request was written is kept", up, silent)
+	}
+	if reply, err := pingWithin(t, client, client.NextRequestID(), 5*time.Second); err != nil || string(reply) != "ok" {
+		t.Fatalf("the next ping: %q, %v, want ok", reply, err)
+	}
+	if got := logins.Load(); got != 1 {
+		t.Fatalf("%d logins, want 1: the connection was kept", got)
 	}
 }
 

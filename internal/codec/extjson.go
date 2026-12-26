@@ -52,26 +52,6 @@ func ToExtendedJSON(payload []byte) ([]byte, error) {
 	return rendered, nil
 }
 
-// ToRelaxedExtendedJSON renders one BSON document as relaxed Extended JSON,
-// the readable form: integers and datetimes are plain, for a log line. A
-// payload that is not a document is shown as its hex, because a String method
-// has no way to fail.
-func ToRelaxedExtendedJSON(payload []byte) string {
-	rendered, err := bson.MarshalExtJSON(bson.Raw(payload), false, false)
-	if err != nil {
-		return fmt.Sprintf("<not a BSON document: %x>", payload)
-	}
-	return string(rendered)
-}
-
-// Validate reports whether payload is one well-formed BSON document.
-func Validate(payload []byte) error {
-	if err := bson.Raw(payload).Validate(); err != nil {
-		return fmt.Errorf("validating BSON: %w", err)
-	}
-	return nil
-}
-
 // Lookup finds the value at path in a document, descending through embedded
 // documents by field name. It reports false for a path that is not there.
 func Lookup(document []byte, path ...string) (RawValue, bool) {
@@ -80,18 +60,4 @@ func Lookup(document []byte, path ...string) (RawValue, bool) {
 		return RawValue{}, false
 	}
 	return value, true
-}
-
-// ValueToRelaxedExtendedJSON renders one BSON value as relaxed Extended JSON.
-func ValueToRelaxedExtendedJSON(value RawValue) string {
-	wrapper, err := bson.Marshal(bson.D{{Key: "v", Value: value}})
-	if err != nil {
-		return fmt.Sprintf("<unprintable %s value>", value.Type)
-	}
-	rendered := ToRelaxedExtendedJSON(wrapper)
-	const prefix, suffix = `{"v":`, `}`
-	if len(rendered) >= len(prefix)+len(suffix) && rendered[:len(prefix)] == prefix && rendered[len(rendered)-1:] == suffix {
-		return rendered[len(prefix) : len(rendered)-len(suffix)]
-	}
-	return rendered
 }

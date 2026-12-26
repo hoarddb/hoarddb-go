@@ -33,7 +33,7 @@ import (
 // startRingNode is a one-node cluster: the ring layout, the only one served.
 func startRingNode(t *testing.T, id string) *servertest.Server {
 	t.Helper()
-	return servertest.Start(t, servertest.Options{Env: map[string]string{"HOARDDB_CLUSTER_ENABLED": "1", "HOARDDB_NODE_ID": id}})
+	return servertest.Start(t, servertest.Options{Env: map[string]string{"HOARDDB_NODE_ID": id}})
 }
 
 func dialRingWith(ctx context.Context, server *servertest.Server, login *ring.Login, poolSize int) (*ring.Client, error) {

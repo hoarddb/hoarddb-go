@@ -95,6 +95,25 @@ func nextOr(next, release func(t *testing.T, scene *ringScene)) func(t *testing.
 	}
 }
 
+// beforeLevel9 says HOARDDB_SERVER_BIN names a server built before cluster version 9: set
+// HOARDDB_SERVER_BEFORE_LEVEL9=1 for one, such as the v1.4.0 release. HOARDDB_SERVER_RELEASE implies it.
+func beforeLevel9() bool {
+	return os.Getenv("HOARDDB_SERVER_BEFORE_LEVEL9") != "" || os.Getenv("HOARDDB_SERVER_RELEASE") != ""
+}
+
+// level9Or tags a step for a feature the server has from cluster version 9 (the bucket-wide aggregate, drop
+// database, the cluster settings and the rest). On a server before it ([beforeLevel9]), before runs in place of next: it asserts what that server refuses, so "an older server refuses
+// it and nothing happens" is a test.
+func level9Or(next, before func(t *testing.T, scene *ringScene)) func(t *testing.T, scene *ringScene) {
+	return func(t *testing.T, scene *ringScene) {
+		if beforeLevel9() {
+			before(t, scene)
+			return
+		}
+		next(t, scene)
+	}
+}
+
 // releaseRefuses asserts err is the refusal a v1.1.x server gives to a request member or command it does not
 // know: INVALID_ARGUMENT naming what.
 func releaseRefuses(t *testing.T, what string, err error) {
@@ -114,6 +133,7 @@ func ringSteps() []ringStep {
 		{"Client.NextRequestID", stepNextRequestID},
 		{"Client.CreateDatabase", stepCreateDatabase},
 		{"Client.CreateDatabaseWithStorage", stepCreateDatabaseWithStorage},
+		{"Client.CreateDatabaseWithEncryption", level9Or(stepCreateDatabaseWithEncryption, stepCreateDatabaseWithEncryptionBeforeLevel9)},
 		{"Client.CreateDatabaseBuffered", nextOr(stepBufferedDatabase, skipOnARelease)},
 		{"Client.SyncDatabase", nextOr(stepSyncDatabase, skipOnARelease)},
 		{"Client.AlterDatabaseDurable", nextOr(stepAlterDatabaseDurable, skipOnARelease)},
@@ -168,11 +188,18 @@ func ringSteps() []ringStep {
 		{"Bucket.Inc", stepInc},
 		{"Bucket.IncAfter", stepIncAfter},
 		{"Bucket.Nearest", stepNearest},
+		{"Vector", stepVector},
+		{"VectorValues", stepVectorValues},
 		{"Bucket.Sum", stepSum},
 		{"Bucket.SumBy", stepSumBy},
 		{"Bucket.CountBy", stepCountBy},
 		{"Bucket.Aggregate", stepAggregate},
 		{"Bucket.DescribeStore", stepDescribeStore},
+		{"Bucket.SumAll", level9Or(stepSumAll, stepSumAllBeforeLevel9)},
+		{"Bucket.SumByAll", level9Or(stepSumByAll, stepBucketAggregateBeforeLevel9)},
+		{"Bucket.CountByAll", level9Or(stepCountByAll, stepBucketAggregateBeforeLevel9)},
+		{"Bucket.AggregateAll", level9Or(stepAggregateAll, stepBucketAggregateBeforeLevel9)},
+		{"Bucket.NearestAll", level9Or(stepNearestAll, stepNearestAllBeforeLevel9)},
 		{"Bucket.GetExpanded", stepGetExpanded},
 		{"Bucket.StoreListExpanded", stepStoreListExpanded},
 		{"Bucket.GetMany", stepBucketGetMany},
@@ -193,6 +220,7 @@ func ringSteps() []ringStep {
 		{"Client.JoinWithKey", stepJoinWithKey},
 		{"Client.Promote", stepPromote},
 		{"Client.Leave", stepLeave},
+		{"Client.CancelLeave", stepCancelLeave},
 		{"Client.RemoveNode", stepRemoveNode},
 		{"Client.ReplaceNodeWithKey", nextOr(stepReplaceNodeWithKey, stepReplaceNodeWithKeyOnARelease)},
 		{"Client.ReplaceNode", stepReplaceNode},
@@ -236,6 +264,7 @@ func ringSteps() []ringStep {
 		{"Bucket.Delete", stepDelete},
 		{"Client.DropBucketExpecting", stepDropBucketExpecting},
 		{"Client.DropBucket", stepDropBucket},
+		{"Client.DropDatabase", level9Or(stepDropDatabase, stepDropDatabaseBeforeLevel9)},
 		{"Bucket.PushHeap", stepPushHeap},
 		{"Bucket.PushMany", nextOr(stepPushMany, stepPushManyOnARelease)},
 		{"Bucket.PushHeapMany", nextOr(stepPushHeapMany, stepPushHeapManyOnARelease)},
@@ -246,7 +275,9 @@ func ringSteps() []ringStep {
 		{"Store.PutMany", nextOr(stepStorePutMany, stepStorePutManyOnARelease)},
 		{"Client.UpgradeStatus", stepUpgradeStatus},
 		{"Client.Finalize", stepFinalize},
-		{"Client.AlterCluster", stepAlterCluster},
+		{"Client.AlterCluster", level9Or(stepAlterCluster, stepAlterClusterBeforeLevel9)},
+		{"Client.ShowClusterSettings", level9Or(stepShowClusterSettings, stepShowClusterSettingsBeforeLevel9)},
+		{"Client.ShowMembers", level9Or(stepShowMembers, stepShowMembersBeforeLevel9)},
 		{"Client.OpenDumpSnapshot", nextOr(stepOpenDumpSnapshot, skipOnARelease)},
 		{"Bucket.Through", nextOr(stepThrough, skipOnARelease)},
 		{"SnapshotBucket.List", nextOr(stepSnapshotList, skipOnARelease)},
@@ -272,7 +303,7 @@ func TestRingEveryMethodAgainstAServer(t *testing.T) {
 	// when that step returns.
 	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{})}
 	scene.clusterServer = servertest.Start(t, servertest.Options{Env: map[string]string{
-		"HOARDDB_CLUSTER_ENABLED": "1", "HOARDDB_NODE_ID": "ring-one",
+		"HOARDDB_NODE_ID": "ring-one",
 	}})
 	for _, step := range ringSteps() {
 		if step.run == nil {
@@ -518,6 +549,34 @@ func stepCreateDatabaseWithStorage(t *testing.T, scene *ringScene) {
 	created, err := scene.client.CreateDatabaseWithStorage(scene.ctx, "cache", 0, "disk")
 	if err != nil || created.Storage != "disk" {
 		t.Fatalf("CreateDatabaseWithStorage cache disk: %+v, %v", created, err)
+	}
+}
+
+// stepCreateDatabaseWithEncryption asks for an encrypted database. A server whose encryption
+// feature is turned on creates it; one built before that feature is turned on refuses the option
+// with INVALID_ARGUMENT naming encryption, and either answer is the call's real answer.
+func stepCreateDatabaseWithEncryption(t *testing.T, scene *ringScene) {
+	created, err := scene.client.CreateDatabaseWithEncryption(scene.ctx, "vault", 0, "")
+	if err != nil {
+		refusal := ringRefusal(t, "CreateDatabaseWithEncryption vault", err)
+		if refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(strings.ToLower(refusal.Message), "encrypt") {
+			t.Fatalf("CreateDatabaseWithEncryption vault: %v; want an encrypted database or INVALID_ARGUMENT naming encryption", refusal)
+		}
+		return
+	}
+	if !created.Encrypted {
+		t.Fatalf("CreateDatabaseWithEncryption vault: %+v; want Encrypted true", created)
+	}
+}
+
+// stepCreateDatabaseWithEncryptionBeforeLevel9: a server without the option refuses the request and creates nothing.
+func stepCreateDatabaseWithEncryptionBeforeLevel9(t *testing.T, scene *ringScene) {
+	_, err := scene.client.CreateDatabaseWithEncryption(scene.ctx, "vault", 0, "")
+	if refusal := ringRefusal(t, "CreateDatabaseWithEncryption vault", err); refusal.Code != ringwire.CodeInvalidArgument {
+		t.Fatalf("CreateDatabaseWithEncryption on a server before cluster version 9: %v; want INVALID_ARGUMENT", refusal)
+	}
+	if ringDatabaseListed(t, scene, "vault") {
+		t.Fatal("a server that refused an encrypted database created it")
 	}
 }
 
@@ -1382,6 +1441,29 @@ func stepNearest(t *testing.T, scene *ringScene) {
 	}
 }
 
+// stepVector writes a store element's vector and a nearest query with ring.Vector.
+func stepVector(t *testing.T, scene *ringScene) {
+	ringApplied(t, "put up")(scene.users.Put(scene.ctx, "ada", "Places", "up", bson.D{{Key: "Vector", Value: ring.Vector([]float32{0, 0, 1})}}))
+	nearest, err := scene.users.Nearest(scene.ctx, "ada", "Places", ring.NearestQuery{Vector: ring.Vector([]float32{0, 0, 1}), K: 1})
+	if err != nil || fmt.Sprint(nearest.Keys) != "[up]" {
+		t.Fatalf("Nearest of a vector written with ring.Vector: %+v, %v; want up", nearest, err)
+	}
+}
+
+// stepVectorValues reads the values back and removes the element, so the steps after this
+// one find the store as stepNearest left it.
+func stepVectorValues(t *testing.T, scene *ringScene) {
+	taken, err := scene.users.Take(scene.ctx, "ada", "Places", "up")
+	if err != nil {
+		t.Fatalf("Take up: %v", err)
+	}
+	_, raw := taken.Lookup("Vector").Binary()
+	values, err := ring.VectorValues(raw)
+	if err != nil || fmt.Sprint(values) != "[0 0 1]" {
+		t.Fatalf("VectorValues read %v, %v; want [0 0 1]", values, err)
+	}
+}
+
 // --- aggregates ---
 
 func stepSum(t *testing.T, scene *ringScene) {
@@ -1433,6 +1515,114 @@ func stepDescribeStore(t *testing.T, scene *ringScene) {
 	described, err := scene.users.DescribeStore(scene.ctx, "ada", "Orders")
 	if err != nil || ringListLen(t, described, "aggregates") != 3 {
 		t.Fatalf("DescribeStore Orders: %v, %v; want its three aggregates", described, err)
+	}
+}
+
+// --- the bucket-wide aggregate: ada holds orders of 5 and 7 (book) and 1 (pen), bob one of 20 (tea) ---
+
+var ringBob = bson.D{{Key: "Name", Value: "Bob"}}
+
+func ringBobsOrder(t *testing.T, scene *ringScene) {
+	t.Helper()
+	ringApplied(t, "put bob's order")(scene.users.Put(scene.ctx, "bob", "Orders", "b1", ringOrder(20, "tea")))
+}
+
+func stepSumAll(t *testing.T, scene *ringScene) {
+	ringBobsOrder(t, scene)
+	sum, err := scene.users.SumAll(scene.ctx, "Orders", "Amount", nil)
+	if err != nil || sum.IsFloat || sum.Int != 33 {
+		t.Fatalf("SumAll of Amount: %+v, %v; want the integer 33, ada's 13 and bob's 20", sum, err)
+	}
+	filtered, err := scene.users.SumAll(scene.ctx, "Orders", "Amount", ringBob)
+	if err != nil || filtered.Int != 20 {
+		t.Fatalf("SumAll of Amount where Name is Bob: %+v, %v; want 20", filtered, err)
+	}
+	// Nothing is declared for a bucket-wide read, so a path no aggregate names is summed too.
+	if kinds, err := scene.users.SumAll(scene.ctx, "Orders", "Kind", nil); err == nil {
+		t.Fatalf("SumAll of Kind, which holds text, answered %+v; want it refused", kinds)
+	}
+	if _, err := scene.users.SumAll(scene.ctx, "Name", "Amount", nil); err == nil {
+		t.Fatal("SumAll of a scalar field was answered")
+	}
+}
+
+// stepSumAllBeforeLevel9 writes what stepSumAll writes, so the later steps find the same documents.
+func stepSumAllBeforeLevel9(t *testing.T, scene *ringScene) {
+	ringBobsOrder(t, scene)
+	stepBucketAggregateBeforeLevel9(t, scene)
+}
+
+// stepBucketAggregateBeforeLevel9 holds a server without the bucket kinds to its refusal: INVALID_ARGUMENT,
+// and nothing read.
+func stepBucketAggregateBeforeLevel9(t *testing.T, scene *ringScene) {
+	_, err := scene.users.AggregateAll(scene.ctx, "Orders", ring.AggregateQuery{Kind: "sum", Field: "Amount"})
+	if refusal := ringRefusal(t, "AggregateAll on a server before cluster version 9", err); refusal.Code != ringwire.CodeInvalidArgument {
+		t.Fatalf("AggregateAll on a server before cluster version 9: %v; want INVALID_ARGUMENT", refusal)
+	}
+}
+
+// stepNearestAll searches a vector field across the documents of its own bucket.
+func stepNearestAll(t *testing.T, scene *ringScene) {
+	nearestAllScenario(scene.ctx, t, scene.client, "app")
+}
+
+// stepNearestAllBeforeLevel9: a server before cluster version 9 declares no vector field, so the
+// driver refuses the call itself and nothing is sent.
+func stepNearestAllBeforeLevel9(t *testing.T, scene *ringScene) {
+	_, err := scene.users.NearestAll(scene.ctx, "Name", ring.NearestQuery{Vector: ring.Vector([]float32{1, 0})})
+	if err == nil || !strings.Contains(err.Error(), "declared vector") {
+		t.Fatalf("NearestAll on a string field: %v; want the driver to refuse it naming a vector field", err)
+	}
+}
+
+func stepSumByAll(t *testing.T, scene *ringScene) {
+	page, err := scene.users.SumByAll(scene.ctx, "Orders", "Amount", "Kind", nil, 0, nil)
+	if err != nil || ringListLen(t, page.Document, "values") != 3 || page.More || page.Scanned != 4 {
+		t.Fatalf("SumByAll Kind: %v more %v scanned %d, %v; want book, pen and tea from 4 elements", page.Document, page.More, page.Scanned, err)
+	}
+	first, err := scene.users.SumByAll(scene.ctx, "Orders", "Amount", "Kind", nil, 2, nil)
+	if err != nil || ringListLen(t, first.Document, "values") != 2 || !first.More || len(first.Cursor) == 0 {
+		t.Fatalf("SumByAll Kind limit 2: %v more %v, %v; want two values, more and a cursor", first.Document, first.More, err)
+	}
+	second, err := scene.users.SumByAll(scene.ctx, "Orders", "Amount", "Kind", nil, 2, first.Cursor)
+	if err != nil || ringListLen(t, second.Document, "values") != 1 || second.More {
+		t.Fatalf("SumByAll Kind after the cursor: %v more %v, %v; want the last value", second.Document, second.More, err)
+	}
+	if _, err := scene.users.SumByAll(scene.ctx, "Orders", "Amount", "Kind", nil, 1001, nil); err == nil {
+		t.Fatal("SumByAll with limit 1001 was sent")
+	}
+}
+
+func stepCountByAll(t *testing.T, scene *ringScene) {
+	page, err := scene.users.CountByAll(scene.ctx, "Orders", "Kind", nil, 0, nil)
+	if err != nil || ringListLen(t, page.Document, "values") != 3 {
+		t.Fatalf("CountByAll Kind: %v, %v; want one value per kind", page.Document, err)
+	}
+	filtered, err := scene.users.CountByAll(scene.ctx, "Orders", "Kind", ringBob, 0, nil)
+	if err != nil || ringListLen(t, filtered.Document, "values") != 1 || filtered.Scanned != 1 {
+		t.Fatalf("CountByAll Kind where Name is Bob: %v scanned %d, %v; want tea alone from 1 element", filtered.Document, filtered.Scanned, err)
+	}
+}
+
+func stepAggregateAll(t *testing.T, scene *ringScene) {
+	page, err := scene.users.AggregateAll(scene.ctx, "Orders", ring.AggregateQuery{Kind: "sum", Field: "Amount"})
+	if err != nil || ringWhole(t, page.Document, "sum") != 33 || page.Scanned != 4 {
+		t.Fatalf("AggregateAll sum of Amount: %v scanned %d, %v; want {sum: 33} from 4 elements", page.Document, page.Scanned, err)
+	}
+	// The bucket-wide sum is the sum of the maintained ones.
+	ada, err := scene.users.Sum(scene.ctx, "ada", "Orders", "Amount")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := scene.users.AggregateAll(scene.ctx, "Orders", ring.AggregateQuery{Kind: "sum", Field: "Amount", Filter: ringBob})
+	if err != nil || ringWhole(t, page.Document, "sum") != ada.Int+ringWhole(t, bob.Document, "sum") {
+		t.Fatalf("AggregateAll is %v, ada's maintained sum %d and bob's part %v, %v; want the whole to be the two parts", page.Document, ada.Int, bob.Document, err)
+	}
+	if _, err := scene.users.AggregateAll(scene.ctx, "Orders", ring.AggregateQuery{Kind: "describe"}); err == nil {
+		t.Fatal("AggregateAll of kind describe was sent")
+	}
+	if _, err := scene.users.Aggregate(scene.ctx, "ada", "Orders", ring.AggregateQuery{Kind: "sum", Field: "Amount", Filter: ringBob}); err == nil {
+		t.Fatal("Aggregate of one document with a filter was sent")
 	}
 }
 
@@ -1531,6 +1721,14 @@ func stepList(t *testing.T, scene *ringScene) {
 	filtered, err := scene.users.List(scene.ctx, bson.D{{Key: "Name", Value: "Bob"}}, ring.PageRequest{Fields: []string{"Name"}})
 	if err != nil || len(filtered.Entries) != 1 || filtered.Entries[0].ID != "bob" || ringText(filtered.Entries[0].Body, "Name") != "Bob" {
 		t.Fatalf("List where Name is Bob: %+v, %v", filtered, err)
+	}
+	sorted, err := scene.users.List(scene.ctx, nil, ring.PageRequest{Sort: []ring.SortKey{{Field: "_id_", Direction: ring.SortDescending}}})
+	if beforeLevel9() {
+		if refusal := ringRefusal(t, "a sorted List", err); refusal.Code != ringwire.CodeInvalidArgument {
+			t.Fatalf("a sorted List on a server before cluster version 9: %v; want INVALID_ARGUMENT", refusal)
+		}
+	} else if err != nil || len(sorted.Entries) != 2 || sorted.Entries[0].ID != "bob" || sorted.Entries[1].ID != "ada" || sorted.Scanned != 2 {
+		t.Fatalf("List sorted by _id_, last first: %+v, %v; want bob then ada, 2 scanned", sorted, err)
 	}
 	expanded, err := scene.posts.List(scene.ctx, nil, ring.PageRequest{Expand: ringAuthor})
 	if err != nil || len(expanded.Entries) != 1 || len(expanded.Expanded) != 1 || ringText(expanded.Expanded[0], "Author", "doc", "Name") != "Countess" {
@@ -1806,9 +2004,27 @@ func stepPromote(t *testing.T, scene *ringScene) {
 func stepLeave(t *testing.T, scene *ringScene) {
 	_, err := scene.member.Leave(scene.ctx, ringGhostNode)
 	refusal := ringRefusal(t, "Leave of a node that is no member", err)
-	if refusal.Code != ringwire.CodeInvalidArgument ||
-		!strings.Contains(refusal.Message, "leave is not available") || !strings.Contains(refusal.Message, "Run 'nodes'") {
-		t.Fatalf("Leave on a one-node cluster = %v; want INVALID_ARGUMENT with the text that says leave is not built and names 'nodes'", refusal)
+	switch refusal.Code {
+	case ringwire.CodeInvalidArgument:
+		// A server before leave was built refuses the command and names the member list.
+		if !strings.Contains(refusal.Message, "leave is not available") || !strings.Contains(refusal.Message, "Run 'nodes'") {
+			t.Fatalf("Leave on a one-node cluster = %v; want INVALID_ARGUMENT saying leave is not available and naming 'nodes'", refusal)
+		}
+	case ringwire.CodeNotFound:
+		// A server with leave looks the node up before it takes anything out.
+		if !strings.Contains(refusal.Message, ringGhostNode) || !strings.Contains(refusal.Message, "Run 'nodes'") {
+			t.Fatalf("Leave of %s = %v; want NOT_FOUND naming the node and 'nodes'", ringGhostNode, refusal)
+		}
+	default:
+		t.Fatalf("Leave on a one-node cluster = %v; want INVALID_ARGUMENT or NOT_FOUND", refusal)
+	}
+}
+
+func stepCancelLeave(t *testing.T, scene *ringScene) {
+	_, err := scene.member.CancelLeave(scene.ctx, ringGhostNode)
+	refusal := ringRefusal(t, "CancelLeave of a node that is no member", err)
+	if refusal.Code != ringwire.CodeInvalidArgument && refusal.Code != ringwire.CodeNotFound {
+		t.Fatalf("CancelLeave of %s = %v; want INVALID_ARGUMENT or NOT_FOUND", ringGhostNode, refusal)
 	}
 }
 
@@ -2232,6 +2448,86 @@ func stepDropBucketExpecting(t *testing.T, scene *ringScene) {
 // background, on the server's sweep, and the bucket is gone when describe is NOT_FOUND. It
 // does not repeat the drop while it waits, because a drop of a dropping bucket queues the
 // sweep again.
+// ringDatabaseToDrop creates the database "gone" with one bucket and one document in it, and
+// returns the database's id.
+func ringDatabaseToDrop(t *testing.T, scene *ringScene) int64 {
+	t.Helper()
+	created, err := scene.client.CreateDatabase(scene.ctx, "gone", 0)
+	if err != nil {
+		t.Fatalf("CreateDatabase gone: %v", err)
+	}
+	if _, err := scene.client.CreateBucket(scene.ctx, "gone", "Note", []ring.FieldDecl{{Name: "Text", Type: "string"}}); err != nil {
+		t.Fatalf("CreateBucket gone.Note: %v", err)
+	}
+	ringApplied(t, "insert a note")(scene.client.Bucket("gone", "Note").Insert(scene.ctx, "n1", ring.Doc{"Text": "kept until the drop"}))
+	return created.ID
+}
+
+func ringDatabaseListed(t *testing.T, scene *ringScene, name string) bool {
+	t.Helper()
+	page, err := scene.client.ShowDatabases(scene.ctx, ring.PageRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, database := range page.Databases {
+		if database.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// stepDropDatabase drops a database that holds a bucket and a document: a wrong confirm drops
+// nothing, the right one answers the id the database had, the name is free at once, and a
+// database created again under the name is a new, empty one.
+func stepDropDatabase(t *testing.T, scene *ringScene) {
+	id := ringDatabaseToDrop(t, scene)
+	for _, wrong := range []string{"", "Gone", "app"} {
+		if _, err := scene.client.DropDatabase(scene.ctx, "gone", wrong); err == nil || !strings.Contains(err.Error(), "Nothing was dropped") {
+			t.Fatalf("DropDatabase gone with confirm %q: %v; want a refusal that says nothing was dropped", wrong, err)
+		}
+	}
+	if !ringDatabaseListed(t, scene, "gone") {
+		t.Fatal("a drop with a wrong confirm removed the database")
+	}
+	dropped, err := scene.client.DropDatabase(scene.ctx, "gone", "gone")
+	if err != nil || dropped != (ring.DropDatabaseResult{DatabaseID: id}) {
+		t.Fatalf("DropDatabase gone: %+v, %v; want database id %d and no grant or login kept", dropped, err, id)
+	}
+	if ringDatabaseListed(t, scene, "gone") {
+		t.Fatal("the dropped database is still listed")
+	}
+	if _, err := scene.client.DropDatabase(scene.ctx, "gone", "gone"); !errors.Is(err, ring.ErrNotFound) {
+		t.Fatalf("a drop of a database that is gone: %v; want NOT_FOUND", err)
+	}
+	again, err := scene.client.CreateDatabase(scene.ctx, "gone", 0)
+	if err != nil || again.ID == id {
+		t.Fatalf("CreateDatabase gone after its drop: %+v, %v; want a new database with another id than %d", again, err, id)
+	}
+	if _, err := scene.client.Bucket("gone", "Note").Get(scene.ctx, "n1"); !errors.Is(err, ring.ErrNotFound) {
+		t.Fatalf("a document of the dropped database read through the new one: %v; want NOT_FOUND", err)
+	}
+	if _, err := scene.client.DropDatabase(scene.ctx, "gone", "gone"); err != nil {
+		t.Fatalf("DropDatabase of the new gone: %v", err)
+	}
+}
+
+// stepDropDatabaseBeforeLevel9 holds a server without the command to its refusal: nothing is
+// dropped, and a wrong confirm is still refused by the driver before a frame is sent.
+func stepDropDatabaseBeforeLevel9(t *testing.T, scene *ringScene) {
+	ringDatabaseToDrop(t, scene)
+	if _, err := scene.client.DropDatabase(scene.ctx, "gone", "app"); err == nil || !strings.Contains(err.Error(), "Nothing was dropped") {
+		t.Fatalf("DropDatabase gone with confirm app: %v; want a refusal that says nothing was dropped", err)
+	}
+	_, err := scene.client.DropDatabase(scene.ctx, "gone", "gone")
+	if refusal := ringRefusal(t, "DropDatabase gone", err); !strings.Contains(refusal.Message, "drop_database") {
+		t.Fatalf("DropDatabase on a server without the command: %v; want its refusal naming drop_database", refusal)
+	}
+	if !ringDatabaseListed(t, scene, "gone") {
+		t.Fatal("a server without drop_database dropped the database")
+	}
+}
+
 func stepDropBucket(t *testing.T, scene *ringScene) {
 	if err := scene.client.DropBucket(scene.ctx, "app", "Session", "Session"); err != nil {
 		t.Fatalf("DropBucket: %v", err)
@@ -2310,13 +2606,61 @@ func stepAlterCluster(t *testing.T, scene *ringScene) {
 		if err != nil {
 			t.Fatalf("AlterCluster(stale_reads %t): %v", on, err)
 		}
-		if len(answer.Settings) != 1 || answer.Settings[0].Key != "stale_reads" || answer.Settings[0].Value != on || answer.Settings[0].Was == on {
-			t.Fatalf("AlterCluster(stale_reads %t) = %+v; want one stale_reads row that changed to %t", on, answer, on)
+		if len(answer.Settings) != 8 || answer.Settings[0].Key != "stale_reads" || answer.Settings[0].Value != on || answer.Settings[0].Was == on {
+			t.Fatalf("AlterCluster(stale_reads %t) = %+v; want eight setting rows with stale_reads changed to %t", on, answer, on)
 		}
 		node, err := scene.client.DescribeNode(scene.ctx)
 		if err != nil || node.StaleReads != on {
 			t.Fatalf("DescribeNode after AlterCluster(stale_reads %t): StaleReads %t, %v", on, node.StaleReads, err)
 		}
+	}
+}
+
+// stepAlterClusterBeforeLevel9: a server before cluster version 9 applies stale_reads and answers that one
+// row, where the driver wants all eight. The call returns an error although the setting changed. Any other
+// setting is refused.
+func stepAlterClusterBeforeLevel9(t *testing.T, scene *ringScene) {
+	for _, on := range []bool{true, false} {
+		if _, err := scene.client.AlterCluster(scene.ctx, ring.ClusterChange{StaleReads: &on}); err == nil || !strings.Contains(err.Error(), "8 settings rows") {
+			t.Fatalf("AlterCluster(stale_reads %t) on a server before cluster version 9: %v; want the error that names the eight rows", on, err)
+		}
+		node, err := scene.client.DescribeNode(scene.ctx)
+		if err != nil || node.StaleReads != on {
+			t.Fatalf("DescribeNode after AlterCluster(stale_reads %t): StaleReads %t, %v", on, node.StaleReads, err)
+		}
+	}
+	deadMS := int64(700000)
+	_, err := scene.client.AlterCluster(scene.ctx, ring.ClusterChange{DeadMS: &deadMS})
+	if refusal := ringRefusal(t, "AlterCluster(dead_ms)", err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "dead_ms") {
+		t.Fatalf("AlterCluster(dead_ms) on a server before cluster version 9: %v; want INVALID_ARGUMENT naming it", refusal)
+	}
+}
+
+func stepShowClusterSettingsBeforeLevel9(t *testing.T, scene *ringScene) {
+	_, err := scene.client.ShowClusterSettings(scene.ctx)
+	if refusal := ringRefusal(t, "ShowClusterSettings", err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "show_cluster_settings") {
+		t.Fatalf("ShowClusterSettings on a server before cluster version 9: %v; want INVALID_ARGUMENT naming the command", refusal)
+	}
+}
+
+func stepShowMembersBeforeLevel9(t *testing.T, scene *ringScene) {
+	_, err := scene.client.ShowMembers(scene.ctx)
+	if refusal := ringRefusal(t, "ShowMembers", err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "show_members") {
+		t.Fatalf("ShowMembers on a server before cluster version 9: %v; want INVALID_ARGUMENT naming the command", refusal)
+	}
+}
+
+func stepShowClusterSettings(t *testing.T, scene *ringScene) {
+	shown, err := scene.client.ShowClusterSettings(scene.ctx)
+	if err != nil || len(shown.Settings) != 8 || shown.Settings[0].Key != "stale_reads" || shown.Node == "" {
+		t.Fatalf("ShowClusterSettings = %+v, %v; want the number, the node and eight setting rows", shown, err)
+	}
+}
+
+func stepShowMembers(t *testing.T, scene *ringScene) {
+	listed, err := scene.client.ShowMembers(scene.ctx)
+	if err != nil || len(listed.Members) < 1 || listed.NodeID == "" || listed.Members[0].State == "" {
+		t.Fatalf("ShowMembers = %+v, %v; want the node and at least one committed member", listed, err)
 	}
 }
 

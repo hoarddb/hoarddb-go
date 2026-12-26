@@ -85,7 +85,7 @@ func TestPoolSaturationMeasurement(t *testing.T) {
 	}
 	workers, seconds, docs := measureEnvInt("HOARDDB_POOL_WORKERS", 64), measureEnvInt("HOARDDB_POOL_SECONDS", 20), measureEnvInt("HOARDDB_POOL_DOCS", 1000)
 	server := servertest.Start(t, servertest.Options{Env: map[string]string{
-		"HOARDDB_CLUSTER_ENABLED": "1", "HOARDDB_NODE_ID": "pool-one",
+		"HOARDDB_NODE_ID": "pool-one",
 	}})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(3*seconds+120)*time.Second)
 	defer cancel()

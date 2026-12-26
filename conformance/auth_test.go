@@ -24,9 +24,9 @@ import (
 	"testing"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 // Conformance leg 8 (handbook/testing.md section 2): authentication against a
@@ -47,9 +47,12 @@ func startAuthServer(t *testing.T, env map[string]string) authFixture {
 	return authFixture{server: server, proxy: servertest.StartProxy(t, server)}
 }
 
-// uri is a connection string through the proxy with the given password.
-func (fixture authFixture) uri(password string) string {
-	return fmt.Sprintf("hoarddb://%s:%s@%s/?fingerprint=%s", fixture.server.User, password, fixture.proxy.Address, fixture.proxy.Fingerprint)
+// dial opens a ring client through the proxy as user with password. Every call
+// makes a Login of its own: a refused Login is never sent again, and these
+// tests count what goes on the wire.
+func (fixture authFixture) dial(ctx context.Context, user, password string, poolSize int) (*ring.Client, error) {
+	return ring.Dial(ctx, ring.Options{Addr: fixture.proxy.Address, User: user, Password: password,
+		Fingerprint: fixture.proxy.Fingerprint, PoolSize: poolSize})
 }
 
 func authContext(t *testing.T) context.Context {
@@ -81,11 +84,11 @@ func exchangeAttempt(answer hoarddbwire.Opcode, reason hoarddbwire.AuthFailReaso
 	return servertest.AuthAttempt{Method: "exchange", OnFreshConnection: true, Proofs: 1, Answer: answer, Reason: reason}
 }
 
-func requireAuthFailure(t *testing.T, err error, reason hoarddb.AuthReason, wants ...string) {
+// requireRefusedLogin checks a Dial was refused in the server's own words.
+func requireRefusedLogin(t *testing.T, err error, wants ...string) {
 	t.Helper()
-	var failure *hoarddb.Error
-	if !errors.Is(err, hoarddb.ErrAuthFailed) || !errors.As(err, &failure) || failure.Reason != reason {
-		t.Fatalf("err = %v; want ErrAuthFailed with reason %v", err, reason)
+	if err == nil {
+		t.Fatal("Dial connected; want the login refused")
 	}
 	for _, want := range wants {
 		if !strings.Contains(err.Error(), want) {
@@ -96,14 +99,13 @@ func requireAuthFailure(t *testing.T, err error, reason hoarddb.AuthReason, want
 
 // A wrong password is CREDENTIALS, the driver closes the connection whose one
 // password attempt it spent, and the next attempt is a new connection, so the
-// server never answers ALREADY_AUTHED (failure 6 of handbook/build-go.md).
+// server never answers ALREADY_AUTHED.
 func TestWrongPasswordIsCredentialsAndRedials(t *testing.T) {
 	fixture := startAuthServer(t, nil)
 	ctx := authContext(t)
 
-	_, err := hoarddb.Connect(ctx, fixture.uri("not-the-password"))
-	requireAuthFailure(t, err, hoarddb.AuthReasonCredentials,
-		"invalid username or password", `"admin"`, "does not retry")
+	_, err := fixture.dial(ctx, fixture.server.User, "not-the-password", 1)
+	requireRefusedLogin(t, err, "invalid username or password")
 	if strings.Contains(err.Error(), "not-the-password") {
 		t.Fatalf("the password appeared in the error: %v", err)
 	}
@@ -111,7 +113,7 @@ func TestWrongPasswordIsCredentialsAndRedials(t *testing.T) {
 		t.Errorf("the refused connection was closed by %q; the driver must close it itself", closedBy)
 	}
 
-	client, err := hoarddb.Connect(ctx, fixture.uri(fixture.server.Password))
+	client, err := fixture.dial(ctx, fixture.server.User, fixture.server.Password, 1)
 	if err != nil {
 		t.Fatalf("the next attempt, with the right password: %v", err)
 	}
@@ -128,25 +130,20 @@ func TestWrongPasswordIsCredentialsAndRedials(t *testing.T) {
 	}
 }
 
-// RATE_LIMITED is not a credential failure, and a driver neither retries it nor
-// tries the next host with it (handbook/auth.md sections 1 and 4).
+// RATE_LIMITED is not a credential failure, and a driver does not retry it
+// (handbook/auth.md sections 1 and 4).
 func TestRateLimitedIsNotRetried(t *testing.T) {
 	const maxFails = 3
 	fixture := startAuthServer(t, map[string]string{"HOARDDB_TCP_AUTH_MAX_FAILS": fmt.Sprint(maxFails)})
-	second := servertest.StartProxy(t, fixture.server)
 	ctx := authContext(t)
 
 	for attempt := 1; attempt <= maxFails; attempt++ {
-		_, err := hoarddb.Connect(ctx, fixture.uri("not-the-password"))
-		requireAuthFailure(t, err, hoarddb.AuthReasonCredentials)
+		_, err := fixture.dial(ctx, fixture.server.User, "not-the-password", 1)
+		requireRefusedLogin(t, err, "invalid username or password")
 	}
 
-	// Two hosts: the second is the same server through another proxy, so a
-	// driver that tried the next host would show up there.
-	twoHosts := fmt.Sprintf("hoarddb://%s:%s@%s,%s/?fingerprint=%s&fingerprint=%s", fixture.server.User, fixture.server.Password,
-		fixture.proxy.Address, second.Address, fixture.proxy.Fingerprint, second.Fingerprint)
-	_, err := hoarddb.Connect(ctx, twoHosts)
-	requireAuthFailure(t, err, hoarddb.AuthReasonRateLimited, "RATE_LIMITED", "too many failed logins from this address")
+	_, err := fixture.dial(ctx, fixture.server.User, fixture.server.Password, 1)
+	requireRefusedLogin(t, err, "too many failed logins from this address")
 
 	seen := fixture.proxy.Connections()
 	if len(seen) != maxFails+1 {
@@ -156,9 +153,6 @@ func TestRateLimitedIsNotRetried(t *testing.T) {
 	// sent on that connection.
 	requireAttempts(t, seen, maxFails, servertest.AuthAttempt{Method: "exchange", OnFreshConnection: true,
 		Answer: hoarddbwire.OpAuthFail, Reason: hoarddbwire.AuthFailRateLimited})
-	if other := second.Connections(); len(other) != 0 {
-		t.Fatalf("RATE_LIMITED was retried on the next host: %s", servertest.Describe(other))
-	}
 }
 
 // When a user is dropped the server closes the user's connections (handbook/wire.md
@@ -170,40 +164,60 @@ func TestDroppedUserLosesItsConnections(t *testing.T) {
 	fixture := startAuthServer(t, nil)
 	ctx := authContext(t)
 
-	// The driver has no user administration, so the hoarddb CLI creates the
-	// second user and, below, drops it (servertest.CreateUser). The test is the
-	// driver's behaviour afterwards.
+	// The root client goes straight to the server, so the proxy sees only the
+	// created user's connections.
+	root, err := ring.Dial(ctx, ring.Options{Addr: fixture.server.Address, User: fixture.server.User,
+		Password: fixture.server.Password, Fingerprint: fixture.server.Fingerprint, PoolSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := root.CreateDatabase(ctx, "app", 0); err != nil {
+		t.Fatalf("CreateDatabase app: %v", err)
+	}
+	users, err := root.ShowUsers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	const name, password = "ada", "ada-password-9d2e41"
-	fixture.server.CreateUser(t, name, password, "reader@app")
-	uri := fmt.Sprintf("hoarddb://%s:%s@%s/?fingerprint=%s", name, password, fixture.proxy.Address, fixture.proxy.Fingerprint)
-	client, err := hoarddb.Connect(ctx, uri, hoarddb.WithPoolSize(poolSize))
+	if _, err := root.CreateUser(ctx, name, password, []ring.UserGrant{{Role: "reader", DB: "app"}}, users.DropSeq); err != nil {
+		t.Fatalf("CreateUser %s: %v", name, err)
+	}
+	client, err := fixture.dial(ctx, name, password, poolSize)
 	if err != nil {
 		t.Fatalf("connecting as the created user: %v", err)
 	}
 	defer func() { _ = client.Close() }()
+	read := func() error {
+		_, err := client.DescribeDatabase(ctx, "app", ring.PageRequest{})
+		return err
+	}
 
-	// Hold both pooled connections at once, so the drop has two to close.
+	// Several calls at once, so the pool opens more than one connection for the
+	// drop to close.
 	var group sync.WaitGroup
-	var pings atomic.Int32
+	var reads atomic.Int32
 	for range 2 * poolSize {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			if client.Ping(ctx) == nil {
-				pings.Add(1)
+			if read() == nil {
+				reads.Add(1)
 			}
 		}()
 	}
 	group.Wait()
-	if int(pings.Load()) != 2*poolSize {
-		t.Fatalf("%d of %d pings by the created user succeeded", pings.Load(), 2*poolSize)
+	if int(reads.Load()) != 2*poolSize {
+		t.Fatalf("%d of %d reads by the created user succeeded", reads.Load(), 2*poolSize)
 	}
 	open := fixture.proxy.Connections()
 	if len(open) == 0 {
 		t.Fatal("the created user's client opened no connection")
 	}
 
-	fixture.server.DropUser(t, name)
+	if _, err := root.DropUser(ctx, name, nil); err != nil {
+		t.Fatalf("DropUser %s: %v", name, err)
+	}
 
 	for index := range open {
 		if closedBy := fixture.proxy.AwaitClosed(t, index, 10*time.Second).ClosedBy; closedBy != "server" {
@@ -211,13 +225,24 @@ func TestDroppedUserLosesItsConnections(t *testing.T) {
 		}
 	}
 
-	err = client.Ping(ctx)
-	if !errors.Is(err, hoarddb.ErrUnavailable) && !errors.Is(err, hoarddb.ErrPasswordChanged) {
-		t.Fatalf("a call after the drop: err = %v; want the foreign salt reported (UNAVAILABLE or PASSWORD_CHANGED)", err)
-	}
-	seen := fixture.proxy.Connections()
-	if len(seen) == len(open) {
-		t.Fatalf("the call after the drop dialled nothing: %s", servertest.Describe(seen))
+	// The proxy can see a connection close before the driver has read its end,
+	// so the first call may be the one that finds it closed. Every call fails,
+	// and one of them dials.
+	var seen []servertest.Connection
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		err := read()
+		if err == nil {
+			t.Fatal("a call after the drop succeeded; want the dropped user refused")
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("a call after the drop ran to its deadline: %v; want a refusal", err)
+		}
+		if seen = fixture.proxy.Connections(); len(seen) > len(open) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no call in 10 s after the drop dialled (the last one: %v): %s", err, servertest.Describe(seen))
+		}
 	}
 	for _, connection := range seen[len(open):] {
 		for _, attempt := range connection.Auths {
@@ -233,10 +258,10 @@ func TestDroppedUserLosesItsConnections(t *testing.T) {
 // the keys the first login derived: every exchange is answered AUTH_OK and no
 // connection carries a second one (handbook/auth.md section 3).
 func TestEveryRedialRunsOneExchange(t *testing.T) {
-	const poolSize, callers, pingsEach = 8, 64, 5
+	const poolSize, callers, readsEach = 8, 64, 5
 	fixture := startAuthServer(t, nil)
 	ctx := authContext(t)
-	client, err := hoarddb.Connect(ctx, fixture.uri(fixture.server.Password), hoarddb.WithPoolSize(poolSize))
+	client, err := fixture.dial(ctx, fixture.server.User, fixture.server.Password, poolSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,8 +275,8 @@ func TestEveryRedialRunsOneExchange(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for range pingsEach {
-				if client.Ping(ctx) != nil {
+			for range readsEach {
+				if _, err := client.ShowDatabases(ctx, ring.PageRequest{}); err != nil {
 					failed.Add(1)
 				}
 			}
@@ -259,7 +284,7 @@ func TestEveryRedialRunsOneExchange(t *testing.T) {
 	}
 	group.Wait()
 	if failed.Load() != 0 {
-		t.Errorf("%d pings failed after the drop", failed.Load())
+		t.Errorf("%d reads failed after the drop", failed.Load())
 	}
 
 	after := fixture.proxy.Connections()[before:]

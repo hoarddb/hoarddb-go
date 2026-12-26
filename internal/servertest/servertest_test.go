@@ -124,8 +124,7 @@ func TestStartIsDialableAtOnce(t *testing.T) {
 	for i := range 10 {
 		t.Run(fmt.Sprintf("start%d", i+1), func(t *testing.T) {
 			server := servertest.Start(t, servertest.Options{Env: map[string]string{
-				"HOARDDB_CLUSTER_ENABLED": "1",
-				"HOARDDB_NODE_ID":         fmt.Sprintf("dial-at-once-%d", i+1),
+				"HOARDDB_NODE_ID": fmt.Sprintf("dial-at-once-%d", i+1),
 			}})
 			conn, err := server.Dial(context30(t))
 			if err != nil {

@@ -38,7 +38,14 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 		return EntryPage{}, err
 	}
 	options.Snapshot = b.snapshot
-	request := ringwire.RingListRequest{Database: b.database, Bucket: b.bucket, Filter: raw, Fields: page.Fields, Cursor: page.Cursor, Options: options}
+	sorts := make([]ringwire.RingListSort, len(page.Sort))
+	for i, key := range page.Sort {
+		sorts[i] = ringwire.RingListSort{Field: key.Field, Direction: key.Direction}
+	}
+	request := ringwire.RingListRequest{Database: b.database, Bucket: b.bucket, Filter: raw, Fields: page.Fields, Sort: sorts, Cursor: page.Cursor, Options: options}
+	if page.Sort == nil {
+		request.Sort = nil
+	}
 	if page.Limit != 0 {
 		request.Limit = &page.Limit
 	}
@@ -59,6 +66,9 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 		return EntryPage{}, fmt.Errorf("ring: decoding the entries of %s: %w", b.where(), err)
 	}
 	out := EntryPage{Entries: make([]Entry, len(entries)), More: reply.More, Cursor: reply.Cursor, Expanded: expandedList(reply.Expanded), Served: reply.Served}
+	if reply.Scanned != nil {
+		out.Scanned = int(*reply.Scanned)
+	}
 	if reply.ExpandFiltered != nil {
 		out.ExpandFiltered = int(*reply.ExpandFiltered)
 	}

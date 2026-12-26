@@ -241,6 +241,9 @@ type DatabaseInfo struct {
 	Storage string
 	// Durability is "buffered" for a buffered database and "" for a durable one.
 	Durability string
+	// Encrypted is true when the database seals what it stores with a key of its own. It is the
+	// server's answer, so it is also true for a create that found the database already encrypted.
+	Encrypted bool
 }
 
 // DatabaseSync answers SyncDatabase and AlterDatabaseDurable: the database and how many members
@@ -248,6 +251,14 @@ type DatabaseInfo struct {
 type DatabaseSync struct {
 	ID          int64
 	SyncedNodes int32
+}
+
+// DropDatabaseResult answers DropDatabase: the id the database had, how many role grants still
+// name it and how many users hold at least one of them. A drop removes no grant, so a database
+// created later under the name takes them on.
+type DropDatabaseResult struct {
+	DatabaseID             int64
+	GrantsKept, LoginsKept int32
 }
 
 // DatabaseAlter is the answer to AlterDatabase: the database, the factor now in force, the factor before
@@ -264,6 +275,8 @@ type DatabaseSummary struct {
 	Name string
 	ID   int64
 	RF   int32
+	// Encrypted is true for a database created with encryption.
+	Encrypted bool
 }
 
 // DatabasePage is one page of ShowDatabases. When More is true, pass Cursor back for the next.
@@ -281,7 +294,9 @@ type DatabaseDescription struct {
 	RF      int32
 	Storage string
 	// Durability is "buffered" for a buffered database and "" for a durable one.
-	Durability                  string
+	Durability string
+	// Encrypted is true for a database created with encryption; it never changes.
+	Encrypted                   bool
 	MemoryBytes, MemoryCapBytes int64
 	// CopiesReady and CopiesTotal are the progress of the database's copies after a raise of its
 	// replication factor: the slot copies already seeded out of all of them. Both are 0 when the
@@ -293,6 +308,19 @@ type DatabaseDescription struct {
 	Cursor                   []byte
 }
 
+// SortKey is one key of a sorted Bucket.List: Field is a declared scalar field or _id_ and
+// Direction is SortAscending (1) or SortDescending (-1).
+type SortKey struct {
+	Field     string
+	Direction int32
+}
+
+// Sort directions of a SortKey.
+const (
+	SortAscending  int32 = 1
+	SortDescending int32 = -1
+)
+
 // PageRequest asks for one page of a listing. Limit 0 takes the server's default.
 type PageRequest struct {
 	Limit  int32
@@ -300,6 +328,10 @@ type PageRequest struct {
 	// Fields names the scalar fields a bucket List returns besides _id_; nil returns every
 	// field. It is for Bucket.List only; the listings of buckets and databases ignore it.
 	Fields []string
+	// Sort orders the whole bucket before the page: 1 to 4 SortKeys, none named twice. Nil is
+	// the plain order. A sorted list needs cluster version 9, takes at most 1000 documents a
+	// page, and is not taken with Expand or Snapshot.
+	Sort []SortKey
 	// Expand names the far buckets a bucket List brings the documents of; see ExpandRequest.
 	Expand []ExpandRequest
 	// Local lets a ready copy on the node answer the expanded reads (a stale read the caller
@@ -364,6 +396,8 @@ type EntryPage struct {
 	Entries []Entry
 	More    bool
 	Cursor  []byte
+	// Scanned is how many documents the server read for a sorted list page; 0 on a plain list.
+	Scanned int
 	// Expanded answers Entries row for row when the list expanded: one document keyed by each
 	// expanded field whose value is {expanded: true, doc} or {expanded: false, reason}.
 	Expanded []bson.Raw
@@ -541,13 +575,23 @@ type SeedingPage struct {
 
 // NearestQuery is a nearest read. Vector is required; the other members take their defaults when zero.
 type NearestQuery struct {
-	Vector []byte // 4 to 16384 bytes of little-endian float32
+	Vector []byte // 4 to 16384 bytes of little-endian float32; see [Vector]
 	K      int    // 1 to 100; 0 means 10
 	Metric string // "cosine" (the default when empty), "dot" or "l2"
-	Field  string // the element field that holds the vector; "" means "Vector"
+	// Field is the element field that holds the vector, for [Bucket.Nearest] only; "" means
+	// "Vector". [Bucket.NearestAll] searches a field of the documents and takes none.
+	Field string
+	// Filter narrows the documents [Bucket.NearestAll] searches: one document of equality
+	// matches on the bucket's scalar fields, such as bson.D{{Key: "Lang", Value: "en"}}, or nil
+	// for every document. [Bucket.Nearest] reads one document and takes none.
+	Filter any
 }
 
-// NearestResult is a nearest's answer, best first. Keys is empty for a fifoStore or lifoStore.
+// NearestResult is a nearest's answer, best first, with one score per element. For
+// [Bucket.Nearest] Elements are the store's elements and Keys their keys (empty for a fifoStore
+// or lifoStore). For [Bucket.NearestAll] Elements are whole documents, as List returns them,
+// and Keys is empty: a document's id is its _id_. Scanned is how many were scored and Skipped
+// how many held no vector to score.
 type NearestResult struct {
 	Elements []bson.Raw
 	Keys     []string

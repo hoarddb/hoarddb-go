@@ -87,7 +87,7 @@ the first proof consumes it.
 | `message` | string | human text |
 | `protocol_version` | integer | the server's protocol major |
 | `server_version` | string | the server's version |
-| `capabilities` | array of strings | `wire.md` section 6 |
+| `capabilities` | array of strings | `wire.md` section 5 |
 | `password_min_length` | integer | the server's shortest accepted new password, in characters (section 5) |
 
 **Failure** is `AUTH_FAIL` (`0x03`) with `{reason (integer), message (string, optional)}`, at either server
@@ -117,7 +117,7 @@ its whole life; there is no refresh and no second login on it.
 
 ## 3. One derivation per session
 
-Derivation is the slow step (about 33 ms and 64 MiB at the defaults), and it happens in the **client**.
+Derivation is the slow step, and it happens in the **client**.
 A driver:
 
 1. copies the password into a byte slice it owns and keeps no string of it;
@@ -235,17 +235,17 @@ password is never written to disk, so a driver's tests supply `HOARDDB_ROOT_PASS
 back.
 
 When a user is dropped or disabled, the server closes that user's live connections (`wire.md`
-section 8).
+section 7).
 
-A driver that offers user administration derives the Argon2id credential itself and sends only that, so
-the server never sees the new password and cannot measure it; section 6.2 gives the derivation, the
-payloads and the policy the driver applies. (The credential of section 6.2 is the `SaltedPassword` of
-section 1: the server computes `StoredKey` and `ServerKey` from it, masks them under its own key and
-keeps those.)
+A driver that offers user administration derives the key material itself and sends only the salt and the
+two derived keys, so the server never sees the new password or the Argon2id output and cannot measure it;
+section 6.2 gives the derivation, the payloads and the policy the driver applies. (The client derives
+`SaltedPassword` as in section 1, computes `StoredKey` and `ServerKey` from it, and sends those; the
+server masks both under its own key and keeps them.)
 
 ## 6. User administration: the seven `RING_ADMIN` commands
 
-A driver that offers user administration sends `RING_ADMIN` (`wire.md` section 11.1) with one of the
+A driver that offers user administration sends `RING_ADMIN` (`wire.md` section 10.1) with one of the
 commands `create_user`, `alter_user`, `drop_user`, `grant_role`, `revoke_role`, `show_users` or
 `describe_user`. Every member name below is exact, and a request carries **no plaintext password**: the
 driver derives the credential itself (section 6.2) and sends only that. The vector rows `ring admin: ...`
@@ -279,21 +279,23 @@ and applied once (the server remembers an ID for ten minutes). The reads need no
 
 ### 6.2 The credential the driver derives
 
-`credential` is `{algo, salt, hash, memory, iterations, parallelism}`, members in that order:
+`credential` is `{algo, salt, stored_key, server_key, memory, iterations, parallelism}`, members in that order:
 
 | Member | Type | Value |
 |---|---|---|
-| `algo` | string | exactly `argon2id` |
+| `algo` | string | exactly `scram-argon2id` |
 | `salt` | binary | 16 to 64 bytes, fresh and random; a salt another account already stores is refused |
-| `hash` | binary | exactly 32 bytes, the Argon2id output |
+| `stored_key` | binary | exactly 32 bytes: `SHA-256(ClientKey)` from section 1 |
+| `server_key` | binary | exactly 32 bytes: `HMAC-SHA256(SaltedPassword, "Server Key")` from section 1 |
 | `memory` | int64 | KiB, 1 to 2^32-1 |
 | `iterations` | int64 | 1 to 2^32-1 |
 | `parallelism` | int32 | 1 to 255 |
 
-Derive with **Argon2id version `0x13`** and the password. The wire checks the shape only: the work-factor
-window an account may use is the server's (`auth.argon2_memory` and `auth.argon2_iterations`), and a value
-outside it is refused `INVALID_ARGUMENT` with a message naming the permitted range. The salt and the hash
-are binary, not base64.
+The wire checks the shape and ranges above. Derive the keys at the fixed work factor: Argon2id version
+`0x13`, 65,536 KiB (64 MiB) memory, 3 passes, 4 lanes and a 16-byte salt, producing a 32-byte key. The
+client computes `StoredKey` and `ServerKey` from `SaltedPassword` and sends those, never `SaltedPassword`
+or a password. The server no longer has the `auth.argon2_*` work-factor settings (a start that sets one
+is refused), and a node challenges every password login with this fixed work factor.
 
 A driver does not send the password, so **the server cannot measure it**: the driver applies the password
 policy itself, before deriving. It refuses a password shorter than `AUTH_OK`'s `password_min_length`,
@@ -310,10 +312,10 @@ rather than guess.
 | `show_users` | `revision`, `user_drop_seq`, `users` |
 | `describe_user` | `user_drop_seq`, `user` |
 
-A `user` is `{name, roles, enabled, epoch, created_ms, password_changed_ms, revision}`; the times are Unix
-milliseconds. `epoch` is the account's **login generation**, which the CLI prints as `login_generation`: a
-new password, or a disable, moves it. It counts how often the account's login changed and nothing else; it
-is not carried in any login frame. `revision` is what a later change of that account sends as `expect_seq`.
+A `user` is `{name, roles, enabled, login_generation, created_ms, password_changed_ms, revision}`; the times are Unix
+milliseconds. `login_generation` is the account's **login generation**: a new password, or a disable, moves
+it. It counts how often the account's login changed and nothing else; it is not carried in any login
+frame. `revision` is what a later change of that account sends as `expect_seq`.
 **No reply carries a salt, a hash or a key.** `describe_user`, or a change, of a user that does not exist
 is `NOT_FOUND`.
 

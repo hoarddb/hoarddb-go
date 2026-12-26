@@ -790,6 +790,8 @@ func (s *adminScript) handler(t *testing.T, cmd string) func(*fakeConn, hoarddbw
 		reply.DatabaseID, reply.RF, reply.WasRF, reply.CopiesReady, reply.CopiesTotal = 3, 2, 1, 1, 1
 	case ringwire.AdminDropBucket:
 		reply.BucketID, reply.State = 7, "dropping"
+	case ringwire.AdminDropDatabase:
+		reply.DatabaseID, reply.State = 3, "dropping"
 	}
 	success, err := ringwire.EncodeRingAdminReply(reply)
 	if err != nil {
@@ -924,6 +926,10 @@ func TestAdminCreateNotAppliedIsRepeated(t *testing.T) {
 	}
 	once := map[string]func(c *Client, ctx context.Context) error{
 		ringwire.AdminDropBucket: func(c *Client, ctx context.Context) error { return c.DropBucket(ctx, "app", "User", "User") },
+		ringwire.AdminDropDatabase: func(c *Client, ctx context.Context) error {
+			_, err := c.DropDatabase(ctx, "app", "app")
+			return err
+		},
 		ringwire.AdminAlterDatabase: func(c *Client, ctx context.Context) error {
 			_, err := c.AlterDatabase(ctx, "app", 2)
 			return err

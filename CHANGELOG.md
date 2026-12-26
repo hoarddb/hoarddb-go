@@ -1,27 +1,121 @@
 # Changelog
 
-## Unreleased
+## v0.7.0 (2026-12-26, needs hoarddb-wire v0.8.0)
+
+This driver is in beta: a release may change or remove API. The calls marked "cluster version 9" need a server
+that no release has yet.
+
+**With hoardDB server v1.4.0:** `AlterCluster` with `StaleReads` changes the setting but returns an error (use driver v0.6.0 for that call, or read the setting back with `DescribeNode`); the other cluster settings, `ShowClusterSettings`, `ShowMembers`, `CancelLeave`, a sorted `List`, `SumAll`, `SumByAll`, `CountByAll`, `AggregateAll`, `vector` fields, `NearestAll`, `DropDatabase` and `CreateDatabaseWithEncryption` are refused and change nothing; every other call works as before.
 
 ### Fixed
 
-- **A call cancelled during the first topology request no longer turns routing off.** The request runs under
-  the context of whichever call asks first, and when that caller cancelled, every call for the next 5 seconds
-  went through the dialled node. The next call now asks again. A request that fails or meets a deadline still
-  waits 5 seconds, as before.
-- **`AlterBucket` refuses an added field with `Aggregates` or an `ExpirePath`.** An alter carries a field's
-  name, type and `Of` only, so the aggregates and the expiry path were left out and the call returned the
-  altered bucket as if they were declared. It now returns an error before anything is sent, naming the field.
-  Declare them when the bucket is created, or add the field without them.
-- **A reply that says found without exactly one element is an error, not `ErrNotFound`.** `Get`,
-  `GetExpanded`, `StoreGet`, `Pop` and `Take` reported "not found" for such a reply, so a program was told a
-  document did not exist, or that a pop removed nothing, when the server had said the opposite. The error now
-  says what the server sent, and for `Pop` and `Take` it counts as an unknown outcome.
 - **A connection that delivers nothing between a request and its deadline is not used for the next call.** It
   gets no new request while the pool has another link, and it is closed as soon as no request waits on it, so
   the next call dials again. A network path that drops packets without closing made every call meet its
   deadline until the operating system gave the socket up, often minutes. A deadline on a connection that has
   delivered a frame since the request was written keeps the connection, as before, and one caller's deadline
   still ends no other caller's request.
+
+- **A reply that says found without exactly one element is an error, not `ErrNotFound`.** `Get`,
+  `GetExpanded`, `StoreGet`, `Pop` and `Take` reported "not found" for such a reply, so a program was told a
+  document did not exist, or that a pop removed nothing, when the server had said the opposite. The error now
+  says what the server sent, and for `Pop` and `Take` it counts as an unknown outcome.
+
+- **`AlterBucket` refuses an added field with `Aggregates` or an `ExpirePath`.** An alter carries a field's
+  name, type and `Of` only, so the aggregates and the expiry path were left out and the call returned the
+  altered bucket as if they were declared. It now returns an error before anything is sent, naming the field.
+  Declare them when the bucket is created, or add the field without them.
+
+- **A call cancelled during the first topology request no longer turns routing off.** The request runs under
+  the context of whichever call asks first, and when that caller cancelled, every call for the next 5 seconds
+  went through the dialled node. The next call now asks again. A request that fails or meets a deadline still
+  waits 5 seconds, as before.
+
+### Added
+
+- **`Bucket.NearestAll` finds the documents of a bucket closest to a query vector.**
+  `articles.NearestAll(ctx, "Embedding", ring.NearestQuery{Vector: ring.Vector(query), K: 5})` returns the 5
+  documents whose `Embedding` is closest, best first, as whole documents with one score each. The field is
+  declared `vector` or `vector(n)`. `NearestQuery` gains `Filter`, the equality document `List` takes
+  (`bson.D{{Key: "Lang", Value: "en"}}`), which keeps only the documents it matches; `Nearest` of one document's
+  store refuses it and names `NearestAll`, and `NearestAll` refuses `Field`. The search is exact and nothing is
+  kept for it: the server scores every document the filter keeps on each call. `NearestResult.Scanned` is how
+  many documents were scored and `Skipped` how many held no vector in the field, or one of another length in a
+  bare `vector` field. A node refuses a search that scores more than its `query.nearest_max_documents` (100,000
+  unless set). The driver refuses a store field or a field of another type before sending, naming the vector
+  fields the bucket declares. It needs a server at cluster version 9; an older one refuses it, INVALID_ARGUMENT.
+- **The `vector` field type: `ring.Vector` and `ring.VectorValues`.** `CreateBucket` and `AlterBucket` take a
+  field of type `vector` or `vector(n)`, `n` from 1 to 4096; a misspelled or out-of-range word is refused before
+  anything is sent, naming the word to send. `ring.Vector` writes `[]float32` as the little-endian bytes a vector
+  field, a store element's vector and `NearestQuery.Vector` hold, and `ring.VectorValues` reads them back. The
+  server checks each write against the declaration and answers `FIELD_TYPE`. It needs a server at cluster
+  version 9; an older server refuses the word as "not a type word".
+- **Sorted lists, cluster settings, members and cancelled leaves.** `PageRequest.Sort` takes 1 to 4 `SortKey`s
+  (each a field or `_id_` with `SortAscending` or `SortDescending`), and `EntryPage.Scanned` reports how many
+  documents a sorted page read. `ClusterChange` sets any of the eight cluster settings or resets them;
+  `ShowClusterSettings` reads them back, `ShowMembers` lists the committed members with a down member's
+  `DownMS`/`DownMSMinimum` and `MemberList.NodeID` names the answering node, and `CancelLeave` cancels a
+  departure already started.
+- **`Bucket.SumAll`, `SumByAll`, `CountByAll` and `AggregateAll` sum or count a store field across a bucket.**
+  `users.SumAll(ctx, "Purchases", "cents", nil)` adds up `cents` over the `Purchases` of every user, and a filter
+  (`bson.D{{Key: "City", Value: "Oslo"}}`, the equality document `List` takes) narrows it to the documents it
+  matches. `SumByAll` and `CountByAll` answer one value per `by`, at most 1,000 a page, and page with
+  `AggregatePage.More` and `Cursor`. Nothing is declared for these reads and nothing is kept current: the server
+  reads every element of the field in every matching document on each call and on each page, an element a `Claim`
+  holds is counted, and the new `AggregatePage.Scanned` says how many elements it read. For a number read often,
+  declare an aggregate and read it per document with `Sum`. `AggregateQuery` gains `Filter`; `Aggregate` of one
+  document refuses it and names `AggregateAll`. The server takes these reads at cluster version 9; an older one
+  refuses them, INVALID_ARGUMENT, and nothing is read.
+- **`ring.Client.DropDatabase` drops a database with every bucket, document and store in it.**
+  `client.DropDatabase(ctx, "staging", "staging")` takes the name twice: the second is `confirm`, typed by the
+  caller, and a confirm that is empty or is not the name byte for byte is refused before anything is sent. It
+  returns `DropDatabaseResult{DatabaseID, GrantsKept, LoginsKept}` once the drop is committed; the name is free at
+  once and the servers delete the documents in the background. No grant is removed, and the two counts say how
+  many still name the database. The driver sends the command once and never repeats it: after an error that
+  `IsUnknownOutcome` reports, read `ShowDatabases` before dropping again, because a repeat could drop a new
+  database of that name. The server takes it at cluster version 9; an older one answers that `drop_database` is
+  not an admin command and drops nothing.
+- **`ring.Client.CreateDatabaseWithEncryption` creates a database with a storage choice that seals what it
+  stores with a key of its own.** `client.CreateDatabaseWithEncryption(ctx, "vault", 0, "")` takes the name,
+  the replication factor and the storage word `disk` or `memory` (`""` means disk), as
+  `CreateDatabaseWithStorage` does. Encryption is chosen at create and never changes; reads and writes of the
+  database are the calls any database takes. `DatabaseInfo`, `DatabaseDescription` and each `DatabaseSummary` of
+  `ShowDatabases` gain `Encrypted`, which is the server's answer. The other creates send what they sent before.
+  A cluster that cannot hold an encrypted database refuses, says why and creates nothing. The server takes the
+  option at cluster version 9 and refuses it until the feature is turned on.
+- **`ENCRYPTION_KEY_LOST` (`ringwire.CodeEncryptionKeyLost`) and `VALUE_UNREADABLE`
+  (`ringwire.CodeValueUnreadable`) are never sent again.** The first means no node of the cluster holds the
+  database's key, and its message names the restore that loads a dump into a database of a new name. The second
+  means a stored value did not open on the node that answered: it is not `ErrNotFound`, and the message names
+  the node. Both come back at once as the server's `*Error`, and neither is an unknown outcome. A node that
+  does not hold the key yet answers `UNAVAILABLE` with nothing written, which the driver sends again as before.
+
+### Changed
+
+- **`ClusterSetting.Value`, `Was` and `Default` are `any`, no longer `bool`.** They hold a `bool` for
+  `stale_reads`, an `int32` for `probe_failures` and an `int64` for the other settings. `AlterCluster` answers
+  all eight settings, not only `stale_reads`.
+
+### Removed
+
+- **The root package `github.com/hoarddb/hoarddb-go` is gone; package `ring` is the driver.** The root
+  package was the client of the server's earlier single-store engine, and every current server refuses its
+  requests. `hoarddb.Connect`, the `hoarddb://` connection string, `Client`, `Database`, `Bucket`,
+  `FieldStore`, `Document`, `Map`, `GetAs`, the `With...` options and the `Err...` values of that package no
+  longer exist, and nothing replaces them under the old names. Import `github.com/hoarddb/hoarddb-go/ring`
+  and connect with `ring.Dial(ctx, ring.Options{Addr: "localhost:7433", User: "admin", Password: password,
+  Fingerprint: fingerprint})`; the README quickstart is a whole program. The module path and
+  `go get github.com/hoarddb/hoarddb-go` are unchanged, and `go doc github.com/hoarddb/hoarddb-go` now names
+  package `ring`.
+
+### Tests
+
+- Conformance legs 4 to 7 (workload, errors, limits, lifecycle) and the public-verb half of leg 3 are
+  deleted with the root package they drove; all were already skipped. Leg 3 replays the `auth` and `session`
+  vectors on the wire, and legs 2 and 8 connect with `ring.Dial`. Leg 8 creates and drops its second user
+  through the driver, so `HOARDDB_CLI_BIN` is no longer read.
+- The live tests take `HOARDDB_SERVER_BEFORE_LEVEL9=1` for a server before cluster version 9, such as v1.4.0,
+  and then assert what that server refuses.
 
 ## v0.6.0 (2026-12-22, needs hoarddb-wire v0.7.0)
 

@@ -20,10 +20,11 @@ import (
 	"testing"
 )
 
-// TestGodocNamesEveryStoreType reads the package documentation as a developer
-// sees it (go doc) and checks that its verb table has a row for each of the
-// six store types, naming that type's verbs.
-func TestGodocNamesEveryStoreType(t *testing.T) {
+// TestGodocOfTheModuleNamesTheDriver reads the root package's documentation
+// as a developer sees it (go doc) and checks that it sends them to package
+// ring: its import path, the call that connects and the command that prints
+// its documentation.
+func TestGodocOfTheModuleNamesTheDriver(t *testing.T) {
 	if testing.Short() {
 		t.Skip("shells out to go doc")
 	}
@@ -31,29 +32,31 @@ func TestGodocNamesEveryStoreType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go doc: %v\n%s", err, output)
 	}
-	rows := map[string][]string{
-		"fifo":  {"Push", "Pop", "Peek", "Find"},
-		"lifo":  {"Push", "Pop", "Peek", "Find"},
-		"heap":  {"Push", "WithPriority", "Pop", "Peek", "Find"},
-		"hash":  {"Put", "Insert", "Get", "Delete", "Update", "Search", "Find"},
-		"btree": {"Put", "Get", "Range", "First", "Last", "Find"},
-		"blob":  {"PutBlob", "GetBlob", "Delete"},
+	for _, want := range []string{
+		`import "github.com/hoarddb/hoarddb-go/ring"`,
+		"ring.Dial(ctx, ring.Options{",
+		"go doc github.com/hoarddb/hoarddb-go/ring",
+	} {
+		if !strings.Contains(string(output), want) {
+			t.Errorf("the root package's documentation should contain %q; it reads:\n%s", want, output)
+		}
 	}
-	for storeType, verbs := range rows {
-		var row string
-		for _, line := range strings.Split(string(output), "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), storeType+" ") {
-				row = line
-			}
-		}
-		if row == "" {
-			t.Errorf("the package documentation has no table row for the %s store type", storeType)
-			continue
-		}
-		for _, verb := range verbs {
-			if !strings.Contains(row, verb) {
-				t.Errorf("the %s row should name %s; it reads %q", storeType, verb, strings.TrimSpace(row))
-			}
+}
+
+// TestGodocOfTheDriverNamesEveryStoreFieldType reads package ring's
+// documentation and checks that it names each of the six store field types a
+// bucket can declare.
+func TestGodocOfTheDriverNamesEveryStoreFieldType(t *testing.T) {
+	if testing.Short() {
+		t.Skip("shells out to go doc")
+	}
+	output, err := exec.Command("go", "doc", "-all", "./ring").CombinedOutput()
+	if err != nil {
+		t.Fatalf("go doc: %v\n%s", err, output)
+	}
+	for _, storeType := range []string{"fifoStore", "lifoStore", "hashStore", "btreeStore", "heapStore", "blobStore"} {
+		if !strings.Contains(string(output), storeType) {
+			t.Errorf("package ring's documentation never names the %s field type", storeType)
 		}
 	}
 }

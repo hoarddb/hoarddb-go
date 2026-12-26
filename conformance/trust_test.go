@@ -31,17 +31,17 @@ import (
 	"testing"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
 	"github.com/hoarddb/hoarddb-go/conformance"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 // TestLeg2Trust is conformance leg 2 (handbook/testing.md section 2): every
 // trust vector, then the same rules against a real server: its logged
 // fingerprint is the one the driver computes, an unknown key is refused, a
 // changed key is refused naming both, and verification is off only when asked
-// for with a reason.
+// for.
 func TestLeg2Trust(t *testing.T) {
 	file := loadVectors(t)
 	report := conformance.LegReport{Leg: 2, Name: "trust"}
@@ -174,23 +174,33 @@ func checkTrustAgainstARealServer(t *testing.T, file *conformance.File) {
 			"handbook/trust.md section 1 says the log line is the pin, so all three must agree", server.Fingerprint, onDisk, presented)
 	}
 
-	uri := fmt.Sprintf("hoarddb://%s:%s@%s/", server.User, server.Password, server.Address)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	// dial opens a ring client to the server with one way of trusting it set.
+	dial := func(trusting ring.Options) error {
+		trusting.Addr, trusting.User, trusting.Password = server.Address, server.User, server.Password
+		client, err := ring.Dial(ctx, trusting)
+		if err != nil {
+			return err
+		}
+		return client.Close()
+	}
 
 	t.Run("pinned by the logged fingerprint connects", func(t *testing.T) {
-		client, err := hoarddb.Connect(ctx, uri+"?fingerprint="+server.Fingerprint)
-		if err != nil {
-			t.Fatalf("Connect pinned to the logged fingerprint: %v", err)
+		if err := dial(ring.Options{Fingerprint: server.Fingerprint}); err != nil {
+			t.Fatalf("Dial pinned to the logged fingerprint: %v", err)
 		}
-		_ = client.Close()
 	})
 
 	t.Run("an unknown key is refused", func(t *testing.T) {
 		known := privateKnownServers(t)
-		_, err := hoarddb.Connect(ctx, uri, hoarddb.WithKnownServers(known))
-		if !errors.Is(err, hoarddb.ErrUntrustedServer) || !strings.Contains(err.Error(), server.Fingerprint) {
-			t.Fatalf("an empty store: err = %v, want ErrUntrustedServer naming %s", err, server.Fingerprint)
+		if err := os.WriteFile(known, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := dial(ring.Options{KnownServers: known})
+		var unknown *trust.UnknownServerError
+		if !errors.As(err, &unknown) || !strings.Contains(err.Error(), server.Fingerprint) {
+			t.Fatalf("an empty store: err = %v, want the unknown-server refusal naming %s", err, server.Fingerprint)
 		}
 	})
 
@@ -201,9 +211,10 @@ func checkTrustAgainstARealServer(t *testing.T, file *conformance.File) {
 		if err := os.WriteFile(known, []byte(line), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := hoarddb.Connect(ctx, uri, hoarddb.WithKnownServers(known), hoarddb.WithTrustPrompt(hoarddb.AcceptFirstSight))
-		if !errors.Is(err, hoarddb.ErrServerKeyChanged) {
-			t.Fatalf("err = %v, want ErrServerKeyChanged", err)
+		err := dial(ring.Options{KnownServers: known})
+		var changed *trust.KeyChangedError
+		if !errors.As(err, &changed) {
+			t.Fatalf("err = %v, want the key-changed refusal", err)
 		}
 		for _, want := range []string{trust.Fingerprint(recordedKey), server.Fingerprint} {
 			if !strings.Contains(err.Error(), want) {
@@ -212,16 +223,14 @@ func checkTrustAgainstARealServer(t *testing.T, file *conformance.File) {
 		}
 	})
 
-	t.Run("verification is off only when asked for with a reason", func(t *testing.T) {
-		known := privateKnownServers(t)
-		if _, err := hoarddb.Connect(ctx, uri, hoarddb.WithKnownServers(known), hoarddb.WithInsecureSkipVerify("")); !errors.Is(err, hoarddb.ErrInvalidURI) {
-			t.Fatalf("an empty reason: err = %v, want a refusal before dialling", err)
+	t.Run("verification is off only when asked for", func(t *testing.T) {
+		err := dial(ring.Options{})
+		if err == nil || !strings.Contains(err.Error(), "Fingerprint") || !strings.Contains(err.Error(), "Insecure") {
+			t.Fatalf("no way of trusting the server set: err = %v, want a refusal before dialling that names Fingerprint and Insecure", err)
 		}
-		client, err := hoarddb.Connect(ctx, uri, hoarddb.WithKnownServers(known), hoarddb.WithInsecureSkipVerify("conformance leg 2"))
-		if err != nil {
-			t.Fatalf("with a reason: %v", err)
+		if err := dial(ring.Options{Insecure: true}); err != nil {
+			t.Fatalf("with Insecure: %v", err)
 		}
-		_ = client.Close()
 	})
 }
 

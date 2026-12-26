@@ -100,7 +100,6 @@ func TestADefaultClientServes32GoroutinesOnFourConnections(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	server := servertest.Start(t, servertest.Options{Env: map[string]string{
-		"HOARDDB_CLUSTER_ENABLED":      "1",
 		"HOARDDB_NODE_ID":              "ring-cap-default",
 		"HOARDDB_TCP_MAX_CONNS_PER_IP": fmt.Sprint(cap),
 	}})

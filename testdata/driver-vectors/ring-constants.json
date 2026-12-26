@@ -245,6 +245,18 @@
     {
       "name": "AggregateReadCountBy",
       "value": 3
+    },
+    {
+      "name": "AggregateReadBucketSum",
+      "value": 4
+    },
+    {
+      "name": "AggregateReadBucketSumBy",
+      "value": 5
+    },
+    {
+      "name": "AggregateReadBucketCountBy",
+      "value": 6
     }
   ],
   "metrics": [
@@ -289,6 +301,12 @@
     {
       "value": 14,
       "name": "RESULT_TOO_LARGE",
+      "exit": 2,
+      "ring": false
+    },
+    {
+      "value": 15,
+      "name": "DUPLICATE_KEY",
       "exit": 2,
       "ring": false
     },
@@ -465,6 +483,30 @@
       "name": "SNAPSHOT_ENDED",
       "exit": 2,
       "ring": true
+    },
+    {
+      "value": 46,
+      "name": "CLAIM_EXPIRED",
+      "exit": 8,
+      "ring": true
+    },
+    {
+      "value": 47,
+      "name": "CLAIM_PENDING",
+      "exit": 8,
+      "ring": true
+    },
+    {
+      "value": 48,
+      "name": "ENCRYPTION_KEY_LOST",
+      "exit": 2,
+      "ring": true
+    },
+    {
+      "value": 49,
+      "name": "VALUE_UNREADABLE",
+      "exit": 2,
+      "ring": true
     }
   ],
   "limits": [
@@ -475,6 +517,10 @@
     {
       "name": "Argon2HashLen",
       "value": 32
+    },
+    {
+      "name": "BucketAggregateMaxLimit",
+      "value": 1000
     },
     {
       "name": "CredentialIterations",
@@ -507,6 +553,10 @@
     {
       "name": "MaxAfter",
       "value": 2059
+    },
+    {
+      "name": "MaxAggregateFilterBytes",
+      "value": 1048576
     },
     {
       "name": "MaxBatchOps",
@@ -589,12 +639,24 @@
       "value": 69632
     },
     {
+      "name": "MaxSortKeys",
+      "value": 4
+    },
+    {
+      "name": "MaxSortCursor",
+      "value": 5164
+    },
+    {
       "name": "MaxSubScanBody",
       "value": 33554432
     },
     {
       "name": "MaxUserFields",
       "value": 999
+    },
+    {
+      "name": "MaxVectorDimensions",
+      "value": 4096
     },
     {
       "name": "MaxUserGrants",
@@ -696,6 +758,10 @@
         "value": "sync_database"
       },
       {
+        "name": "AdminDropDatabase",
+        "value": "drop_database"
+      },
+      {
         "name": "AdminDumpOpen",
         "value": "dump_open"
       },
@@ -750,6 +816,14 @@
       {
         "name": "AdminAlterCluster",
         "value": "alter_cluster"
+      },
+      {
+        "name": "AdminShowClusterSettings",
+        "value": "show_cluster_settings"
+      },
+      {
+        "name": "AdminShowMembers",
+        "value": "show_members"
       },
       {
         "name": "AdminCreateUser",
@@ -941,6 +1015,7 @@
       "datetime",
       "bsontimestamp",
       "binary",
+      "vector",
       "uuid",
       "objectid",
       "object",
@@ -1289,7 +1364,14 @@
         {
           "name": "set",
           "type": "document",
+          "optional": true,
           "element_document": "adminClusterSetDoc"
+        },
+        {
+          "name": "reset",
+          "type": "array",
+          "optional": true,
+          "element": "string"
         }
       ]
     },
@@ -1507,7 +1589,75 @@
       "members": [
         {
           "name": "stale_reads",
-          "type": "bool"
+          "type": "bool",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "heartbeat_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "step_down_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "failover_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "dead_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "probe_interval_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "probe_timeout_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "probe_failures",
+          "type": "int32",
+          "optional": true,
+          "present_zero_written": true
+        }
+      ]
+    },
+    {
+      "name": "adminClusterSettingsReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "state_seq",
+          "type": "int64"
+        },
+        {
+          "name": "settings",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminSettingValueRowDoc"
         }
       ]
     },
@@ -1580,6 +1730,11 @@
           "name": "durability",
           "type": "string",
           "optional": true
+        },
+        {
+          "name": "encryption",
+          "type": "bool",
+          "optional": true
         }
       ]
     },
@@ -1605,6 +1760,11 @@
         {
           "name": "durability",
           "type": "string",
+          "optional": true
+        },
+        {
+          "name": "encryption",
+          "type": "bool",
           "optional": true
         }
       ]
@@ -1664,6 +1824,11 @@
           "optional": true
         },
         {
+          "name": "encryption",
+          "type": "bool",
+          "optional": true
+        },
+        {
           "name": "buckets",
           "type": "array",
           "written_when_empty": true,
@@ -1716,6 +1881,48 @@
         {
           "name": "bucket",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminDropDatabaseDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database",
+          "type": "string"
+        },
+        {
+          "name": "confirm",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminDropDatabaseReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database_id",
+          "type": "int64"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "grants_kept",
+          "type": "int32"
+        },
+        {
+          "name": "logins_kept",
+          "type": "int32"
         }
       ]
     },
@@ -1992,6 +2199,11 @@
         {
           "name": "rf",
           "type": "int32"
+        },
+        {
+          "name": "encryption",
+          "type": "bool",
+          "optional": true
         }
       ]
     },
@@ -2035,6 +2247,24 @@
         {
           "name": "key_id",
           "type": "string",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminMemberLeaveDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "cancel",
+          "type": "bool",
           "optional": true
         }
       ]
@@ -2115,6 +2345,54 @@
         {
           "name": "result",
           "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminMemberRowDoc",
+      "members": [
+        {
+          "name": "id",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "down_ms",
+          "type": "int64",
+          "optional": true,
+          "present_zero_written": true
+        },
+        {
+          "name": "down_ms_minimum",
+          "type": "bool",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminMembersReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "node_id",
+          "type": "string"
+        },
+        {
+          "name": "state_seq",
+          "type": "int64"
+        },
+        {
+          "name": "members",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminMemberRowDoc"
         }
       ]
     },
@@ -2440,6 +2718,27 @@
       ]
     },
     {
+      "name": "adminSettingValueRowDoc",
+      "members": [
+        {
+          "name": "key",
+          "type": "string"
+        },
+        {
+          "name": "value",
+          "type": "any"
+        },
+        {
+          "name": "default",
+          "type": "any"
+        },
+        {
+          "name": "source",
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "adminSettingsRowDoc",
       "members": [
         {
@@ -2448,15 +2747,15 @@
         },
         {
           "name": "value",
-          "type": "bool"
+          "type": "any"
         },
         {
           "name": "was",
-          "type": "bool"
+          "type": "any"
         },
         {
           "name": "default",
-          "type": "bool"
+          "type": "any"
         },
         {
           "name": "source",
@@ -2820,6 +3119,12 @@
           "type": "array",
           "optional": true,
           "element": "string"
+        },
+        {
+          "name": "sort",
+          "type": "array",
+          "optional": true,
+          "element": "document"
         },
         {
           "name": "limit",

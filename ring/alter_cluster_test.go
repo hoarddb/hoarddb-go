@@ -69,8 +69,8 @@ func TestAlterClusterSendsTheVectorBytesAndReadsTheRow(t *testing.T) {
 		}
 		row := got.FieldByName("Settings").Index(0)
 		text := fmt.Sprintf("%s %d %s %t was %t default %t %s", got.FieldByName("Node").String(), got.FieldByName("StateSeq").Int(),
-			row.FieldByName("Key").String(), row.FieldByName("Value").Bool(), row.FieldByName("Was").Bool(),
-			row.FieldByName("Default").Bool(), row.FieldByName("Source").String())
+			row.FieldByName("Key").String(), row.FieldByName("Value").Interface().(bool), row.FieldByName("Was").Interface().(bool),
+			row.FieldByName("Default").Interface().(bool), row.FieldByName("Source").String())
 		if text != c.want {
 			t.Errorf("%s: AlterCluster returned %q, want %q", c.vector, text, c.want)
 		}

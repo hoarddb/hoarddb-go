@@ -89,6 +89,38 @@ func (b *Bucket) storeField(info BucketInfo, name string) (FieldInfo, error) {
 	return field, nil
 }
 
+// vectorFields lists the fields declared vector or vector(n) for an error message.
+func (info BucketInfo) vectorFields() string {
+	var names []string
+	for _, field := range info.Fields {
+		if ringwire.IsVectorWord(field.Type) {
+			names = append(names, field.Name+" "+field.Type)
+		}
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}
+
+// vectorField finds a field declared vector or vector(n), the kind a bucket-wide nearest
+// searches, or says which fields are and how to add one.
+func (b *Bucket) vectorField(info BucketInfo, name string) (FieldInfo, error) {
+	field, ok := info.field(name)
+	switch {
+	case !ok:
+		return FieldInfo{}, undeclaredField{fmt.Sprintf("ring: bucket %s declares no field %q. Its vector fields are: %s. "+
+			"Add one with 'alter bucket %s in %s { add %s vector(1536) }', or check the spelling", b.where(), name, info.vectorFields(), b.bucket, b.database, name)}
+	case isStoreType(field.Type):
+		return FieldInfo{}, fmt.Errorf("ring: field %q of bucket %s is a %s, and NearestAll searches a vector field of the documents. Its vector fields are: %s. "+
+			"Search one document's store with Bucket.Nearest and the document id", name, b.where(), field.Type, info.vectorFields())
+	case !ringwire.IsVectorWord(field.Type):
+		return FieldInfo{}, fmt.Errorf("ring: field %q of bucket %s is declared %s, and NearestAll searches a field declared vector. Its vector fields are: %s. "+
+			"Declare one and write the vectors to it: 'alter bucket %s in %s { add <NewField> vector(1536) }'", name, b.where(), field.Type, info.vectorFields(), b.bucket, b.database)
+	}
+	return field, nil
+}
+
 // header builds the request header for one document under the cached bucket header.
 func headerOp(info BucketInfo, class byte, encoded []byte) ringwire.Op {
 	return ringwire.Op{Class: class, BucketID: info.ID, DeclVersion: info.DeclVersion, SchemaVersionSeen: info.SchemaVersionSeen, EncID: encoded}

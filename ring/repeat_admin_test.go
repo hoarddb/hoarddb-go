@@ -28,11 +28,13 @@ func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 	repeats := []string{ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets,
 		ringwire.AdminShowDatabases, ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
 		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminSyncDatabase,
+		ringwire.AdminShowClusterSettings, ringwire.AdminShowMembers,
 		ringwire.AdminDumpKeepalive, ringwire.AdminDumpClose}
 	// A second dump_open opens a second session. alter_database is sent once: a repeat after an unknown outcome could answer "already at N" or
 	// a refusal that hides the first result. The membership verbs change who the cluster is, the
 	// seeding verbs act on a node's pull state, and the account verbs carry a drop sequence.
-	once := []string{ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase, ringwire.AdminDropBucket, ringwire.AdminJoin, ringwire.AdminPromote,
+	// A repeated drop_database could drop a new database created under the name since the first one.
+	once := []string{ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase, ringwire.AdminDropBucket, ringwire.AdminDropDatabase, ringwire.AdminJoin, ringwire.AdminPromote,
 		ringwire.AdminLeave, ringwire.AdminRemoveNode, ringwire.AdminReplaceNode, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget,
 		ringwire.AdminCreateUser, ringwire.AdminAlterUser, ringwire.AdminDropUser, ringwire.AdminGrantRole, ringwire.AdminRevokeRole, ringwire.AdminFinalize, ringwire.AdminAlterCluster,
 		ringwire.AdminDumpOpen}
@@ -59,12 +61,13 @@ func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 // every verb that is sent once plus the two creates that repeat; the rest are reads.
 func TestEveryAdminWriteEndsUnknownOnUnavailable(t *testing.T) {
 	writes := []string{ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase,
-		ringwire.AdminDropBucket, ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave, ringwire.AdminRemoveNode,
+		ringwire.AdminDropBucket, ringwire.AdminDropDatabase, ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave, ringwire.AdminRemoveNode,
 		ringwire.AdminReplaceNode, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminCreateUser,
 		ringwire.AdminAlterUser, ringwire.AdminDropUser, ringwire.AdminGrantRole, ringwire.AdminRevokeRole, ringwire.AdminFinalize, ringwire.AdminAlterCluster}
 	reads := []string{ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
 		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
 		ringwire.AdminShowUsers, ringwire.AdminDescribeUser, ringwire.AdminDumpOpen, ringwire.AdminDumpKeepalive, ringwire.AdminDumpClose,
+		ringwire.AdminShowClusterSettings, ringwire.AdminShowMembers,
 		ringwire.AdminSyncDatabase} // sync_database changes no state: it only waits for logs to reach disk
 	for _, cmd := range ringwire.AdminCommands() {
 		isWrite, isRead := slices.Contains(writes, cmd), slices.Contains(reads, cmd)

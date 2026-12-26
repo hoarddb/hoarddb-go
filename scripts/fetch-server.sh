@@ -20,8 +20,8 @@
 #   export HOARDDB_SERVER_BIN=$(scripts/fetch-server.sh)
 #
 # With --cli it fetches the hoarddb command-line client the same way, from the
-# manifest's "cli_assets". The tests use it to create a second user, which the
-# driver cannot do itself (conformance/auth_test.go).
+# manifest's "cli_assets". No test of this driver needs it: the driver creates
+# its own users.
 #
 #   export HOARDDB_CLI_BIN=$(scripts/fetch-server.sh --cli)
 #

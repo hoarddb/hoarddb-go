@@ -24,18 +24,19 @@ import (
 	"github.com/hoarddb/hoarddb-go/conformance"
 )
 
-// TestTheDeferralRulesPinTheSnapshot holds the rules to the 361 vectors of the
+// TestTheDeferralRulesPinTheSnapshot holds the rules to the 415 vectors of the
 // corpus (../testdata/driver-vectors/v1.json, the one copy next's generator
 // writes): the rows held back are counted by tag, and the sum is the deferred
 // count leg 1 prints. The ring rows are read with hoarddb-wire and are not held:
-// what is left is the widened topology integer and the node-to-node probe. The
+// what is left is the widened topology integer, the node-to-node probe and the
+// global index rows, whose commands no driver sends yet. The
 // legacy BATCH rows went with the 254 single-engine rows retired on 2026-11-28.
 func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	file := loadVectors(t)
 	want := map[string]int{
-		"server-canonical": 1, "cluster-probe": 4,
+		"server-canonical": 1, "cluster-probe": 4, "global-index": 10,
 	}
-	const wantDeferred = 5
+	const wantDeferred = 15
 	got := map[string]int{}
 	trust, deferred := 0, 0
 	for _, vector := range file.Vectors {
@@ -60,8 +61,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 361 {
-		t.Errorf("the corpus has %d vectors, want 361", len(file.Vectors))
+	if len(file.Vectors) != 415 {
+		t.Errorf("the corpus has %d vectors, want 415", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)

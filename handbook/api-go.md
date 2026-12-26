@@ -3,10 +3,11 @@
 Binds the Go driver only. Every name here comes from a hoardDB concept (the bucket, the document, its
 store fields) or from a Go standard-library convention, never from another database's driver.
 
-**Which module.** The Go driver is `github.com/hoarddb/hoarddb-go` (package `ring`, v0.4.0), and the
-wire codec it shares is `github.com/hoarddb/hoarddb-wire` (v0.5.0). The same API also exists in the
-server module as `hoardDB/ringclient`, which is the surface this page names: it speaks the ring opcodes
-of `wire.md` section 11 and ships with the server, under the server's licence, not with this driver.
+**Which module.** The published Go driver is `github.com/hoarddb/hoarddb-go` (package `ring`, v0.7.0),
+and the wire codec it shares is `github.com/hoarddb/hoarddb-wire` (v0.8.0). The same API also exists in
+the server module as `hoardDB/ringclient`, which is the surface this page names unless a sentence says
+"the published driver": it speaks the ring opcodes of `wire.md` section 10 and ships with the server,
+under the server's licence, not with this driver.
 
 ## 1. Shape
 
@@ -34,29 +35,40 @@ func (c *Client) NextRequestID() [16]byte
 func (c *Client) PasswordMinLength() int             // what the server reported at login
 
 type Options struct {
-    Addr           string        // host:port of the node's TCP listener
-    User, Password string        // AUTH
-    Fingerprint    string        // pins the server certificate; set this or Insecure
-    Insecure       bool          // local development only: skips certificate checks
-    DialTimeout    time.Duration // connect and AUTH; 0 means 10 seconds
-    RequestTimeout time.Duration // when the call's context has no deadline; 0 means 30 seconds
+    Addr           string            // host:port of the node's TCP listener
+    Login          *Login            // the account every connection logs in as; make once with NewLogin
+    Fingerprint    string            // pins the server certificate; set this or Insecure
+    Fingerprints   []string          // more pins: the server may present any of these
+    Insecure       bool              // local development only: skips certificate checks
+    DialTimeout    time.Duration     // connect and AUTH; 0 means 10 seconds
+    RequestTimeout time.Duration     // when the call's context has no deadline; 0 means 30 seconds
+    OnRetry        func(RetryNotice) // called when a call the driver repeats waits out a refusal
 }
+
+login := ringclient.NewLogin(user, password)
+client, err := ringclient.Dial(ctx, ringclient.Options{
+    Addr: "127.0.0.1:7433", Login: login, Fingerprint: pin,
+})
 ```
 
-`Dial` refuses a connection that sets neither `Fingerprint` nor `Insecure`, and the error says how to
-get the fingerprint (the server prints it when it starts). There is no option that turns TLS off. A
-`Client` keeps **one connection** and pipelines requests on it: each carries a 16-byte request ID and
-its reply is matched by that ID, so replies may arrive in any order. It logs in with one `Login` made
-once per process, which derives once and wipes the password (`auth.md` section 3).
+`Dial` refuses a connection that sets none of `Fingerprint`, `Fingerprints` or `Insecure`, and the
+error says how to get the fingerprint (the server prints it when it starts; `hoarddb fingerprint
+<server.crt>` prints it offline). There is no option that turns TLS off. The in-tree `ringclient`
+keeps **one connection** and pipelines requests on it: each carries a 16-byte request ID and its reply
+is matched by that ID, so replies may arrive in any order. It logs in with one `Login` made once per
+process with `NewLogin`, which derives once and wipes the password (`auth.md` section 3).
 
-The client takes no connection URI and opens no pool, and it does not route: it talks to the node it
-dialled, which forwards a keyed request to the bucket's owner.
+The in-tree `ringclient` takes no connection URI and opens no pool, and it does not route: it talks to
+the node it dialled, which forwards a keyed request to the bucket's owner. The published driver opens a
+pool per cluster member (`Options.PoolSize`, 8 by default) and routes keyed requests to the owner from
+the topology (`wire.md` section 10.7).
 
 ## 3. Databases and buckets
 
 ```go
 func (c *Client) CreateDatabase(ctx context.Context, name string, rf int32) (DatabaseInfo, error)   // rf 0 means the default of 1
-func (c *Client) CreateDatabaseWithStorage(ctx context.Context, name string, rf int32, storage string) (DatabaseInfo, error)
+func (c *Client) CreateDatabaseWithStorage(ctx context.Context, name string, rf int32, storage string) (DatabaseInfo, error) // disk or memory
+func (c *Client) CreateDatabaseWithDurability(ctx context.Context, name string, rf int32, durability string) (DatabaseInfo, error) // durable or buffered
 func (c *Client) ShowDatabases(ctx context.Context, page PageRequest) (DatabasePage, error)
 func (c *Client) DescribeDatabase(ctx context.Context, database string, page PageRequest) (DatabaseDescription, error)
 
@@ -90,10 +102,15 @@ _, err = client.CreateBucket(ctx, "app", "User", []ringclient.FieldDecl{
 - A type word is exact (`operations.md` section 2); a synonym is refused.
 - `CreateDatabase` of an existing name is `CONFLICT`; `CreateBucket` of an identical declaration answers
   the existing bucket.
+- `storage` takes `disk` or `memory`; a memory database keeps one copy (replication factor 1), lives
+  only in the node's memory (a restart empties it, though its buckets stay), shares
+  `storage.memory_cap_mb`, and its storage cannot be altered. `durability` takes `durable` (the
+  default, empty) or `buffered`; a buffered database keeps one copy and answers a write before its log
+  entry is fsynced, and the published driver ends it with `SyncDatabase` or `AlterDatabaseDurable`.
 - `DropBucket(ctx, database, name, confirm)` and `DropBucketExpecting(ctx, database, name, confirm, expect)` take the bucket's name again as `confirm`; the client never fills it in, and the server refuses a drop whose `confirm` is not the name (`INVALID_ARGUMENT`, nothing dropped).
-  `AlterDatabase(ctx, database, rf)` raises a database's replication factor and returns the factor in force before
+  `AlterDatabase(ctx, database, rf)` raises or lowers a database's replication factor and returns the factor in force before
   it and how many of the slot copies the new factor asks for are seeded (`CopiesReady` of `CopiesTotal`);
-  the server owns every rule and a lower factor is refused. `DescribeDatabase` carries the same pair.
+  the server owns every rule, and a lowering answers with `WasRF` above `RF`. `DescribeDatabase` carries the same pair.
 - `ShowBuckets` and `ShowDatabases` return one page; loop while `More` is true, passing `Cursor` back.
   There is no bucket count per database.
 - `BucketInfo` is the declaration in force: `ID`, `State`, `DeclVersion`, `SchemaVersionSeen`, and
@@ -169,23 +186,18 @@ func (b *Bucket) StoreCount(ctx context.Context, id, field string) (int64, error
 func (b *Bucket) PeekKeyed(ctx context.Context, id, field string, count int) (ElementPage, error)
 ```
 
-A dump reads through a snapshot, one moment per node:
-
-```go
-func (c *Client) OpenDumpSnapshot(ctx context.Context, databases []string) (DumpSnapshot, error)   // nil: every database the session can read
-func (c *Client) KeepDumpSnapshot(ctx context.Context, id [16]byte) (time.Duration, error)         // send it more often than DumpSnapshot.Idle
-func (c *Client) CloseDumpSnapshot(ctx context.Context, id [16]byte) (int, error)
-func (b *Bucket) Through(id [16]byte) *SnapshotBucket                                              // List, Get, GetFields, StoreList, StoreCount
-```
-
-A read through a snapshot that ended is `SNAPSHOT_ENDED`: open a new one and start the dump again.
+The published driver adds `PushMany` (1 to 1,000 elements to a `fifoStore` or `lifoStore`),
+`PushHeapMany` (to a `heapStore`) and `PutMany` (to a `hashStore` or `btreeStore`): each call is all or
+none, a list longer than 1,000 is sent as several calls, and a key or `(priority, entry id)` pair named
+twice is refused.
 
 A single-value read that finds nothing (`Get`, `Pop`, `Take`, `StoreGet`) is `ErrNotFound`; a list-shaped
 read (`Peek`, `StoreList`, `List`) answers an empty result. `Claim` of an empty store answers an
 all-zero lease ID and no elements. `Claim` asks for 1 to 65535 messages and the server leases at most 100,
 for 30 seconds; `Extend` names a new length, 1000 to 3600000 milliseconds from now. For a release or an extend, `LeaseChange.Live` is false for an expired or
 unknown lease: an answer, not an error. An ack leaves it false. `Sum`, `SumBy`, `CountBy`, `Aggregate`, `DescribeStore` and `Nearest` read
-maintained sums and nearest elements of a store field.
+maintained sums and nearest elements of a store field. `Bucket.NearestAll` searches a `vector` field across the documents of
+the bucket and returns whole documents with their scores.
 
 A `blobStore` answers `StoreCount` only.
 
@@ -200,11 +212,13 @@ func (c *Client) GetMany(ctx context.Context, keys []Key, options ...CallOption)
 func (b *Bucket) GetMany(ctx context.Context, ids []string, fields []string, options ...CallOption) ([]GetAnswer, error)
 ```
 
-A batch sends writes to any buckets. A frame carries at most **255**, so a larger batch is cut into frames of 255 (in queue order, per owner node) and sent together; the only bound on a batch is memory. It is **not a transaction**: each
+One `RING_BATCH` frame carries at most **255** writes, to any buckets. The in-tree `ringclient` queues
+up to 255 operations in one `Batch` and refuses a 256th before sending; the published driver cuts a
+larger batch into frames of 255 and sends them together. A batch is **not a transaction**: each
 operation is applied or refused on its own, a refused one does not stop the others, and operations on one
 document apply in the order queued. `Send` returns one answer per operation in queue order. To retry
-after a lost answer, call `Send` again on the same `Batch`: it reuses the request ID, the applied
-operations answer `Deduped`, and the rest run. A subset retry is not offered. A batch that needs more than one frame cannot take `WithRequestID`: each frame has its own ID. Operations on one document keep their order across frames; frames that share no document are in flight together. `WithRequestID` and
+after a lost answer, call `Send` again on the same `Batch`: it resends under the same request ID (or
+each frame's own ID), the applied operations answer `Deduped`, and the rest run. A subset retry is not offered. `WithRequestID` and
 `WithWriteDeadline` go to `Send`, not to the queued methods. `GetMany` returns one `GetAnswer` per key in
 order (`Found` false for a miss, `Err` for a key the server refused); more than 255 keys are sent as
 concurrent frames and rejoined in order, and the keys are not one snapshot.
@@ -224,18 +238,14 @@ structured `Detail` for the codes that define one (`NOT_OWNER`, `STALE_EPOCH`, `
 ErrNotFound)` is true for `NOT_FOUND`, an expired one included. The codes and what to retry are
 `errors.md`.
 
-`*Error` also carries `Outcome`, the `write_outcome` word of the error frame (`ringwire.WriteNotApplied`,
-`WriteApplied` or `WriteUnknown`) for a keyed write or a batch operation that was refused `UNAVAILABLE`, and
-nothing for a read, an admin command or an older node. Ask the one question with:
-
-```go
-func WriteOutcomeOf(err error) (ringwire.WriteOutcome, bool) // ok: the outcome is stated; false is never "not applied"
-```
-
-`ok` is true for a refusal that carries the member and for a write the driver declared unknown
-(`IsUnknownOutcome`); the word then is `unknown`. The driver resends a write after `not_applied` and a batch
-frame whose every `UNAVAILABLE` answer is `not_applied`, under the same request ID (`errors.md` section 6); a
-write that ends on `applied` comes back as the refusal and is not `IsUnknownOutcome`.
+An `UNAVAILABLE` that answers a write carries `write_outcome` on the wire (`wire.md` section 10.5,
+`errors.md` section 4). In the published driver, `ring.WriteOutcomeOf(err)` returns that word and whether the
+outcome is stated, the `Outcome` field of `*ring.Error` holds it, and the driver resends a write answered
+`not_applied` or refused `STOPPING` by itself, under the same request ID, until the deadline
+(`Options.NoResend` stops it). `ring.IsUnknownOutcome(err)` reports whether a failed write may have been applied: true means resend
+only under the same request ID or read the state back first, false means it was refused or never left
+the process. The in-tree `ringclient`'s `*Error` keeps the code, message and detail only: treat an `UNAVAILABLE` of a write or any lost answer as an
+unknown outcome and resend under the same request ID (`WithRequestID`); the error message says so.
 
 **To retry a write whose outcome you do not know** (a timeout, a dropped connection, `UNAVAILABLE`), take
 a request ID once and send every attempt under it:
@@ -252,5 +262,11 @@ dedupe window (`operations.md` section 7).
 ## 8. Users and cluster commands
 
 `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers` and `DescribeUser` are the
-user commands (`auth.md` sections 6 and 7); `Join`, `Promote`, `ReplaceNode`, `SeedingStatus`,
-`SeedingRetry` and `SeedingForget` are the cluster commands.
+user commands (`auth.md` sections 6 and 7). In the in-tree `ringclient`, `Join`, `Promote`,
+`ReplaceNode`, `SeedingStatus`, `SeedingRetry` and `SeedingForget` are the cluster commands, with
+`AlterDatabase` and `DescribeNode` above. The published driver adds `JoinWithKey` and
+`ReplaceNodeWithKey` (the node's key id), `Leave`, `RemoveNode`, `UpgradeStatus`, `Finalize`
+(`status upgrade` and `finalize to <n>`), `SyncDatabase`, `AlterDatabaseDurable` and
+`CreateDatabaseBuffered`; `RemoveNode` takes a down or dead member out of the cluster. `AlterCluster` sets
+`stale_reads`. `OpenDumpSnapshot`, `KeepDumpSnapshot` and `CloseDumpSnapshot` hold a dump snapshot, and
+`Bucket.Through(snapshot.ID)` reads a bucket through it.

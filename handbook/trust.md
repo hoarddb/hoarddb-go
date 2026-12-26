@@ -16,7 +16,9 @@ At every start the server logs its key's fingerprint, for example (JSON log, one
 
     {"msg":"TCP driver listener listening","address":"127.0.0.1:7433","fingerprint":"SHA256:1e69…90ea", …}
 
-That line is the documented out-of-band source for a pin.
+That line, and `hoarddb fingerprint <server.crt>` run on the server's host, are the documented
+out-of-band sources for a pin. The command reads only the certificate and prints the same
+`SHA256:<64 hex>` string for `--fingerprint`.
 
 ## 2. The fingerprint
 
@@ -218,7 +220,8 @@ trust vectors (`testdata/trust-vectors/v1.json`) carry the four rules above.
 
 ## 6. The connection URI
 
-The first line of every example anyone writes, so it is frozen. Grammar (RFC 3986 productions for
+The Go driver does not take a URI: `ring.Dial` takes `ring.Options` (`api-go.md` section 2). For a driver
+that takes one, it is the first line of every example anyone writes, so it is frozen. Grammar (RFC 3986 productions for
 `pchar`, `reg-name`, `IPv4address`, `IPv6address`):
 
 ```abnf

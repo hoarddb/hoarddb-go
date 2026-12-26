@@ -52,25 +52,6 @@ func TestNoServerModuleInDependencyGraph(t *testing.T) {
 	}
 }
 
-// TestPublicAPIExposesNoUnstableOrThirdPartyTypes fails when an exported
-// signature, field or doc comment of the public package mentions the unstable
-// wire package or the BSON library behind internal/codec. A caller must be able
-// to upgrade the driver without either showing through.
-func TestPublicAPIExposesNoUnstableOrThirdPartyTypes(t *testing.T) {
-	if testing.Short() {
-		t.Skip("shells out to go doc")
-	}
-	out, err := exec.Command("go", "doc", "-all", ".").CombinedOutput()
-	if err != nil {
-		t.Fatalf("go doc: %v\n%s", err, out)
-	}
-	for _, forbidden := range []string{"hoarddbwire", "mongo-driver", "primitive.", "bson."} {
-		if strings.Contains(string(out), forbidden) {
-			t.Errorf("the public package's documented API mentions %q:\n%s", forbidden, out)
-		}
-	}
-}
-
 // ringPackage is the import path of the ring client, the root of the packages
 // TestRingPublicAPIUsesOnlyAllowedModules reads.
 const ringPackage = "github.com/hoarddb/hoarddb-go/ring"

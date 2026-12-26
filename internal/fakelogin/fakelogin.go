@@ -55,13 +55,13 @@ var defaultSalt = []byte("hoarddb-fake-salt-16")
 const CredentialsText = "invalid username or password. Check both; if the password was changed, connect with the new one; " +
 	"an administrator can set a new one with 'alter user <name> password'"
 
-// Errors Serve returns after it has answered the client.
+// Errors ServeOpening returns after it has answered the client.
 var (
 	// ErrNotAnExchange is an opening frame that is not an AUTH opening the
-	// exchange; Serve answered it AUTH_FAIL EXCHANGE.
+	// exchange; ServeOpening answered it AUTH_FAIL EXCHANGE.
 	ErrNotAnExchange = errors.New("the opening frame is not an AUTH that opens the login exchange")
 	// ErrBadProof is a client-final whose proof does not check, or a login as
-	// another user; Serve answered it AUTH_FAIL CREDENTIALS.
+	// another user; ServeOpening answered it AUTH_FAIL CREDENTIALS.
 	ErrBadProof = errors.New("the client-final's proof does not check")
 )
 
@@ -100,7 +100,7 @@ func ForSalt(username, password string, salt []byte) *Account {
 	return account
 }
 
-// Login is one exchange Serve ran to a correct proof.
+// Login is one exchange ServeOpening ran to a correct proof.
 type Login struct {
 	// Opening is the client's AUTH frame and Request its payload.
 	Opening hoarddbwire.Frame
@@ -120,21 +120,12 @@ func (login *Login) Response(capabilities ...string) hoarddbwire.AuthResponse {
 	}
 }
 
-// Serve runs the server half of the exchange on conn: it reads the opening
-// AUTH, answers with a challenge, reads the client-final and checks its proof.
-// It answers a frame that breaks the exchange (EXCHANGE) or a proof that does
-// not check (CREDENTIALS) itself and returns the error; on success it returns
-// the Login and the caller answers the proof frame.
-func (account *Account) Serve(conn io.ReadWriter) (*Login, error) {
-	opening, err := hoarddbwire.ReadFrame(conn)
-	if err != nil {
-		return nil, fmt.Errorf("reading the opening AUTH: %w", err)
-	}
-	return account.ServeOpening(conn, opening)
-}
-
-// ServeOpening is Serve for a caller that has read the opening frame itself:
-// a fake that hands each frame to a test's hooks before it answers.
+// ServeOpening runs the server half of the exchange on conn for a caller that
+// has read the opening AUTH frame itself: it answers with a challenge, reads
+// the client-final and checks its proof. It answers a frame that breaks the
+// exchange (EXCHANGE) or a proof that does not check (CREDENTIALS) itself and
+// returns the error; on success it returns the Login and the caller answers
+// the proof frame.
 func (account *Account) ServeOpening(conn io.ReadWriter, opening hoarddbwire.Frame) (*Login, error) {
 	var err error
 	login := &Login{Opening: opening}

@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,7 +146,38 @@ func (c *Client) CreateDatabaseWithStorage(ctx context.Context, name string, rf 
 	if err != nil {
 		return DatabaseInfo{}, err
 	}
-	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability}, nil
+	return databaseInfoOf(reply), nil
+}
+
+// CreateDatabaseWithEncryption creates database name with the storage word storage ("disk" or
+// "memory"; "" means disk), encrypted: every value it stores, and its part of the write log, is
+// sealed with a key of its own. Encryption is chosen at create and never changes, and no call
+// turns it on for a database that exists. rf is as CreateDatabase's.
+//
+// The returned Encrypted is what the server answers. A cluster that cannot hold an encrypted
+// database (its nodes run without encryption, a data node is down, or the cluster version is too
+// low) refuses with a text that says which and what to run, and nothing is created.
+//
+// Reads and writes of an encrypted database are the same calls as for any other. A node that does
+// not hold the key yet answers UNAVAILABLE, which the driver waits out. Two refusals are never
+// sent again, because no later send gets a different answer: [ringwire.CodeEncryptionKeyLost] (no
+// node holds the key; restore a dump under a new name) and [ringwire.CodeValueUnreadable] (a
+// stored value did not open on the node that answered).
+func (c *Client) CreateDatabaseWithEncryption(ctx context.Context, name string, rf int32, storage string) (DatabaseInfo, error) {
+	request := ringwire.RingAdminRequest{Cmd: ringwire.AdminCreateDatabase, Name: name, Storage: storage, Encryption: true}
+	if rf != 0 {
+		request.RF = &rf
+	}
+	reply, err := c.admin(ctx, request)
+	if err != nil {
+		return DatabaseInfo{}, err
+	}
+	return databaseInfoOf(reply), nil
+}
+
+// databaseInfoOf is the answer to a create_database.
+func databaseInfoOf(reply ringwire.RingAdminReply) DatabaseInfo {
+	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability, Encrypted: reply.Encryption}
 }
 
 // CreateDatabaseBuffered creates a buffered database: it keeps one copy and answers a write before
@@ -161,7 +193,7 @@ func (c *Client) CreateDatabaseBuffered(ctx context.Context, name string, rf int
 	if err != nil {
 		return DatabaseInfo{}, err
 	}
-	return DatabaseInfo{ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability}, nil
+	return databaseInfoOf(reply), nil
 }
 
 // SyncDatabase makes every write acknowledged to database so far durable on every member. It
@@ -298,6 +330,31 @@ func (c *Client) DropBucketExpecting(ctx context.Context, database, name, confir
 	return c.dropBucket(ctx, database, name, confirm, expect)
 }
 
+// DropDatabase drops database name with every bucket, document and store in it, and forgets the
+// cached headers of its buckets. It returns once the drop is committed: the name is free to
+// create again at once, and the servers delete the documents in the background. There is no
+// undo, and nothing the caller does after this returns stops the deletion. A database that is
+// not there is a NOT_FOUND *Error. No user, grant or login changes: the result counts the grants
+// that still name the database, and a database created later under the name takes them on.
+//
+// confirm is the name again, typed by the caller: the caller passes the name and nothing fills it
+// in. A confirm that is empty or is not name byte for byte is refused before anything is sent,
+// and nothing is dropped.
+//
+// It is sent once and never repeated by the driver. After an error whose outcome is unknown
+// ([IsUnknownOutcome]), look at [Client.ShowDatabases] before calling it again: a drop repeated
+// after the first one committed and the name was created again drops the NEW database. The
+// server takes the command at cluster version 9; an older one answers that drop_database is not
+// an admin command and drops nothing.
+func (c *Client) DropDatabase(ctx context.Context, name, confirm string) (DropDatabaseResult, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDropDatabase, Database: name, Confirm: confirm})
+	if err != nil {
+		return DropDatabaseResult{}, err
+	}
+	c.headers.forgetDatabase(name)
+	return DropDatabaseResult{DatabaseID: reply.DatabaseID, GrantsKept: reply.GrantsKept, LoginsKept: reply.LoginsKept}, nil
+}
+
 // DescribeBucket reads the declaration in force and refreshes the cached header.
 func (c *Client) DescribeBucket(ctx context.Context, database, name string) (BucketInfo, error) {
 	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminDescribeBucket, Database: database, Bucket: name})
@@ -339,7 +396,7 @@ func (c *Client) ShowDatabases(ctx context.Context, page PageRequest) (DatabaseP
 	}
 	out := DatabasePage{Databases: make([]DatabaseSummary, len(reply.Databases)), More: reply.More, Cursor: reply.Cursor}
 	for i, listed := range reply.Databases {
-		out.Databases[i] = DatabaseSummary{Name: listed.Name, ID: listed.DatabaseID, RF: listed.RF}
+		out.Databases[i] = DatabaseSummary{Name: listed.Name, ID: listed.DatabaseID, RF: listed.RF, Encrypted: listed.Encryption}
 	}
 	return out, nil
 }
@@ -368,7 +425,7 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 	if err != nil {
 		return DatabaseDescription{}, err
 	}
-	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability,
+	out := DatabaseDescription{Name: reply.Name, ID: reply.DatabaseID, RF: reply.RF, Storage: reply.Storage, Durability: reply.Durability, Encrypted: reply.Encryption,
 		MemoryBytes: reply.MemoryBytes, MemoryCapBytes: reply.MemoryCapBytes, CopiesReady: reply.CopiesReady, CopiesTotal: reply.CopiesTotal, Buckets: make([]BucketSummary, len(reply.Buckets)),
 		More: reply.More, Cursor: reply.Cursor}
 	for i, listed := range reply.Buckets {
@@ -414,7 +471,8 @@ type headerShard struct {
 // headerCache holds the declaration of every bucket the client has described, by name.
 // A stored BucketInfo is never changed, only replaced, so a reader may keep the copy it
 // got. Storing, reading and forgetting one header each take one shard lock and one map
-// operation whatever the number of buckets cached: nothing here walks or copies the cache.
+// operation whatever the number of buckets cached: nothing on a request's path walks or copies
+// the cache (forgetDatabase, after a database is dropped, is the one walk).
 type headerCache struct {
 	shards [headerShards]headerShard
 }
@@ -460,6 +518,22 @@ func (cache *headerCache) forget(database, bucket string) {
 	shard.lock.Lock()
 	delete(shard.headers, name)
 	shard.lock.Unlock()
+}
+
+// forgetDatabase drops every cached header of database. It is the one walk of the cache outside
+// tests: a database's buckets hash to every shard, so a drop of the database visits each header
+// this client has cached, once, and only a DropDatabase that the server accepted runs it.
+func (cache *headerCache) forgetDatabase(database string) {
+	for i := range cache.shards {
+		shard := &cache.shards[i]
+		shard.lock.Lock()
+		for name := range shard.headers {
+			if name.database == database {
+				delete(shard.headers, name)
+			}
+		}
+		shard.lock.Unlock()
+	}
 }
 
 // perShard is how many headers each shard holds. It walks the cache, so it is for tests.
@@ -630,6 +704,12 @@ func (c *Client) Leave(ctx context.Context, id string) (MembershipResult, error)
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminLeave, NodeID: id})
 }
 
+// CancelLeave cancels the departure of member id that was already started, so the member stays
+// and the copies made for its leave are deleted.
+func (c *Client) CancelLeave(ctx context.Context, id string) (MembershipResult, error) {
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminLeave, NodeID: id, Cancel: true})
+}
+
 // RemoveNode removes member id, which must be down or dead; a member that is up leaves with
 // Leave. When acceptLoss is set, the accept_loss member is sent: remove the member even though it
 // held the only copy of some pairs, whose documents are then lost. Without acceptLoss the leader
@@ -712,20 +792,31 @@ func (c *Client) Finalize(ctx context.Context, to int) (MembershipResult, error)
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminFinalize, To: int32(to)})
 }
 
-// ClusterChange is what AlterCluster changes. StaleReads is the only cluster setting it changes in
-// this release: true lets a ready copy answer every read by id, as Local does for one read; nil
-// changes nothing, and AlterCluster refuses a change that sets nothing.
+// ClusterChange is what AlterCluster changes. Each setting pointer names a new value; nil leaves
+// that setting alone. Reset names settings returned to their defaults (for example "probe_interval_ms").
+// StaleReads true lets a ready copy answer every read by id, as Local does for one read. A change
+// that sets and resets nothing is refused.
 type ClusterChange struct {
-	StaleReads *bool
+	StaleReads      *bool
+	HeartbeatMS     *int64
+	StepDownMS      *int64
+	FailoverMS      *int64
+	DeadMS          *int64
+	ProbeIntervalMS *int64
+	ProbeTimeoutMS  *int64
+	ProbeFailures   *int32
+	Reset           []string
 }
 
 // ClusterSetting is one cluster setting as AlterCluster's reply reads it: Value after the commit,
 // Was before it, Default the value a new cluster runs on, and Source "set" when Value differs from
 // Default, otherwise "default".
 type ClusterSetting struct {
-	Key                 string
-	Value, Was, Default bool
-	Source              string
+	Key     string
+	Value   any
+	Was     any
+	Default any
+	Source  string
 }
 
 // ClusterSettings is AlterCluster's answer: the node that answered, the state it read the values
@@ -736,15 +827,45 @@ type ClusterSettings struct {
 	Settings []ClusterSetting
 }
 
-// AlterCluster changes a committed cluster setting; every member applies it. It needs the
+// AlterCluster changes committed cluster settings; every member applies them. It needs the
 // cluster-manager role on every database (cluster-manager@*). It is sent once and never repeated
-// by the driver: a lost reply surfaces as an unknown outcome, and DescribeNode then says whether
-// stale_reads is on (NodeDescription.StaleReads).
+// by the driver: a lost reply surfaces as an unknown outcome, and ShowClusterSettings or
+// DescribeNode then reads the state back (NodeDescription.StaleReads for stale_reads).
 func (c *Client) AlterCluster(ctx context.Context, change ClusterChange) (ClusterSettings, error) {
-	if change.StaleReads == nil {
-		return ClusterSettings{}, errors.New("ring: AlterCluster was given no setting to change. Set ClusterChange.StaleReads to true or false")
+	set := map[string]any{}
+	addBool := func(key string, value *bool) {
+		if value != nil {
+			set[key] = *value
+		}
 	}
-	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterCluster, StaleReads: change.StaleReads})
+	addInt64 := func(key string, value *int64) {
+		if value != nil {
+			set[key] = *value
+		}
+	}
+	addBool("stale_reads", change.StaleReads)
+	addInt64("heartbeat_ms", change.HeartbeatMS)
+	addInt64("step_down_ms", change.StepDownMS)
+	addInt64("failover_ms", change.FailoverMS)
+	addInt64("dead_ms", change.DeadMS)
+	addInt64("probe_interval_ms", change.ProbeIntervalMS)
+	addInt64("probe_timeout_ms", change.ProbeTimeoutMS)
+	if change.ProbeFailures != nil {
+		set["probe_failures"] = *change.ProbeFailures
+	}
+	if len(set) == 0 && len(change.Reset) == 0 {
+		return ClusterSettings{}, errors.New("ring: AlterCluster was given no setting to change. Set one of the ClusterChange settings or Reset")
+	}
+	order := ringwire.ClusterSettingNames()
+	reset := append([]string(nil), change.Reset...)
+	rank := func(key string) int {
+		if at := slices.Index(order, key); at >= 0 {
+			return at
+		}
+		return len(order)
+	}
+	slices.SortStableFunc(reset, func(a, b string) int { return rank(a) - rank(b) })
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterCluster, ClusterSet: set, ClusterReset: reset})
 	if err != nil {
 		return ClusterSettings{}, err
 	}
@@ -755,6 +876,63 @@ func (c *Client) AlterCluster(ctx context.Context, change ClusterChange) (Cluste
 	out := ClusterSettings{Node: answer.NodeID, StateSeq: answer.StateSeq, Settings: make([]ClusterSetting, len(answer.Rows))}
 	for i, row := range answer.Rows {
 		out.Settings[i] = ClusterSetting(row)
+	}
+	return out, nil
+}
+
+// ShowClusterSettings reads the eight committed cluster settings as the node this connection is
+// on has applied them. Any session with an identity may ask. Was is nil on every row.
+func (c *Client) ShowClusterSettings(ctx context.Context) (ClusterSettings, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminShowClusterSettings})
+	if err != nil {
+		return ClusterSettings{}, err
+	}
+	answer := reply.Settings
+	if answer == nil {
+		return ClusterSettings{}, errors.New("ring: the server answered show_cluster_settings without its settings. Check that the server is a hoarddb server of this version")
+	}
+	out := ClusterSettings{Node: answer.NodeID, StateSeq: answer.StateSeq, Settings: make([]ClusterSetting, len(answer.Rows))}
+	for i, row := range answer.Rows {
+		out.Settings[i] = ClusterSetting(row)
+	}
+	return out, nil
+}
+
+// MemberInfo is one committed member of the cluster as ShowMembers reports it. DownMS is how long
+// the answering node has seen a down member down, and is 0 for every other state.
+type MemberInfo struct {
+	ID            string
+	State         string
+	DownMS        int64
+	DownMSMinimum bool
+}
+
+// MemberList is ShowMembers's answer: the node that answered, the state sequence it answered
+// from, and every committed member in id order.
+type MemberList struct {
+	NodeID   string
+	StateSeq int64
+	Members  []MemberInfo
+}
+
+// ShowMembers lists every committed member of the cluster in id order with its state and, for a
+// down member, how long the answering node has seen it down. Any session with an identity may ask.
+func (c *Client) ShowMembers(ctx context.Context) (MemberList, error) {
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminShowMembers})
+	if err != nil {
+		return MemberList{}, err
+	}
+	answer := reply.Members
+	if answer == nil {
+		return MemberList{}, errors.New("ring: the server answered show_members without its members. Check that the server is a hoarddb server of this version")
+	}
+	out := MemberList{NodeID: answer.NodeID, StateSeq: answer.StateSeq, Members: make([]MemberInfo, len(answer.Members))}
+	for i, row := range answer.Members {
+		member := MemberInfo{ID: row.ID, State: row.State, DownMSMinimum: row.DownMSMinimum}
+		if row.DownMS != nil {
+			member.DownMS = *row.DownMS
+		}
+		out.Members[i] = member
 	}
 	return out, nil
 }

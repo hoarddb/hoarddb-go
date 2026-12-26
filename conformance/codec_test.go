@@ -42,6 +42,18 @@ func loadVectors(t *testing.T) *conformance.File {
 	return file
 }
 
+// vectorNamed is the vector of that name; the test fails when there is none.
+func vectorNamed(t *testing.T, file *conformance.File, name string) conformance.Vector {
+	t.Helper()
+	for _, vector := range file.Vectors {
+		if vector.Name == name {
+			return vector
+		}
+	}
+	t.Fatalf("no vector named %q", name)
+	return conformance.Vector{}
+}
+
 // TestLeg1Codec is conformance leg 1 (handbook/testing.md section 2): every
 // frame, exchange, decode and refuse vector, with no server. A provisional
 // vector's result is logged and never fails the test. A deferred vector

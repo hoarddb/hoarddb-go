@@ -243,13 +243,64 @@ func (b *Bucket) Extend(ctx context.Context, id, field string, lease [16]byte, l
 
 // Nearest returns the K elements of a store field of document id closest to query.Vector, best first, with their
 // keys and scores. A hashStore, btreeStore, heapStore, fifoStore or lifoStore field takes it; a blobStore is refused.
+// To search a vector field across the documents of the bucket, call [Bucket.NearestAll].
 func (b *Bucket) Nearest(ctx context.Context, id, field string, query NearestQuery) (NearestResult, error) {
-	k, metric, element, err := resolveNearest(query)
+	k, metric, err := resolveNearest("Nearest", query)
 	if err != nil {
 		return NearestResult{}, err
 	}
+	if query.Filter != nil {
+		return NearestResult{}, fmt.Errorf("ring: Nearest searches the store of one document, %q, and takes no Filter. Drop Filter, or call NearestAll to search a vector field across the documents the filter matches", id)
+	}
+	element := query.Field
+	if element == "" {
+		element = "Vector"
+	}
 	reply, err := b.storeRead(ctx, id, field, ringwire.RingClassNearest, func(read *ringwire.RingRead) {
 		read.Nearest = &ringwire.RingNearest{Metric: metric, K: uint8(k), Field: element, Vector: query.Vector}
+	})
+	if err != nil {
+		return NearestResult{}, err
+	}
+	return nearestResultOf(field, reply)
+}
+
+// NearestAll returns the K documents of the bucket whose vector field is closest to
+// query.Vector, best first, with their scores: the documents query.Filter matches, or every
+// document. field is declared vector or vector(n); a query for a vector(n) field holds n values.
+//
+//	hits, err := articles.NearestAll(ctx, "Embedding", ring.NearestQuery{Vector: ring.Vector(embedding), K: 5})
+//
+// The search is exact and nothing is kept for it: on each call the server scores every document
+// the filter keeps, so the cost grows with the bucket. A node refuses a search that scores more
+// than its query.nearest_max_documents (100,000 unless set); narrow it with Filter.
+// [NearestResult.Scanned] is how many documents were scored and [NearestResult.Skipped] how many
+// held no vector in the field, or one of another length in a field declared vector; a document
+// the filter leaves out is in neither. Equal scores come back in the same order from every node.
+// The server needs cluster version 9.
+func (b *Bucket) NearestAll(ctx context.Context, field string, query NearestQuery) (NearestResult, error) {
+	k, metric, err := resolveNearest("NearestAll", query)
+	if err != nil {
+		return NearestResult{}, err
+	}
+	if query.Field != "" {
+		return NearestResult{}, fmt.Errorf("ring: NearestAll searches field %s of the documents and names no element field; drop Field %q. To search the elements of one document's store, call Bucket.Nearest with the document id", field, query.Field)
+	}
+	filter, err := filterBytes(query.Filter)
+	if err != nil {
+		return NearestResult{}, fmt.Errorf("ring: the NearestAll filter is one document of equality matches such as bson.D{{Key: \"Lang\", Value: \"en\"}}: %w", err)
+	}
+	reply, err := b.keyed(ctx, nil, func(info BucketInfo) (ringwire.RingKeyedRequest, error) {
+		declared, err := b.vectorField(info, field)
+		if err != nil {
+			return ringwire.RingKeyedRequest{}, err
+		}
+		// No document id: the wire writes the bucket marker in its place, and the request goes
+		// to the node this client dialled, which asks every owner of the bucket.
+		read := readHeader(info, ringwire.RingClassNearest, nil)
+		read.FieldID = declared.ID
+		read.Nearest = &ringwire.RingNearest{Metric: metric, K: uint8(k), Vector: query.Vector, Filter: filter}
+		return ringwire.RingKeyedRequest{Read: &read}, nil
 	})
 	if err != nil {
 		return NearestResult{}, err
@@ -275,14 +326,15 @@ func nearestResultOf(field string, reply ringwire.RingReply) (NearestResult, err
 	}, nil
 }
 
-// resolveNearest applies the defaults of a NearestQuery and refuses a bad one before anything is sent.
-func resolveNearest(query NearestQuery) (k int, metric byte, element string, err error) {
+// resolveNearest applies the defaults of a NearestQuery's k and metric and refuses a bad k,
+// metric or vector before anything is sent. method is the caller's name, for the message.
+func resolveNearest(method string, query NearestQuery) (k int, metric byte, err error) {
 	k = query.K
 	if k == 0 {
 		k = 10
 	}
 	if k < 1 || k > maxPeekCount {
-		return 0, 0, "", fmt.Errorf("ring: Nearest asks for k %d; ask for 1 to %d", query.K, maxPeekCount)
+		return 0, 0, fmt.Errorf("ring: %s asks for k %d; ask for 1 to %d", method, query.K, maxPeekCount)
 	}
 	switch query.Metric {
 	case "", "cosine":
@@ -292,14 +344,10 @@ func resolveNearest(query NearestQuery) (k int, metric byte, element string, err
 	case "l2":
 		metric = ringwire.RingMetricL2
 	default:
-		return 0, 0, "", fmt.Errorf("ring: Nearest metric %q is not cosine, dot or l2", query.Metric)
+		return 0, 0, fmt.Errorf("ring: %s metric %q is not cosine, dot or l2", method, query.Metric)
 	}
 	if size := len(query.Vector); size < 4 || size > maxNearestVector || size%4 != 0 {
-		return 0, 0, "", fmt.Errorf("ring: Nearest vector is %d bytes; send 4 to %d bytes, a multiple of 4", size, maxNearestVector)
+		return 0, 0, fmt.Errorf("ring: %s vector is %d bytes; send 4 to %d bytes, a multiple of 4 (ring.Vector writes them from float32 values)", method, size, maxNearestVector)
 	}
-	element = query.Field
-	if element == "" {
-		element = "Vector"
-	}
-	return k, metric, element, nil
+	return k, metric, nil
 }

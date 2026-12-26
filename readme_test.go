@@ -44,10 +44,11 @@ func goBlocks(markdown string) (blocks []string, startLines []int) {
 }
 
 // fragmentFile wraps a README block that is not a whole program in a function
-// whose parameters (ctx, client, uri) are the names the README introduces before its first fragment.
-// The blank assignments keep the shared imports from being reported unused.
+// whose parameters (ctx, client) are the names the README introduces before
+// its first fragment. The blank assignments keep the shared imports from being
+// reported unused.
 func fragmentFile(body string) string {
-	header, _, _ := strings.Cut(readFile("doc.go"), "package hoarddb")
+	header, _, _ := strings.Cut(readFile("doc.go"), "// Package hoarddb")
 	return header + `package main
 
 import (
@@ -57,7 +58,9 @@ import (
 	"log"
 	"time"
 
-	hoarddb "github.com/hoarddb/hoarddb-go"
+	"github.com/hoarddb/hoarddb-bson/bson"
+
+	"github.com/hoarddb/hoarddb-go/ring"
 )
 
 var (
@@ -66,10 +69,11 @@ var (
 	_ = fmt.Println
 	_ = log.Fatal
 	_ = time.Second
-	_ = hoarddb.Connect
+	_ = bson.D{}
+	_ = ring.Dial
 )
 
-func fragment(ctx context.Context, client *hoarddb.Client, uri string) {
+func fragment(ctx context.Context, client *ring.Client) {
 ` + body + `
 }
 

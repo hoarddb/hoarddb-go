@@ -15,14 +15,36 @@
 package hoarddb_test
 
 import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
 	"github.com/hoarddb/hoarddb-go/internal/servertest"
 	"github.com/hoarddb/hoarddb-go/ring"
 )
+
+func testContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+// otherKey is a key no test server holds, and its fingerprint as the server
+// would print it: SHA-256 over the raw 32 key bytes (handbook/trust.md
+// section 2), computed here without the driver's own function.
+func otherKey(t *testing.T) (ed25519.PublicKey, string) {
+	t.Helper()
+	key := ed25519.NewKeyFromSeed([]byte(strings.Repeat("k", ed25519.SeedSize))).Public().(ed25519.PublicKey)
+	digest := sha256.Sum256(key)
+	return key, "SHA256:" + hex.EncodeToString(digest[:])
+}
 
 // TestRingFingerprintsAgainstAServer: a real server mints its own self-signed certificate. A ring client that
 // pins it as the second of Options.Fingerprints dials and reads the node; one whose pins match none is refused
