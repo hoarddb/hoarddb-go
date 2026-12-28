@@ -280,8 +280,8 @@ command. Not a read. The commands: `create_database`, `create_bucket`, `describe
 `sync_database`, `alter_bucket`, `drop_bucket`, `drop_database`, `seeding_status`, `seeding_retry`, `seeding_forget`, the upgrade commands
 `upgrade_status` and `finalize`, the cluster setting commands `alter_cluster` and
 `show_cluster_settings`, the member read `show_members`, the dump session commands
-`dump_open`, `dump_keepalive` and `dump_close`, the membership commands `join`, `promote`, `remove_node` and
-`replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`,
+`dump_open`, `dump_keepalive` and `dump_close`, the membership commands `join_token`, `join`, `promote`, `leave`,
+`remove_node` and `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`,
 `revoke_role`, `show_users` and `describe_user`, and the global index commands `create_global_index`,
 `describe_global_index`, `show_indexes` and `drop_global_index`. `drop_bucket` carries `confirm`, the bucket's name
 again, written right after `bucket` and before `expect_bucket_id`; a drop without it or with another
@@ -295,8 +295,22 @@ element of `kinds` is `{bucket, fields, desc?}`: `fields` lists the bucket's com
 `pending` (int64) and `pending_more`, each left out when zero. `show_indexes {cmd, database, limit?, cursor?}`
 answers `{cmd, indexes[{name, state, buckets}], more?, cursor?}`. `drop_global_index` is
 `{cmd, database, name, confirm}`, `confirm` being the index's name again, and answers
-`{cmd, name, state: "dropped"}`. `remove_node` and `replace_node` take the optional
-`accept_loss`, written only when true (a request that writes it as `false` is refused). `finalize`
+`{cmd, name, state: "dropped"}`. The reply that describes a bucket carries its indexes: a field row has `index`
+(`indexed` or `unique`), then `index_state` (`building` or `conflicted`), `index_built` (int32, slots done out of
+8192) and `index_failure`, each only while the index is not ready, all before `of`; `indexes[{id, name, components[{field, desc?}], state}]`
+follows `fields`; `global_indexes`, names, is the last member and only `describe_bucket` writes it. A decoder that
+refuses one of them cannot use the bucket at all, because every keyed call reads this reply first.
+`remove_node` and `replace_node` take the optional
+`accept_loss`, written only when true (a request that writes it as `false` is refused). A node joins with a
+token. `join_token` is `{cmd, witness?, ttl_seconds?}` for a new token, `{cmd, list: true}` for the tokens the cluster
+holds, or `{cmd, revoke}` with the id of an unused one; `ttl_seconds` is an int64 from 60 to 86400, and absent means 1
+hour. `replace_node {cmd, node_id, accept_loss?}` makes a token bound to a member that is down or dead. Both answer
+the membership reply `{cmd, epoch, state_seq, result}`, where `result` is one or more lines separated by `\n`, at most
+4096 bytes together; the last line of a new token is the command that starts the node. It holds the token's secret, so
+a driver never logs it. The result of the other membership commands is one line of at most 512 bytes. A server at
+cluster version 11 refuses `join`, and a `replace_node` that carries `data_addr` or `key_id`, with `INVALID_ARGUMENT`
+naming `join-token`, and changes nothing (vector rows `ring admin: join_token ...` and `ring admin: a join that the
+join token replaced`). `finalize`
 takes `to`, an int32 from 1 to 255. `alter_cluster` takes `set`, a document of settings and their new
 values, and `reset`, an array of the names of settings that return to their defaults. Each is left out when it is
 empty, at least one is present, no setting is in both, and the names in each follow the order of the reply's rows. The
@@ -695,7 +709,7 @@ What a reply decoder must refuse, and what it may skip:
 - An `ERROR` payload's message is never refused for its bytes: a driver keeps the code and the detail and
   escapes unsafe bytes in the text (`errors.md` section 1).
 
-**Vector coverage.** The group named `ring` holds 372 rows, and no other group carries a ring opcode
+**Vector coverage.** The group named `ring` holds 386 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
 request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
 rows, which are node to node and not a ring opcode.
@@ -705,7 +719,7 @@ rows, which are node to node and not a ring opcode.
 | `RING_LIST` | 44 | 22 | 22 |
 | `RING_COUNT` | 6 | 3 | 3 |
 | `RING_KEYED` | 95 | 85 | 10 |
-| `RING_ADMIN` | 158 | 118 | 40 |
+| `RING_ADMIN` | 172 | 130 | 42 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
 | `RING_BATCH` | 13 | 8 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
@@ -713,7 +727,7 @@ rows, which are node to node and not a ring opcode.
 | `ERROR`, rows with no request | 4 | 0 | 4 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **372** | **253** | **119** |
+| **Total** | **386** | **265** | **121** |
 
 Every ring opcode has at least one row, and every class byte of section 10.3 has one: among the 96
 `RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and

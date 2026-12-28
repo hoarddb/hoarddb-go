@@ -9,14 +9,14 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 227,
+    "inputs": 234,
     "intents": 19,
     "held": {
-      "awaiting_codec": 9,
+      "awaiting_codec": 14,
       "no_request_codec": 9,
       "not_a_ring_request": 3,
       "reply_or_error_direction": 28,
-      "server_canonical": 66,
+      "server_canonical": 68,
       "undecodable_request": 11
     }
   },
@@ -8518,6 +8518,150 @@
           }
         }
       }
+    },
+    {
+      "row": "ring admin: a join that the join token replaced",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "6100000002636d6400050000006a6f696e00026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300026b65795f6964000b0000005348413235363a6162630000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "key_id": "SHA256:abc"
+        }
+      }
+    },
+    {
+      "row": "ring admin: a replace_node that the join token replaced",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "6900000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300026b65795f6964000b0000005348413235363a6162630000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "replace_node",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "key_id": "SHA256:abc"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a member that encrypts its files",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_node"
+        }
+      }
+    },
+    {
+      "row": "ring admin: create a bucket with indexes",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "9c01000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500070000004d656d62657200046669656c647300e700000003300038000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e69717565000003310034000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e6465786564000003320025000000026e616d650005000000436974790002747970650007000000737472696e67000003330045000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e646578657300650000000330005d000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c64000400000041676500086465736300010000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "Member",
+          "fields": [
+            {
+              "name": "Email",
+              "type": "string",
+              "index": "unique"
+            },
+            {
+              "name": "Age",
+              "type": "int",
+              "index": "indexed"
+            },
+            {
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "ByCity",
+              "components": [
+                {
+                  "field": "City"
+                },
+                {
+                  "field": "Age",
+                  "desc": true
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a bucket with indexes",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4300000002636d64001000000064657363726962655f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d6265720000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_bucket",
+          "database": "app",
+          "bucket": "Member"
+        }
+      }
+    },
+    {
+      "row": "ring admin: alter the indexes of a bucket",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "9d00000002636d64000d000000616c7465725f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d62657200046164640005000000000464726f700005000000000464726f705f696e64657865730013000000023000070000004279436974790000046164645f696e646578001c00000003300014000000026669656c64000400000041676500000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "alter_bucket",
+          "database": "app",
+          "bucket": "Member",
+          "add": [],
+          "drop": [],
+          "drop_indexes": [
+            "ByCity"
+          ],
+          "add_index": [
+            {
+              "field": "Age"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a bucket whose unique index failed",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4300000002636d64001000000064657363726962655f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d6265720000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_bucket",
+          "database": "app",
+          "bucket": "Member"
+        }
+      }
     }
   ],
   "intents": [
@@ -8641,7 +8785,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "alter_bucket: add and drop are both empty, so there is nothing to change. Send a field to add as {name, type}, or the name of a field to drop, or expire_field or drop_expire to change the expiry"
+        "message": "alter_bucket: add and drop are both empty, so there is nothing to change. Send a field to add as {name, type}, or the name of a field to drop, or expire_field or drop_expire to change the expiry, or add_index or drop_indexes to change which fields are indexed, or indexes to declare an ordered index"
       }
     },
     {

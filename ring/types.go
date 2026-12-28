@@ -173,6 +173,10 @@ func (w WriteResult) Applied() bool { return w.Outcome == "applied" }
 // btreeStore, heapStore, blobStore).
 type FieldDecl struct {
 	Name, Type string
+	// Index is "indexed" for a scalar field that carries an equality index, which a List or a Count
+	// with an equality filter on the field reads, and "unique" for one that also refuses a second
+	// document with the same value (DUPLICATE_KEY). Empty is no index.
+	Index string
 	// ExpirePath is the element path of the datetime a fifoStore or lifoStore field expires its
 	// elements at; empty for every other field.
 	ExpirePath string
@@ -200,6 +204,15 @@ type AggregateInfo struct {
 type FieldInfo struct {
 	ID         uint16
 	Name, Type string
+	// Index is "indexed" or "unique" for a field that carries an index; empty for none.
+	Index string
+	// IndexState is "building" while the index is being built and "conflicted" once a unique build
+	// failed; empty for an index that lists use and for a field with none.
+	IndexState string
+	// IndexBuilt is how many of the 8192 slots are built; set only while IndexState is "building".
+	IndexBuilt int
+	// IndexFailure names the documents that ended the build of this field's index; empty otherwise.
+	IndexFailure string
 	// Of is the bucket the field is declared of: "<Bucket>", "<Database>.<Bucket>" when it
 	// lives in another database, or "#<id>" when that bucket is gone; empty for none.
 	Of string
@@ -227,6 +240,39 @@ type BucketInfo struct {
 	ExpirePendingMore bool
 	// Aggregates are the maintained aggregates of the store fields, by field then id.
 	Aggregates []AggregateInfo
+	// Indexes are the ordered indexes of the bucket.
+	Indexes []IndexInfo
+	// GlobalIndexes are the names of the global indexes the bucket is in (describe only).
+	GlobalIndexes []string
+}
+
+// IndexDecl is one ordered index of a bucket: a name and one to four scalar fields in their order.
+type IndexDecl struct {
+	Name       string
+	Components []IndexComponent
+}
+
+// IndexComponent is one field of an ordered index and its direction.
+type IndexComponent struct {
+	Field string
+	Desc  bool
+}
+
+// IndexInfo is one ordered index a bucket declares. State is ready, building or conflicted.
+type IndexInfo struct {
+	ID         uint8
+	Name       string
+	Components []IndexComponent
+	State      string
+}
+
+// BucketDeclaration is every clause of a bucket to create besides its name.
+type BucketDeclaration struct {
+	// ExpireField names the datetime field documents expire at; empty for none.
+	ExpireField string
+	Fields      []FieldDecl
+	// Indexes are the ordered indexes. An index on one field for equality is the field's Index.
+	Indexes []IndexDecl
 }
 
 // ExpireStoreInfo is one expiring queue field of a bucket: its name and the element path of its datetime.

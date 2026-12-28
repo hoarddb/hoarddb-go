@@ -500,6 +500,12 @@ func (c *Client) callAtFor(ctx context.Context, pool *memberPool, op hoarddbwire
 	if err != nil {
 		return nil, err
 	}
+	return replyPayload(frame, op, write)
+}
+
+// replyPayload is the payload of the RING_REPLY frame that answered op, or the server's refusal as
+// an *Error, read as callAtFor says for a write.
+func replyPayload(frame hoarddbwire.Frame, op hoarddbwire.Opcode, write bool) ([]byte, error) {
 	switch frame.Op {
 	case hoarddbwire.OpRingReply:
 		return frame.Payload, nil

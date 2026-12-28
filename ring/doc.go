@@ -40,7 +40,8 @@
 // server admits 64 connections per source address by default (HOARDDB_TCP_MAX_CONNS_PER_IP), so
 // eight Clients at the default on one host can fill it; at that limit a Client keeps working on
 // the connections it has, and a call fails with an error wrapping [ErrTooManyConnections] only
-// when it has none. When a connection ends, the calls in flight on it fail and the next call
+// when it has none. When a connection ends, a read in flight on it is sent once more, and so is a
+// lone keyed write, under its request id; every other call in flight fails. The next call
 // dials again with the same Options (a connection the server never answered on waits 10 ms
 // doubling to 1 s first; a login the server rejects on a redial is final; Close stops
 // redialling). A caller's deadline never ends a connection, and a call can return up to one

@@ -140,6 +140,7 @@ func ringSteps() []ringStep {
 		{"Client.ShowDatabases", stepShowDatabases},
 		{"Client.CreateBucket", stepCreateBucket},
 		{"Client.CreateBucketExpiring", stepCreateBucketExpiring},
+		{"Client.CreateBucketDeclared", stepCreateBucketDeclared},
 		{"Client.DescribeBucket", stepDescribeBucket},
 		{"Client.ShowBuckets", stepShowBuckets},
 		{"Client.DescribeDatabase", stepDescribeDatabase},
@@ -662,6 +663,20 @@ func stepCreateBucketExpiring(t *testing.T, scene *ringScene) {
 	})
 	if err != nil || created.ExpireField != "ExpiresAt" {
 		t.Fatalf("CreateBucketExpiring app.Session: %+v, %v; want it to expire at ExpiresAt", created, err)
+	}
+}
+
+// stepCreateBucketDeclared declares no index, so it runs on every server: TestIndexesAreDeclaredThroughTheDriver
+// declares them. The name of a bucket that exists with other clauses is refused.
+func stepCreateBucketDeclared(t *testing.T, scene *ringScene) {
+	declaration := ring.BucketDeclaration{ExpireField: "ExpiresAt", Fields: []ring.FieldDecl{{Name: "Token", Type: "string"}, {Name: "ExpiresAt", Type: "datetime"}}}
+	again, err := scene.client.CreateBucketDeclared(scene.ctx, "app", "Session", declaration)
+	if err != nil || again.ExpireField != "ExpiresAt" || len(again.Fields) != 3 {
+		t.Fatalf("CreateBucketDeclared of app.Session as it is declared: %+v, %v; want the existing bucket", again, err)
+	}
+	declaration.ExpireField = ""
+	if _, err := scene.client.CreateBucketDeclared(scene.ctx, "app", "Session", declaration); err == nil {
+		t.Fatal("CreateBucketDeclared of app.Session without its expiry succeeded; want BUCKET_EXISTS")
 	}
 }
 
@@ -1905,19 +1920,30 @@ func stepSeedingForget(t *testing.T, scene *ringScene) {
 
 // The five membership statements need a node in cluster mode: the zero-configuration node of
 // the other steps has no cluster to change and refuses all five alike. They run on the
-// second server, a one-node cluster. Join and Promote name that node itself, which is a
-// member and a voter already, so both answer the committed facts and change nothing. Leave,
-// RemoveNode and ReplaceNode are the next membership slice: each is refused on this build, so
-// the steps assert the one code and the text that names what is available instead.
+// second server, a one-node cluster. Join, JoinWithKey, ReplaceNode and ReplaceNodeWithKey are
+// refused from cluster version 11, where a node joins with a token. Promote names that node
+// itself, which is a voter already, so it answers the committed facts and changes nothing. Leave
+// and RemoveNode name a node that is no member, and the steps assert the code and the text.
 const ringGhostNode = "ghost-node"
+
+// joinRefusal asserts err is what a server answers a join, or a replacement by address, that names no key id:
+// from cluster version 11 the refusal names the join token, and before it the flag.
+func joinRefusal(t *testing.T, what string, err error) {
+	t.Helper()
+	fix := "'join-token'"
+	if beforeLevel9() {
+		fix = "--key-id"
+	}
+	if refusal := ringRefusal(t, what, err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, fix) {
+		t.Fatalf("%s: %v; want INVALID_ARGUMENT that names %s", what, refusal, fix)
+	}
+}
 
 func stepJoin(t *testing.T, scene *ringScene) {
 	_, err := scene.client.Join(scene.ctx, scene.topology.Members[0].ID, scene.topology.Members[0].DataAddr, false)
-	// Every server is a one-node cluster (cluster-always-on), so the default server refuses a join that names no
-	// key id as a cluster member does, and names the flag.
-	if refusal := ringRefusal(t, "Join without a key id on the default server", err); !strings.Contains(refusal.Message, "--key-id") {
-		t.Fatalf("Join without a key id on the default server: %v; want the refusal that names --key-id", refusal)
-	}
+	// Every server is a one-node cluster (cluster-always-on), so the default server refuses the join as a
+	// cluster member does.
+	joinRefusal(t, "Join on the default server", err)
 	member, err := ring.Dial(scene.ctx, ring.Options{
 		Addr: scene.clusterServer.Address, User: scene.clusterServer.User, Password: scene.clusterServer.Password,
 		Fingerprint: scene.clusterServer.Fingerprint,
@@ -1952,15 +1978,13 @@ func stepJoin(t *testing.T, scene *ringScene) {
 		}
 		return
 	}
-	// The stack's next side refuses a join that names no key id, and names the flag.
-	if refusal := ringRefusal(t, "Join of the member itself without a key id", err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "--key-id") {
-		t.Fatalf("Join of the member itself at its own address: %v; want INVALID_ARGUMENT that names --key-id", refusal)
-	}
+	joinRefusal(t, "Join of the member itself without a key id", err)
 }
 
 // stepJoinWithKey joins the member itself holding the join to its own key id, which a v1.2 server
 // answers with the registration again; a v1.1 server reports no key id and takes the join without
-// one. A key id that is not the node's own is refused by the leader whatever the version says.
+// one. A key id that is not the node's own is refused by the leader. From cluster version 11 every
+// join is refused.
 func stepJoinWithKey(t *testing.T, scene *ringScene) {
 	node, err := scene.member.DescribeNode(scene.ctx)
 	if err != nil {
@@ -1970,6 +1994,10 @@ func stepJoinWithKey(t *testing.T, scene *ringScene) {
 		t.Fatalf("DescribeNode KeyID %q on a next server: want the node's key id, SHA256:<hex>", node.KeyID)
 	}
 	joined, err := scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, node.KeyID, false)
+	if !beforeLevel9() {
+		joinRefusal(t, "JoinWithKey of the member itself with its own key id", err)
+		return
+	}
 	if err != nil || joined.Result == "" || joined.Epoch < 1 {
 		t.Fatalf("JoinWithKey of the member itself with key id %q: %+v, %v; want the result of its registration again", node.KeyID, joined, err)
 	}
@@ -1984,9 +2012,7 @@ func stepJoinWithKey(t *testing.T, scene *ringScene) {
 	}
 	// A server that reports a key id also refuses the old Join, which sends none, and names the flag.
 	_, err = scene.member.Join(scene.ctx, scene.only.ID, scene.only.DataAddr, false)
-	if refusal := ringRefusal(t, "Join without a key id on a keyed node", err); !strings.Contains(refusal.Message, "--key-id") {
-		t.Fatalf("Join without a key id: %v; want the leader's refusal that names --key-id", refusal)
-	}
+	joinRefusal(t, "Join without a key id on a keyed node", err)
 	_, err = scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, "SHA256:not-the-key-of-this-node", false)
 	refusal := ringRefusal(t, "JoinWithKey with a key id that is not the node's", err)
 	if !strings.Contains(refusal.Message, "key") {
@@ -2040,9 +2066,13 @@ func stepRemoveNode(t *testing.T, scene *ringScene) {
 }
 
 // stepReplaceNodeWithKey sends the key id and accept_loss of a replacement of a node that is no member:
-// the leader refuses it as NOT_FOUND, naming the node.
+// the leader refuses it as NOT_FOUND, naming the node, and from cluster version 11 it names the join token.
 func stepReplaceNodeWithKey(t *testing.T, scene *ringScene) {
 	_, err := scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "SHA256:not-a-member-key", true)
+	if !beforeLevel9() {
+		joinRefusal(t, "ReplaceNodeWithKey of a node that is no member", err)
+		return
+	}
 	refusal := ringRefusal(t, "ReplaceNodeWithKey of a node that is no member", err)
 	if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
 		t.Fatalf("ReplaceNodeWithKey of %s = %v; want NOT_FOUND that names the node", ringGhostNode, refusal)
@@ -2068,9 +2098,8 @@ func stepReplaceNode(t *testing.T, scene *ringScene) {
 		if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
 			t.Fatalf("ReplaceNode on a released one-node cluster = %v; want NOT_FOUND naming the node", refusal)
 		}
-	} else if refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, "replace-node "+ringGhostNode+" needs --key-id") {
-		// The stack's next side asks for the key id before it looks at the node, and names the flag.
-		t.Fatalf("ReplaceNode on a one-node cluster = %v; want INVALID_ARGUMENT that says replace-node %s needs --key-id", refusal, ringGhostNode)
+	} else {
+		joinRefusal(t, "ReplaceNode on a one-node cluster", err)
 	}
 	node, err := scene.member.DescribeNode(scene.ctx)
 	if err != nil || node.Members != 1 || node.Voters != 1 {

@@ -63,8 +63,10 @@ type fakeServer struct {
 }
 
 type fakeConn struct {
-	raw  net.Conn
-	lock sync.Mutex
+	// login is a number a test may give the connection as it logs in.
+	login int64
+	raw   net.Conn
+	lock  sync.Mutex
 }
 
 func (c *fakeConn) send(frame hoarddbwire.Frame) {

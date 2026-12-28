@@ -362,19 +362,10 @@ the server's environment, for example `HOARDDB_DISK_HIGH_WATER=95`. `0` turns th
 ### 3.2 Three nodes, on one machine
 
 Every node is a cluster member from its first start; a node that lists no seeds is a cluster of one.
-For three, the first node lists no seeds; each later node lists the nodes already in the cluster in
-`hash_ring.seed_nodes` (`HOARDDB_SEED_NODES`) with no fingerprints, and is joined by running
-`join <node>@<host:port> --key-id SHA256:<64 hex>` on any member with the key id it printed at start-up
+For three, the first node is started with no join token; for each later node, run `join-token` on a member
+and start the node on an empty data directory with the line it prints (`hoarddb-server --join <token>`)
 (`hash_ring.seed_fingerprints` and `HOARDDB_SEED_FINGERPRINTS` are removed and a start that sets either is
 refused). Copies are set per database with `create database <name> { replication_factor: N }`.
-
-### 3.3 With containers
-
-`testing/compose/` holds the same three-node cluster as a compose file, built from a two-line image
-(`testing/compose/server.Dockerfile`: the fetched binary on a small base image) so no server source is
-needed. Its driver ports are published on `127.0.0.1:7433`, `7434` and `7435`. It needs a Docker daemon,
-which a CI runner has and a sandbox may not; the process recipe in 3.2 needs nothing but the binary, so
-it is the default.
 
 ## 4. Test layers inside a driver
 

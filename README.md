@@ -135,7 +135,7 @@ A field declared `vector(n)` holds one embedding per document: `n` float32 value
 
 ## Other calls
 
-- **Databases and buckets:** `CreateDatabase`, `CreateDatabaseWithEncryption`, `ShowDatabases`, `DescribeDatabase`, `AlterDatabase`, `DropDatabase`, `CreateBucket`, `AlterBucket`, `DropBucket`, `DescribeBucket`, `ShowBuckets`.
+- **Databases and buckets:** `CreateDatabase`, `CreateDatabaseWithEncryption`, `ShowDatabases`, `DescribeDatabase`, `AlterDatabase`, `DropDatabase`, `CreateBucket`, `CreateBucketDeclared` (with ordered indexes), `AlterBucket`, `DropBucket`, `DescribeBucket`, `ShowBuckets`.
 - **Documents:** `Insert`, `Upsert`, `Update`, `Delete`, `Get`, `GetFields` on an entity or a bucket; `GetMany` on the client.
 - **Batches:** `NewBatch` sends many writes at once, one frame per node that owns some of them. It is not a transaction, and operations on different documents are not ordered. A frame carries at most 255 operations, so a larger batch goes as several frames. `WithRequestID` works on a batch only when one frame carries all of it: at most 255 operations, all owned by one node.
 - **Users:** `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers`, `DescribeUser`.

@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.8.0 (2026-12-28, needs hoarddb-wire v0.9.0)
+
+### Changed
+
+- **`Join`, `JoinWithKey`, `ReplaceNode` and `ReplaceNodeWithKey` are refused by a server at cluster version 11.** A
+  node joins with a token there. The refusal is `INVALID_ARGUMENT`, names `join-token`, and nothing is changed. The
+  driver has no call for a token yet: run `join-token`, or `replace-node <node>`, in the `hoarddb` CLI and start the
+  node with the line it prints. The calls work as before on an older server.
+
+### Fixed
+
+- **A bucket with an index can be used.** `DescribeBucket`, `Get`, every write and every other call that reads
+  the declaration first failed with `decoding the describe_bucket reply` on a bucket that has an index, whoever
+  declared it. `FieldInfo` gains `Index`, `IndexState`, `IndexBuilt` and `IndexFailure`, and `BucketInfo` gains
+  `Indexes` and `GlobalIndexes`.
+
+- **A read whose connection ended is sent once more, on a new connection.** `ShowDatabases` and the other
+  shows and describes, `List` and `Count` returned "the connection ended" to the caller, so a server restart
+  made up to one such call fail for each connection of the pool. `Get` and `GetMany` already did this. A
+  write is sent as before, and `Options.NoResend` still means one frame for each request.
+
+### Added
+
+- **Indexes are declared from the driver.** `FieldDecl.Index` is `"indexed"` for an equality index or `"unique"`
+  for one that also refuses a second document with the same value. `CreateBucketDeclared` takes a
+  `BucketDeclaration` with ordered indexes, and `AlterChange` gains `AddIndex` (index a declared field, built in
+  the background), `AddIndexes` and `DropIndexes`. The server takes them at cluster version 9.
+
+### Removed
+
+- **`testing/compose/` is gone.** Its cluster file set two settings the server now refuses at start
+  (`HOARDDB_REPLICATION_FACTOR` and `HOARDDB_SEED_FINGERPRINTS`), and no test or workflow used it.
+
 ## v0.7.0 (2026-12-26, needs hoarddb-wire v0.8.0)
 
 This driver is in beta: a release may change or remove API. The calls marked "cluster version 9" need a server

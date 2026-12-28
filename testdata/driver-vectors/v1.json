@@ -3380,6 +3380,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -3487,6 +3490,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -3627,6 +3633,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -3759,6 +3768,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -3862,6 +3874,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -3961,6 +3976,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4055,6 +4073,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4131,6 +4152,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4203,6 +4227,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4294,6 +4321,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4364,6 +4394,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4436,6 +4469,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4505,6 +4541,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -4570,6 +4609,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -5354,14 +5396,14 @@
         "opcode": 154,
         "opcode_name": "CLUSTER_PROBE",
         "request_id_hex": "766563746f722d69642d763100002393",
-        "payload_hex": "0209000000000000000400000000000000090000000000000000000000000102030405060708",
+        "payload_hex": "0309000000000000000400000000000000090000000000000000000000000102030405060708",
         "allowed_fields": []
       },
       "response": {
         "opcode": 155,
         "opcode_name": "CLUSTER_PROBE_REPLY",
         "request_id_hex": "766563746f722d69642d763100002393",
-        "payload_hex": "020a000000000000000400000000000000090000000000000000000000000102030405060708020000000000000009",
+        "payload_hex": "030a000000000000000400000000000000090000000000000000000000000102030405060708020000000000000009",
         "fields": [],
         "vary": [],
         "additive_fields": [],
@@ -5380,7 +5422,7 @@
         "opcode": 154,
         "opcode_name": "CLUSTER_PROBE",
         "request_id_hex": "766563746f722d69642d763100002395",
-        "payload_hex": "0209000000000000000400000000000000090000000000000000000000000102030405",
+        "payload_hex": "0309000000000000000400000000000000090000000000000000000000000102030405",
         "allowed_fields": []
       },
       "refuse": {
@@ -5401,7 +5443,7 @@
         "opcode": 154,
         "opcode_name": "CLUSTER_PROBE",
         "request_id_hex": "766563746f722d69642d763100002396",
-        "payload_hex": "020900000000000000040000000000000009000000000000000000000000010203040506070800",
+        "payload_hex": "030900000000000000040000000000000009000000000000000000000000010203040506070800",
         "allowed_fields": []
       },
       "refuse": {
@@ -5422,7 +5464,7 @@
         "opcode": 155,
         "opcode_name": "CLUSTER_PROBE_REPLY",
         "request_id_hex": "766563746f722d69642d763100002397",
-        "payload_hex": "020a000000000000000400000000000000090000000000000000000000000102030405060708020000000000",
+        "payload_hex": "030a000000000000000400000000000000090000000000000000000000000102030405060708020000000000",
         "fields": [],
         "vary": [],
         "additive_fields": [],
@@ -6330,6 +6372,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -6472,6 +6517,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -6611,6 +6659,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -6710,6 +6761,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -6810,6 +6864,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -6909,6 +6966,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7003,6 +7063,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7097,6 +7160,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7191,6 +7257,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7282,6 +7351,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7354,6 +7426,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7426,6 +7501,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7497,6 +7575,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7632,6 +7713,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7723,6 +7807,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7812,6 +7899,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7901,6 +7991,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -7990,6 +8083,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8080,6 +8176,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8171,6 +8270,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8261,6 +8363,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8353,6 +8458,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8444,6 +8552,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8514,6 +8625,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8584,6 +8698,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8655,6 +8772,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8726,6 +8846,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8797,6 +8920,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -8868,6 +8994,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -9632,6 +9761,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11201,6 +11333,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11327,6 +11462,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11427,6 +11565,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11524,6 +11665,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11623,6 +11767,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11721,6 +11868,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11819,6 +11969,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -11914,6 +12067,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12057,6 +12213,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12212,6 +12371,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12307,6 +12469,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12398,6 +12563,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12489,6 +12657,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12579,6 +12750,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12670,6 +12844,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12797,6 +12974,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -12906,6 +13086,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13014,6 +13197,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13083,6 +13269,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13153,6 +13342,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13222,6 +13414,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13386,6 +13581,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13488,6 +13686,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13495,12 +13696,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d763100002440",
-        "payload_hex": "e601000010636f64650017000000026d65737361676500ca0100007265706c69636174696f6e20666163746f722032206e65656473206174206c65617374203320766f746572732c20616e64207468697320636c75737465722068617320322e204e6f7468696e6720776173206368616e6765642e2052756e20276e6f6465732720746f2073656520746865206d656d626572732e2041207769746e657373206973207468652077617920746f20616464206120766f746572206e6f773a20697420686f6c6473206e6f206461746120616e64206973206e6f742068656c64206261636b2062792061206461746162617365206174207265706c69636174696f6e20666163746f7220312e2053746172742061206e6f6465207769746820636c75737465722e7769746e6573733a20747275652028484f41524444425f434c55535445525f5749544e4553533d74727565292c2072756e20276a6f696e203c6e6f64653e403c616464723e202d2d6b65792d6964203c6b65792069643e27207769746820746865206b6579206964206974207072696e7465642061742073746172742d75702c207468656e2072756e2027616c74657220646174616261736520617070207b207265706c69636174696f6e5f666163746f723a2032207d2720616761696e0000",
+        "payload_hex": "dd01000010636f64650017000000026d65737361676500c10100007265706c69636174696f6e20666163746f722032206e65656473206174206c65617374203320766f746572732c20616e64207468697320636c75737465722068617320322e204e6f7468696e6720776173206368616e6765642e2052756e20276e6f6465732720746f2073656520746865206d656d626572732e2041207769746e657373206973207468652077617920746f20616464206120766f746572206e6f773a20697420686f6c6473206e6f206461746120616e64206973206e6f742068656c64206261636b2062792061206461746162617365206174207265706c69636174696f6e20666163746f7220312e2052756e20276a6f696e2d746f6b656e202d2d7769746e65737327206f6e2061206d656d6265722c2073746172742061206e6f6465207769746820636c75737465722e7769746e6573733a20747275652028484f41524444425f434c55535445525f5749544e4553533d747275652920616e6420746865206c696e65207468652073746174656d656e74207072696e74732c207468656e2072756e2027616c74657220646174616261736520617070207b207265706c69636174696f6e5f666163746f723a2032207d2720616761696e0000",
         "payload_json": {
           "code": {
             "$numberInt": "23"
           },
-          "message": "replication factor 2 needs at least 3 voters, and this cluster has 2. Nothing was changed. Run 'nodes' to see the members. A witness is the way to add a voter now: it holds no data and is not held back by a database at replication factor 1. Start a node with cluster.witness: true (HOARDDB_CLUSTER_WITNESS=true), run 'join <node>@<addr> --key-id <key id>' with the key id it printed at start-up, then run 'alter database app { replication_factor: 2 }' again"
+          "message": "replication factor 2 needs at least 3 voters, and this cluster has 2. Nothing was changed. Run 'nodes' to see the members. A witness is the way to add a voter now: it holds no data and is not held back by a database at replication factor 1. Run 'join-token --witness' on a member, start a node with cluster.witness: true (HOARDDB_CLUSTER_WITNESS=true) and the line the statement prints, then run 'alter database app { replication_factor: 2 }' again"
         },
         "fields": [
           "code",
@@ -13583,6 +13784,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13678,6 +13882,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13773,6 +13980,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13864,6 +14074,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13936,6 +14149,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -13950,7 +14166,7 @@
       "group": "ring",
       "kind": "exchange",
       "status": "frozen",
-      "notes": "describe_node on a member of a cluster also answers key_id (the key id join --key-id names) and cluster_identity after refused_peers, and password_key (held, fetching, none_yet or witness) after cluster_version, all before host. Each is left out when the server has none to say. One refused_peers line for an encryption-mode refusal has the form: node-b on data: encryption setting differs (it: off, this cluster: on); see this node's log.",
+      "notes": "describe_node on a member of a cluster also answers key_id (the key id the node prints at start-up) and cluster_identity after refused_peers, and password_key (held, fetching, none_yet or witness) after cluster_version, all before host. Each is left out when the server has none to say. One refused_peers line for an encryption-mode refusal has the form: node-b on data: encryption setting differs (it: off, this cluster: on); see this node's log.",
       "topology": "static",
       "replay": false,
       "request": {
@@ -14004,6 +14220,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -14165,6 +14384,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -14325,6 +14547,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -14474,6 +14699,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -16160,6 +16388,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -16277,6 +16508,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -16403,6 +16637,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -16516,6 +16753,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -16940,12 +17180,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d76310000248a",
-        "payload_hex": "7101000010636f64650015000000026d6573736167650023010000676574206170702e557365723a206e6f64652d62206f776e732033206f6620746865203831393220736c6f747320746869732063616c6c206d757374207265616420616e6420646964206e6f7420616e737765722c20736f2061207061727469616c20726573756c7420776f756c64206c6f6f6b20636f6d706c6574652e204e6f7468696e67207761732072657475726e65642e2052756e20276e6f6465732720746f20736565206e6f64652d623b20726574727920696e206120666577207365636f6e64732c206f7220737461727420697473207265706c6163656d656e74207769746820277265706c6163652d6e6f6465206e6f64652d62202d2d77697468206e6f64652d62403c616464723e202d2d6b65792d6964203c6b65792069643e27000364657461696c002a000000026f776e657200070000006e6f64652d6200106d697373696e675f736c6f747300030000000000",
+        "payload_hex": "8f01000010636f64650015000000026d6573736167650041010000676574206170702e557365723a206e6f64652d62206f776e732033206f6620746865203831393220736c6f747320746869732063616c6c206d757374207265616420616e6420646964206e6f7420616e737765722c20736f2061207061727469616c20726573756c7420776f756c64206c6f6f6b20636f6d706c6574652e204e6f7468696e67207761732072657475726e65642e2052756e20276e6f6465732720746f20736565206e6f64652d623b20726574727920696e206120666577207365636f6e64732c206f72207265706c6163652069743a2072756e20277265706c6163652d6e6f6465206e6f64652d6227206f6e2061206d656d62657220616e64207374617274206e6f64652d62206f6e20616e20656d7074792072696e67206469726563746f7279207769746820746865206c696e65206974207072696e7473000364657461696c002a000000026f776e657200070000006e6f64652d6200106d697373696e675f736c6f747300030000000000",
         "payload_json": {
           "code": {
             "$numberInt": "21"
           },
-          "message": "get app.User: node-b owns 3 of the 8192 slots this call must read and did not answer, so a partial result would look complete. Nothing was returned. Run 'nodes' to see node-b; retry in a few seconds, or start its replacement with 'replace-node node-b --with node-b@<addr> --key-id <key id>'",
+          "message": "get app.User: node-b owns 3 of the 8192 slots this call must read and did not answer, so a partial result would look complete. Nothing was returned. Run 'nodes' to see node-b; retry in a few seconds, or replace it: run 'replace-node node-b' on a member and start node-b on an empty ring directory with the line it prints",
           "detail": {
             "owner": "node-b",
             "missing_slots": {
@@ -17088,6 +17328,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -17095,12 +17338,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d76310000248e",
-        "payload_hex": "5f01000010636f64650017000000026d65737361676500100100007265706c69636174696f6e20666163746f722033206e65656473206174206c65617374203320766f746572732c206174206c656173742033206f66207468656d20686f6c64696e6720646174613b207468697320636c757374657220686173203220766f7465727320616e6420322064617461206d656d626572732e2052756e20276e6f6465732720746f2073656520746865206d656d626572732c2061646420612064617461206e6f6465207769746820276a6f696e203c6e6f64653e403c616464723e202d2d6b65792d6964203c6b65792069643e272c206f72207365742027616c74657220646174616261736520617070207b207265706c69636174696f6e5f666163746f723a2033207d27000364657461696c002b000000107266000300000010766f74657273000200000010646174615f6d656d6265727300020000000000",
+        "payload_hex": "8101000010636f64650017000000026d65737361676500320100007265706c69636174696f6e20666163746f722033206e65656473206174206c65617374203320766f746572732c206174206c656173742033206f66207468656d20686f6c64696e6720646174613b207468697320636c757374657220686173203220766f7465727320616e6420322064617461206d656d626572732e2052756e20276e6f6465732720746f2073656520746865206d656d626572732c2061646420612064617461206e6f6465202872756e20276a6f696e2d746f6b656e27206f6e2061206d656d62657220616e6420737461727420746865206e6577206e6f6465207769746820746865206c696e65206974207072696e7473292c206f72207365742027616c74657220646174616261736520617070207b207265706c69636174696f6e5f666163746f723a2033207d27000364657461696c002b000000107266000300000010766f74657273000200000010646174615f6d656d6265727300020000000000",
         "payload_json": {
           "code": {
             "$numberInt": "23"
           },
-          "message": "replication factor 3 needs at least 3 voters, at least 3 of them holding data; this cluster has 2 voters and 2 data members. Run 'nodes' to see the members, add a data node with 'join <node>@<addr> --key-id <key id>', or set 'alter database app { replication_factor: 3 }'",
+          "message": "replication factor 3 needs at least 3 voters, at least 3 of them holding data; this cluster has 2 voters and 2 data members. Run 'nodes' to see the members, add a data node (run 'join-token' on a member and start the new node with the line it prints), or set 'alter database app { replication_factor: 3 }'",
           "detail": {
             "rf": {
               "$numberInt": "3"
@@ -17375,6 +17618,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -17467,6 +17713,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -17474,12 +17723,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d76310000249a",
-        "payload_hex": "3001000010636f6465001d000000026d65737361676500140100006e6f646520226e6f64652d6222206973207374696c6c206163746976652061742065706f636820342c20736f2061207265706c6163656d656e742063616e6e6f742074616b6520697473206964656e746974793a2074776f206e6f6465732077726974696e67206173206e6f64652d6220776f756c6420626f7468206f776e2069747320736c6f74732e2053746f7020697420616e64207761697420666f7220697420746f206265206465636c6172656420646f776e2028276e6f646573272073686f777320746865207374617465292c207468656e20277265706c6163652d6e6f6465206e6f64652d62202d2d77697468206e6f64652d62403c616464723e202d2d6b65792d6964203c6b65792069643e270000",
+        "payload_hex": "5d01000010636f6465001d000000026d65737361676500410100006e6f646520226e6f64652d6222206973207374696c6c206163746976652061742065706f636820342c20736f2061207265706c6163656d656e742063616e6e6f742074616b6520697473206964656e746974793a2074776f206e6f6465732077726974696e67206173206e6f64652d6220776f756c6420626f7468206f776e2069747320736c6f74732e2053746f7020697420616e64207761697420666f7220697420746f206265206465636c6172656420646f776e2028276e6f646573272073686f777320746865207374617465292c207468656e2072756e20277265706c6163652d6e6f6465206e6f64652d6227206f6e2061206d656d62657220616e64207374617274206e6f64652d62206f6e20616e20656d7074792072696e67206469726563746f7279207769746820746865206c696e65206974207072696e74730000",
         "payload_json": {
           "code": {
             "$numberInt": "29"
           },
-          "message": "node \"node-b\" is still active at epoch 4, so a replacement cannot take its identity: two nodes writing as node-b would both own its slots. Stop it and wait for it to be declared down ('nodes' shows the state), then 'replace-node node-b --with node-b@<addr> --key-id <key id>'"
+          "message": "node \"node-b\" is still active at epoch 4, so a replacement cannot take its identity: two nodes writing as node-b would both own its slots. Stop it and wait for it to be declared down ('nodes' shows the state), then run 'replace-node node-b' on a member and start node-b on an empty ring directory with the line it prints"
         },
         "fields": [
           "code",
@@ -17559,6 +17808,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -17566,12 +17818,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d76310000249c",
-        "payload_hex": "f500000010636f6465001e000000026d65737361676500d90000006e6f646520226e6f64652d64222062656c6f6e677320746f20636c7573746572206131623263336434e280a6206275742074686973206e6f64652062656c6f6e677320746f20636c7573746572203966386537643663e280a62e205374617274206974207769746820276a6f696e206e6f64652d64406e6f64652d612e6578616d706c653a34343333202d2d6b65792d6964203c6b65792069643e273b20697473206f776e2073746174652069732064697363617264656420616e642069747320646f63756d656e7473206172652072652d7365656465640000",
+        "payload_hex": "3901000010636f6465001e000000026d657373616765001d0100006e6f646520226e6f64652d64222062656c6f6e677320746f20636c7573746572206131623263336434e280a6206275742074686973206e6f64652062656c6f6e677320746f20636c7573746572203966386537643663e280a62e20546f206d6f766520697420686572652c2072756e20276a6f696e2d746f6b656e27206f6e2061206d656d626572206f66207468697320636c757374657220616e64207374617274206e6f64652d64206f6e20616e20656d7074792072696e67206469726563746f7279207769746820746865206c696e65206974207072696e74733b206974206b65657073206e6f6e65206f6620697473206f776e20737461746520616e642069747320646f63756d656e7473206172652072652d7365656465640000",
         "payload_json": {
           "code": {
             "$numberInt": "30"
           },
-          "message": "node \"node-d\" belongs to cluster a1b2c3d4… but this node belongs to cluster 9f8e7d6c…. Start it with 'join node-d@node-a.example:4433 --key-id <key id>'; its own state is discarded and its documents are re-seeded"
+          "message": "node \"node-d\" belongs to cluster a1b2c3d4… but this node belongs to cluster 9f8e7d6c…. To move it here, run 'join-token' on a member of this cluster and start node-d on an empty ring directory with the line it prints; it keeps none of its own state and its documents are re-seeded"
         },
         "fields": [
           "code",
@@ -17805,6 +18057,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -17903,6 +18158,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -18001,6 +18259,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -18093,6 +18354,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -18272,6 +18536,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -18364,6 +18631,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19054,6 +19324,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19142,6 +19415,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19297,6 +19573,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19446,6 +19725,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19537,6 +19819,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19544,12 +19829,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d7631000024ce",
-        "payload_hex": "1201000010636f6465001e000000026d65737361676500f600000063616e6e6f742066696e616c697a6520746f2076657273696f6e20383a206e6f6465206e6f64652d622072756e73206275696c6420312e332e342c20776869636820737570706f72747320636c75737465722076657273696f6e73203720746f20372e2055706772616465206e6f64652d6220746f20312e34206f72206c617465722028686f61726464622d736572766572202d76206f6e206974207072696e74732073746174655f72616e6765292c207468656e2072756e202766696e616c697a6520746f20382720616761696e2e2027737461747573207570677261646527206c69737473206576657279206d656d6265722e0000",
+        "payload_hex": "1101000010636f6465001e000000026d65737361676500f500000063616e6e6f742066696e616c697a6520746f2076657273696f6e20383a206e6f6465206e6f64652d622072756e73206275696c6420312e332e342c20776869636820737570706f72747320636c75737465722076657273696f6e73203720746f20372e2055706772616465206e6f64652d6220746f20686f617264444220312e342028686f61726464622d736572766572202d76206f6e206974207072696e74732073746174655f72616e6765292c207468656e2072756e202766696e616c697a6520746f20382720616761696e2e2027737461747573207570677261646527206c69737473206576657279206d656d6265722e0000",
         "payload_json": {
           "code": {
             "$numberInt": "30"
           },
-          "message": "cannot finalize to version 8: node node-b runs build 1.3.4, which supports cluster versions 7 to 7. Upgrade node-b to 1.4 or later (hoarddb-server -v on it prints state_range), then run 'finalize to 8' again. 'status upgrade' lists every member."
+          "message": "cannot finalize to version 8: node node-b runs build 1.3.4, which supports cluster versions 7 to 7. Upgrade node-b to hoardDB 1.4 (hoarddb-server -v on it prints state_range), then run 'finalize to 8' again. 'status upgrade' lists every member."
         },
         "fields": [
           "code",
@@ -19631,6 +19916,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19638,12 +19926,12 @@
         "opcode": 162,
         "opcode_name": "ERROR",
         "request_id_hex": "766563746f722d69642d7631000024d0",
-        "payload_hex": "cf01000010636f64650006000000026d65737361676500b301000063616e6e6f742066696e616c697a6520746f2076657273696f6e20383a206e6f6465206e6f64652d6220646964206e6f7420616e737765722028636f6e6e656374696f6e2072656675736564292c20736f2074686520636c75737465722063616e6e6f742074656c6c20776865746865722069742063616e2072756e2076657273696f6e20382c20616e64206f6e63652074686520636c7573746572206d6f7665732061206e6f646520746861742063616e6e6f742069732072656675736564206279206576657279206d656d6265722e205374617274206e6f64652d62206f722066697820746865206e6574776f726b20746f2069742c20636865636b206974207769746820277374617475732075706772616465272c207468656e2072756e202766696e616c697a6520746f20382720616761696e2e20496620697420697320676f6e6520666f7220676f6f642c206272696e67206974206261636b20756e64657220697473206f776e206964207769746820277265706c6163652d6e6f6465206e6f64652d62202d2d77697468206e6f64652d62403c616464723e202d2d6b65792d6964203c6b65792069643e272e0000",
+        "payload_hex": "f801000010636f64650006000000026d65737361676500dc01000063616e6e6f742066696e616c697a6520746f2076657273696f6e20383a206e6f6465206e6f64652d6220646964206e6f7420616e737765722028636f6e6e656374696f6e2072656675736564292c20736f2074686520636c75737465722063616e6e6f742074656c6c20776865746865722069742063616e2072756e2076657273696f6e20382c20616e64206f6e63652074686520636c7573746572206d6f7665732061206e6f646520746861742063616e6e6f742069732072656675736564206279206576657279206d656d6265722e205374617274206e6f64652d62206f722066697820746865206e6574776f726b20746f2069742c20636865636b206974207769746820277374617475732075706772616465272c207468656e2072756e202766696e616c697a6520746f20382720616761696e2e20496620697420697320676f6e6520666f7220676f6f642c206272696e67206974206261636b20756e64657220697473206f776e2069643a2072756e20277265706c6163652d6e6f6465206e6f64652d6227206f6e2061206d656d62657220616e64207374617274206e6f64652d62206f6e20616e20656d7074792072696e67206469726563746f7279207769746820746865206c696e65206974207072696e74732e0000",
         "payload_json": {
           "code": {
             "$numberInt": "6"
           },
-          "message": "cannot finalize to version 8: node node-b did not answer (connection refused), so the cluster cannot tell whether it can run version 8, and once the cluster moves a node that cannot is refused by every member. Start node-b or fix the network to it, check it with 'status upgrade', then run 'finalize to 8' again. If it is gone for good, bring it back under its own id with 'replace-node node-b --with node-b@<addr> --key-id <key id>'."
+          "message": "cannot finalize to version 8: node node-b did not answer (connection refused), so the cluster cannot tell whether it can run version 8, and once the cluster moves a node that cannot is refused by every member. Start node-b or fix the network to it, check it with 'status upgrade', then run 'finalize to 8' again. If it is gone for good, bring it back under its own id: run 'replace-node node-b' on a member and start node-b on an empty ring directory with the line it prints."
         },
         "fields": [
           "code",
@@ -19725,6 +20013,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19818,6 +20109,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19908,6 +20202,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -19998,6 +20295,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20069,6 +20369,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20140,6 +20443,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20211,6 +20517,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20282,6 +20591,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20409,6 +20721,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20503,6 +20818,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20599,6 +20917,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20706,6 +21027,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20823,6 +21147,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -20916,6 +21243,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -21021,6 +21351,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -21108,6 +21441,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -21201,6 +21537,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -21292,6 +21631,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -21931,6 +22273,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22036,6 +22381,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22141,6 +22489,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22237,6 +22588,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22429,6 +22783,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22621,6 +22978,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22714,6 +23074,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22810,6 +23173,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22883,6 +23249,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -22957,6 +23326,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23026,6 +23398,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23094,6 +23469,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23261,6 +23639,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23448,6 +23829,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23658,6 +24042,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23763,6 +24150,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23870,6 +24260,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -23962,6 +24355,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -24050,6 +24446,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -24142,6 +24541,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -24214,6 +24616,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -24288,6 +24693,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -26243,6 +26651,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -26331,6 +26742,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -26497,6 +26911,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -26602,6 +27019,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -26716,6 +27136,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -26909,6 +27332,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -27103,6 +27529,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -27297,6 +27726,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -27373,6 +27805,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -27779,6 +28214,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -27873,6 +28311,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -27965,6 +28406,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -28058,6 +28502,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -28151,6 +28598,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -28243,6 +28693,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -28356,6 +28809,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -28464,6 +28920,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -29256,6 +29715,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -29373,6 +29835,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -29496,6 +29961,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -29607,6 +30075,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -29703,6 +30174,9 @@
           "cancel",
           "reset",
           "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
           "kinds"
         ]
       },
@@ -29969,6 +30443,1664 @@
           "holds 2 values",
           "12 bytes"
         ]
+      }
+    },
+    {
+      "name": "ring admin: join_token",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "join_token makes a token that admits one new node; the node is started with the line the reply prints. ttl_seconds is absent for the default of 1 hour. The result of a join_token is one or more lines separated by \\n, at most 4096 bytes together. The reply holds the token's secret: do not log it. It needs the unscoped cluster-manager@* (or root@*) grant.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000259a",
+        "payload_json": {
+          "cmd": "join_token"
+        },
+        "payload_hex": "1900000002636d64000b0000006a6f696e5f746f6b656e0000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000259a",
+        "payload_hex": "3d01000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c7400f60000004a6f696e20746f6b656e20336231663063396532643761366235632061646d69747320612064617461206e6f6465206f6e63652c20756e74696c20323032372d30312d31352030393a30303a3030205554432e20537461727420746865206e6577206e6f646520776974682074686973206c696e653a0a686f61726464622d736572766572202d2d6a6f696e20686462312d41547366444a3474656d746341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414161306e6745414554626d396b5a5331684c6d563459573177624755364e44517a4d333369796f590000",
+        "payload_json": {
+          "cmd": "join_token",
+          "epoch": {
+            "$numberLong": "2"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          },
+          "result": "Join token 3b1f0c9e2d7a6b5c admits a data node once, until 2027-01-15 09:00:00 UTC. Start the new node with this line:\nhoarddb-server --join hdb1-ATsfDJ4temtcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAa0ngEAETbm9kZS1hLmV4YW1wbGU6NDQzM33iyoY"
+        },
+        "fields": [
+          "cmd",
+          "epoch",
+          "state_seq",
+          "result"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: join_token for a witness",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "witness is written only when true. ttl_seconds is an int64 of 60 to 86400.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000259c",
+        "payload_json": {
+          "cmd": "join_token",
+          "witness": true,
+          "ttl_seconds": {
+            "$numberLong": "1800"
+          }
+        },
+        "payload_hex": "3800000002636d64000b0000006a6f696e5f746f6b656e00087769746e65737300011274746c5f7365636f6e647300080700000000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000259c",
+        "payload_hex": "3b01000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c7400f40000004a6f696e20746f6b656e20336231663063396532643761366235632061646d6974732061207769746e657373206f6e63652c20756e74696c20323032372d30312d31352030393a30303a3030205554432e20537461727420746865206e6577206e6f646520776974682074686973206c696e653a0a686f61726464622d736572766572202d2d6a6f696e20686462312d41547366444a3474656d746341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414161306e6745414554626d396b5a5331684c6d563459573177624755364e44517a4d333369796f590000",
+        "payload_json": {
+          "cmd": "join_token",
+          "epoch": {
+            "$numberLong": "2"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          },
+          "result": "Join token 3b1f0c9e2d7a6b5c admits a witness once, until 2027-01-15 09:00:00 UTC. Start the new node with this line:\nhoarddb-server --join hdb1-ATsfDJ4temtcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAa0ngEAETbm9kZS1hLmV4YW1wbGU6NDQzM33iyoY"
+        },
+        "fields": [
+          "cmd",
+          "epoch",
+          "state_seq",
+          "result"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: list the join tokens",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "list is written only when true and is sent alone. The result is a table, never a secret.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d76310000259e",
+        "payload_json": {
+          "cmd": "join_token",
+          "list": true
+        },
+        "payload_hex": "2000000002636d64000b0000006a6f696e5f746f6b656e00086c697374000100",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d76310000259e",
+        "payload_hex": "d800000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c740091000000494420202020202020202020202020202020524f4c4520202020205245504c414345532020202020204558504952455320202020202020202020202020202020202053544154450a3362316630633965326437613662356320206461746120202020202d20202020202020202020202020323032372d30312d31352030393a30303a3030205554432020756e757365640000",
+        "payload_json": {
+          "cmd": "join_token",
+          "epoch": {
+            "$numberLong": "2"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          },
+          "result": "ID                ROLE     REPLACES      EXPIRES                  STATE\n3b1f0c9e2d7a6b5c  data     -             2027-01-15 09:00:00 UTC  unused"
+        },
+        "fields": [
+          "cmd",
+          "epoch",
+          "state_seq",
+          "result"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: revoke a join token",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "revoke is the id of an unused token, 16 hex characters, and is sent alone.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025a0",
+        "payload_json": {
+          "cmd": "join_token",
+          "revoke": "3b1f0c9e2d7a6b5c"
+        },
+        "payload_hex": "3600000002636d64000b0000006a6f696e5f746f6b656e00027265766f6b650011000000336231663063396532643761366235630000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025a0",
+        "payload_hex": "a800000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c74006100000043616e63656c6c6564206a6f696e20746f6b656e20336231663063396532643761366235633a206e6f206e6f64652063616e206a6f696e20776974682069742e2052756e20276a6f696e2d746f6b656e2720666f722061206e6577206f6e652e0000",
+        "payload_json": {
+          "cmd": "join_token",
+          "epoch": {
+            "$numberLong": "2"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          },
+          "result": "Cancelled join token 3b1f0c9e2d7a6b5c: no node can join with it. Run 'join-token' for a new one."
+        },
+        "fields": [
+          "cmd",
+          "epoch",
+          "state_seq",
+          "result"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: replace_node for a join token",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "replace_node with neither data_addr nor key_id answers a token bound to the member, which must be down or dead. The member is started with it on an empty ring directory. The result has the form of a join_token's.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025a2",
+        "payload_json": {
+          "cmd": "replace_node",
+          "node_id": "node-b"
+        },
+        "payload_hex": "2f00000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025a2",
+        "payload_hex": "6a01000002636d64000d0000007265706c6163655f6e6f6465001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c7400210100004a6f696e20746f6b656e2033623166306339653264376136623563207265706c61636573206e6f64652d62206f6e63652c20756e74696c20323032372d30312d31352030393a30303a3030205554432e205374617274206e6f64652d6220616761696e207769746820697473206e6f646520696420616e6420616e20656d7074792072696e67206469726563746f72792c20776974682074686973206c696e653a0a686f61726464622d736572766572202d2d6a6f696e20686462312d41547366444a3474656d746341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414161306e6745414554626d396b5a5331684c6d563459573177624755364e44517a4d333369796f590000",
+        "payload_json": {
+          "cmd": "replace_node",
+          "epoch": {
+            "$numberLong": "2"
+          },
+          "state_seq": {
+            "$numberLong": "9"
+          },
+          "result": "Join token 3b1f0c9e2d7a6b5c replaces node-b once, until 2027-01-15 09:00:00 UTC. Start node-b again with its node id and an empty ring directory, with this line:\nhoarddb-server --join hdb1-ATsfDJ4temtcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAa0ngEAETbm9kZS1hLmV4YW1wbGU6NDQzM33iyoY"
+        },
+        "fields": [
+          "cmd",
+          "epoch",
+          "state_seq",
+          "result"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: a join that the join token replaced",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "A server at cluster version 11 refuses every join, and nothing is changed. A server before it answers as the join rows show.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025a4",
+        "payload_json": {
+          "cmd": "join",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "key_id": "SHA256:abc"
+        },
+        "payload_hex": "6100000002636d6400050000006a6f696e00026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300026b65795f6964000b0000005348413235363a6162630000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000025a4",
+        "payload_hex": "9e00000010636f64650004000000026d6573736167650082000000276a6f696e203c6e6f64653e403c616464723e2720776173207265706c6163656420627920746865206a6f696e20746f6b656e2e2052756e20276a6f696e2d746f6b656e27206f6e2061206d656d62657220616e6420737461727420746865206e6577206e6f6465207769746820746865206c696e65206974207072696e74732e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "4"
+          },
+          "message": "'join <node>@<addr>' was replaced by the join token. Run 'join-token' on a member and start the new node with the line it prints."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 4,
+        "name": "INVALID_ARGUMENT",
+        "message_contains": [
+          "join-token"
+        ]
+      }
+    },
+    {
+      "name": "ring admin: a replace_node that the join token replaced",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "A server at cluster version 11 refuses a replace_node that names an address or a key id, and nothing is changed. A server before it answers as the replace_node rows show.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025a6",
+        "payload_json": {
+          "cmd": "replace_node",
+          "node_id": "node-b",
+          "data_addr": "node-b.example:4433",
+          "key_id": "SHA256:abc"
+        },
+        "payload_hex": "6900000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620002646174615f6164647200140000006e6f64652d622e6578616d706c653a3434333300026b65795f6964000b0000005348413235363a6162630000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 162,
+        "opcode_name": "ERROR",
+        "request_id_hex": "766563746f722d69642d7631000025a6",
+        "payload_hex": "b400000010636f64650004000000026d6573736167650098000000277265706c6163652d6e6f6465203c6e6f64653e202d2d77697468203c6e6f64653e403c616464723e2720776173207265706c6163656420627920746865206a6f696e20746f6b656e2e2052756e20276a6f696e2d746f6b656e27206f6e2061206d656d62657220616e6420737461727420746865206e6577206e6f6465207769746820746865206c696e65206974207072696e74732e0000",
+        "payload_json": {
+          "code": {
+            "$numberInt": "4"
+          },
+          "message": "'replace-node <node> --with <node>@<addr>' was replaced by the join token. Run 'join-token' on a member and start the new node with the line it prints."
+        },
+        "fields": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      },
+      "error": {
+        "code": 4,
+        "name": "INVALID_ARGUMENT",
+        "message_contains": [
+          "join-token"
+        ]
+      }
+    },
+    {
+      "name": "ring admin refused: a join_token that lasts a week",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "A join token lasts 1 minute to 24 hours.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025a8",
+        "payload_json": {
+          "cmd": "join_token",
+          "ttl_seconds": {
+            "$numberLong": "604800"
+          }
+        },
+        "payload_hex": "2e00000002636d64000b0000006a6f696e5f746f6b656e001274746c5f7365636f6e647300803a09000000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin refused: a join_token that both lists and revokes",
+      "group": "ring",
+      "kind": "refuse",
+      "status": "frozen",
+      "notes": "join_token does one thing at a time: a new token, list, or revoke.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025a9",
+        "payload_json": {
+          "cmd": "join_token",
+          "list": true,
+          "revoke": "3b1f0c9e2d7a6b5c"
+        },
+        "payload_hex": "3d00000002636d64000b0000006a6f696e5f746f6b656e00086c6973740001027265766f6b650011000000336231663063396532643761366235630000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "refuse": {
+        "direction": "request",
+        "code": 4,
+        "name": "INVALID_ARGUMENT"
+      }
+    },
+    {
+      "name": "ring admin: describe a member that encrypts its files",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_node also answers at_rest, after stale_reads and before the waiting members and host: sealed when the node encrypts its store, its log and its cluster state on disk, off when it writes them in the clear. It speaks for the node that answers and no other, and is absent when the server does not say, which a driver must not read as off.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025aa",
+        "payload_json": {
+          "cmd": "describe_node"
+        },
+        "payload_hex": "1c00000002636d64000e00000064657363726962655f6e6f64650000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025aa",
+        "payload_hex": "8d02000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d61000276657273696f6e0006000000646576656c0012757074696d655f6d730080ee360000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d62001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a323261343830353135393463313934396465656437303430383530633166306638373634353337663531393162653536373332643136613534633164383135330002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000261745f7265737400070000007365616c65640003686f737400b60000001063707573000400000010686f73745f637075730008000000016c6f61645f3100000000000000e03f016c6f61645f35009a9999999999d93f016c6f61645f313500333333333333d33f126d656d5f75736564000000004000000000126d656d5f746f74616c000000000002000000026d656d5f736f757263650005000000686f7374001270726f636573735f757365640000000010000000001270726f636573735f6c696d69740000000000010000000000",
+        "payload_json": {
+          "cmd": "describe_node",
+          "node_id": "node-a",
+          "version": "devel",
+          "uptime_ms": {
+            "$numberLong": "3600000"
+          },
+          "member_state": "active",
+          "members": {
+            "$numberInt": "3"
+          },
+          "voters": {
+            "$numberInt": "3"
+          },
+          "epoch": {
+            "$numberLong": "4"
+          },
+          "leader": "node-b",
+          "default_rf": {
+            "$numberInt": "2"
+          },
+          "serving": "ok",
+          "state_range": "1-4",
+          "key_id": "SHA256:22a48051594c1949deed7040850c1f0f8764537f5191be56732d16a54c1d8153",
+          "cluster_identity": "SHA256:a677edf4f47496d9583d20983b28285fa75b1ed9278ab4c060d361ac3c51abd4",
+          "cluster_version": {
+            "$numberInt": "4"
+          },
+          "password_key": "held",
+          "at_rest": "sealed",
+          "host": {
+            "cpus": {
+              "$numberInt": "4"
+            },
+            "host_cpus": {
+              "$numberInt": "8"
+            },
+            "load_1": {
+              "$numberDouble": "0.5"
+            },
+            "load_5": {
+              "$numberDouble": "0.4"
+            },
+            "load_15": {
+              "$numberDouble": "0.3"
+            },
+            "mem_used": {
+              "$numberLong": "1073741824"
+            },
+            "mem_total": {
+              "$numberLong": "8589934592"
+            },
+            "mem_source": "host",
+            "process_used": {
+              "$numberLong": "268435456"
+            },
+            "process_limit": {
+              "$numberLong": "4294967296"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "node_id",
+          "version",
+          "uptime_ms",
+          "member_state",
+          "members",
+          "voters",
+          "epoch",
+          "leader",
+          "default_rf",
+          "serving",
+          "state_range",
+          "refused_peers[]",
+          "key_id",
+          "cluster_identity",
+          "cluster_version",
+          "password_key",
+          "at_rest",
+          "host.cpus",
+          "host.host_cpus",
+          "host.load_1",
+          "host.load_5",
+          "host.load_15",
+          "host.mem_used",
+          "host.mem_total",
+          "host.mem_source",
+          "host.process_used",
+          "host.process_limit"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: create a bucket with indexes",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "index sits between a field's type and of: indexed for an equality index, unique for one that also refuses a second document with the same value. indexes follows fields and lists the ordered indexes, each a name and 1 to 4 components in order; desc is written only when true. The reply names both the same way, and an ordered index also has its id and state.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025ac",
+        "payload_json": {
+          "cmd": "create_bucket",
+          "database": "app",
+          "name": "Member",
+          "fields": [
+            {
+              "name": "Email",
+              "type": "string",
+              "index": "unique"
+            },
+            {
+              "name": "Age",
+              "type": "int",
+              "index": "indexed"
+            },
+            {
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ],
+          "indexes": [
+            {
+              "name": "ByCity",
+              "components": [
+                {
+                  "field": "City"
+                },
+                {
+                  "field": "Age",
+                  "desc": true
+                }
+              ]
+            }
+          ]
+        },
+        "payload_hex": "9c01000002636d64000e0000006372656174655f6275636b657400026461746162617365000400000061707000026e616d6500070000004d656d62657200046669656c647300e700000003300038000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e69717565000003310034000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e6465786564000003320025000000026e616d650005000000436974790002747970650007000000737472696e67000003330045000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e646578657300650000000330005d000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c64000400000041676500086465736300010000000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025ac",
+        "payload_hex": "4402000002636d64000e0000006372656174655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00010000000000000012736368656d615f76657273696f6e5f7365656e000100000000000000046669656c647300340100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e6971756500000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e6465786573007e000000033000760000001069640001000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c640004000000416765000864657363000100000273746174650006000000726561647900000000",
+        "payload_json": {
+          "cmd": "create_bucket",
+          "bucket_id": "1f4a2c9b7de30050",
+          "state": "active",
+          "decl_version": {
+            "$numberLong": "1"
+          },
+          "schema_version_seen": {
+            "$numberLong": "1"
+          },
+          "fields": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "_id_",
+              "type": "any"
+            },
+            {
+              "id": {
+                "$numberInt": "2"
+              },
+              "name": "Email",
+              "type": "string",
+              "index": "unique"
+            },
+            {
+              "id": {
+                "$numberInt": "3"
+              },
+              "name": "Age",
+              "type": "int",
+              "index": "indexed"
+            },
+            {
+              "id": {
+                "$numberInt": "4"
+              },
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "id": {
+                "$numberInt": "5"
+              },
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ],
+          "indexes": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "ByCity",
+              "components": [
+                {
+                  "field": "City"
+                },
+                {
+                  "field": "Age",
+                  "desc": true
+                }
+              ],
+              "state": "ready"
+            }
+          ]
+        },
+        "fields": [
+          "cmd",
+          "bucket_id",
+          "state",
+          "decl_version",
+          "schema_version_seen",
+          "fields[].id",
+          "fields[].name",
+          "fields[].type",
+          "fields[].index",
+          "fields[].index_state",
+          "fields[].index_built",
+          "fields[].index_failure",
+          "fields[].of",
+          "indexes[].id",
+          "indexes[].name",
+          "indexes[].components[].field",
+          "indexes[].components[].desc",
+          "indexes[].state",
+          "global_indexes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a bucket with indexes",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "A field whose index is ready carries index alone. global_indexes is the last member: the names of the global indexes the bucket is in, absent when it is in none.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025ae",
+        "payload_json": {
+          "cmd": "describe_bucket",
+          "database": "app",
+          "bucket": "Member"
+        },
+        "payload_hex": "4300000002636d64001000000064657363726962655f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d6265720000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025ae",
+        "payload_hex": "7002000002636d64001000000064657363726962655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00010000000000000012736368656d615f76657273696f6e5f7365656e000100000000000000046669656c647300340100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e6971756500000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e6465786573007e000000033000760000001069640001000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c640004000000416765000864657363000100000273746174650006000000726561647900000004676c6f62616c5f696e6465786573001a0000000230000e0000004d656d62657273427943697479000000",
+        "payload_json": {
+          "cmd": "describe_bucket",
+          "bucket_id": "1f4a2c9b7de30050",
+          "state": "active",
+          "decl_version": {
+            "$numberLong": "1"
+          },
+          "schema_version_seen": {
+            "$numberLong": "1"
+          },
+          "fields": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "_id_",
+              "type": "any"
+            },
+            {
+              "id": {
+                "$numberInt": "2"
+              },
+              "name": "Email",
+              "type": "string",
+              "index": "unique"
+            },
+            {
+              "id": {
+                "$numberInt": "3"
+              },
+              "name": "Age",
+              "type": "int",
+              "index": "indexed"
+            },
+            {
+              "id": {
+                "$numberInt": "4"
+              },
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "id": {
+                "$numberInt": "5"
+              },
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ],
+          "indexes": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "ByCity",
+              "components": [
+                {
+                  "field": "City"
+                },
+                {
+                  "field": "Age",
+                  "desc": true
+                }
+              ],
+              "state": "ready"
+            }
+          ],
+          "global_indexes": [
+            "MembersByCity"
+          ]
+        },
+        "fields": [
+          "cmd",
+          "bucket_id",
+          "state",
+          "decl_version",
+          "schema_version_seen",
+          "fields[].id",
+          "fields[].name",
+          "fields[].type",
+          "fields[].index",
+          "fields[].index_state",
+          "fields[].index_built",
+          "fields[].index_failure",
+          "fields[].of",
+          "indexes[].id",
+          "indexes[].name",
+          "indexes[].components[].field",
+          "indexes[].components[].desc",
+          "indexes[].state",
+          "global_indexes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: alter the indexes of a bucket",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "add_index indexes declared fields, each {field} or {field, unique: true}, and is the last member. drop_indexes names ordered indexes and indexed fields, whose values stay, and sits after drop. The answer comes once the build has started: index_state is building and index_built counts the slots done, out of 8192. Reads and writes go on meanwhile.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025b0",
+        "payload_json": {
+          "cmd": "alter_bucket",
+          "database": "app",
+          "bucket": "Member",
+          "add": [],
+          "drop": [],
+          "drop_indexes": [
+            "ByCity"
+          ],
+          "add_index": [
+            {
+              "field": "Age"
+            }
+          ]
+        },
+        "payload_hex": "9d00000002636d64000d000000616c7465725f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d62657200046164640005000000000464726f700005000000000464726f705f696e64657865730013000000023000070000004279436974790000046164645f696e646578001c00000003300014000000026669656c64000400000041676500000000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025b0",
+        "payload_hex": "e701000002636d64000d000000616c7465725f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00020000000000000012736368656d615f76657273696f6e5f7365656e000200000000000000046669656c6473005f0100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e697175650000033200670000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e64657865640002696e6465785f737461746500090000006275696c64696e670010696e6465785f6275696c740000100000000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000000",
+        "payload_json": {
+          "cmd": "alter_bucket",
+          "bucket_id": "1f4a2c9b7de30050",
+          "state": "active",
+          "decl_version": {
+            "$numberLong": "2"
+          },
+          "schema_version_seen": {
+            "$numberLong": "2"
+          },
+          "fields": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "_id_",
+              "type": "any"
+            },
+            {
+              "id": {
+                "$numberInt": "2"
+              },
+              "name": "Email",
+              "type": "string",
+              "index": "unique"
+            },
+            {
+              "id": {
+                "$numberInt": "3"
+              },
+              "name": "Age",
+              "type": "int",
+              "index": "indexed",
+              "index_state": "building",
+              "index_built": {
+                "$numberInt": "4096"
+              }
+            },
+            {
+              "id": {
+                "$numberInt": "4"
+              },
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "id": {
+                "$numberInt": "5"
+              },
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ]
+        },
+        "fields": [
+          "cmd",
+          "bucket_id",
+          "state",
+          "decl_version",
+          "schema_version_seen",
+          "fields[].id",
+          "fields[].name",
+          "fields[].type",
+          "fields[].index",
+          "fields[].index_state",
+          "fields[].index_built",
+          "fields[].index_failure",
+          "fields[].of",
+          "indexes[].id",
+          "indexes[].name",
+          "indexes[].components[].field",
+          "indexes[].components[].desc",
+          "indexes[].state",
+          "global_indexes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a bucket whose unique index failed",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "index_state conflicted means the build met two documents with one value: index_failure names them, and nothing is indexed. The bucket reads and writes as before.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025b2",
+        "payload_json": {
+          "cmd": "describe_bucket",
+          "database": "app",
+          "bucket": "Member"
+        },
+        "payload_hex": "4300000002636d64001000000064657363726962655f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d6265720000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025b2",
+        "payload_hex": "2802000002636d64001000000064657363726962655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00030000000000000012736368656d615f76657273696f6e5f7365656e000300000000000000046669656c6473009d0100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100a90000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e697175650002696e6465785f7374617465000b000000636f6e666c69637465640002696e6465785f6661696c757265003a000000646f63756d656e747320226164612220616e642022626f622220626f746820686f6c6420456d61696c202261406578616d706c652e636f6d2200000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000000",
+        "payload_json": {
+          "cmd": "describe_bucket",
+          "bucket_id": "1f4a2c9b7de30050",
+          "state": "active",
+          "decl_version": {
+            "$numberLong": "3"
+          },
+          "schema_version_seen": {
+            "$numberLong": "3"
+          },
+          "fields": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "_id_",
+              "type": "any"
+            },
+            {
+              "id": {
+                "$numberInt": "2"
+              },
+              "name": "Email",
+              "type": "string",
+              "index": "unique",
+              "index_state": "conflicted",
+              "index_failure": "documents \"ada\" and \"bob\" both hold Email \"a@example.com\""
+            },
+            {
+              "id": {
+                "$numberInt": "3"
+              },
+              "name": "Age",
+              "type": "int",
+              "index": "indexed"
+            },
+            {
+              "id": {
+                "$numberInt": "4"
+              },
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "id": {
+                "$numberInt": "5"
+              },
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ]
+        },
+        "fields": [
+          "cmd",
+          "bucket_id",
+          "state",
+          "decl_version",
+          "schema_version_seen",
+          "fields[].id",
+          "fields[].name",
+          "fields[].type",
+          "fields[].index",
+          "fields[].index_state",
+          "fields[].index_built",
+          "fields[].index_failure",
+          "fields[].of",
+          "indexes[].id",
+          "indexes[].name",
+          "indexes[].components[].field",
+          "indexes[].components[].desc",
+          "indexes[].state",
+          "global_indexes"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
       }
     }
   ]

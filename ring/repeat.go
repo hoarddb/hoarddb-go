@@ -185,6 +185,19 @@ func adminRepeats(cmd string) bool {
 	return false
 }
 
+// adminReads says a RING_ADMIN command only reads, so it may be sent again after its connection
+// ended (callRead). A dump command and sync_database do something on the server, so they are not here.
+func adminReads(cmd string) bool {
+	switch cmd {
+	case ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
+		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,
+		ringwire.AdminShowUsers, ringwire.AdminDescribeUser,
+		ringwire.AdminShowClusterSettings, ringwire.AdminShowMembers:
+		return true
+	}
+	return false
+}
+
 // adminWrites says a RING_ADMIN command changes the cluster's state. An answered UNAVAILABLE that
 // ends one of them is declared unknown (unknownAdminOnUnavailable): the server's own code says
 // that answer does not report whether the change was applied.
@@ -218,22 +231,39 @@ func (c *Client) boundedCall(ctx context.Context) (context.Context, context.Canc
 
 // callRepeating is call, sent again while the server refuses the request with a refusal that
 // passes by itself, until the caller's deadline, under the one request id. It is for the requests
-// that are safe to repeat and have no routing of their own: an admin read or create, a list, a
-// count. A failure that is not a refusal, a lost send included, is returned at once, as call
+// that are safe to repeat after a refusal and are not plain reads (callRead). A failure that is not a refusal, a lost send included, is returned at once, as call
 // returns it. When the deadline ends the waiting, the last refusal is returned, not the context's
 // error. With Options.NoResend nothing is sent again.
 func (c *Client) callRepeating(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte) ([]byte, error) {
 	return c.callRepeatingUnless(ctx, op, id, payload, nil)
 }
 
+// callRead is callRepeating for a read: a send whose connection ended without an answer is made
+// once more, on a connection dialled afterwards (not with Options.NoResend).
+func (c *Client) callRead(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte) ([]byte, error) {
+	return c.repeatRefused(ctx, func(ctx context.Context) ([]byte, error) {
+		frame, err := c.home.roundtripFor(ctx, op, id, payload, !c.opts.NoResend)
+		if err != nil {
+			return nil, err
+		}
+		return replyPayload(frame, op, false)
+	}, nil)
+}
+
 // callRepeatingUnless is callRepeating that also returns at once when stop(err) is true: a refusal
 // that sending again cannot change.
 func (c *Client) callRepeatingUnless(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte, stop func(error) bool) ([]byte, error) {
+	return c.repeatRefused(ctx, func(ctx context.Context) ([]byte, error) { return c.call(ctx, op, id, payload) }, stop)
+}
+
+// repeatRefused runs send until it is not refused with a refusal that passes by itself, as
+// callRepeating and callRepeatingUnless describe.
+func (c *Client) repeatRefused(ctx context.Context, send func(context.Context) ([]byte, error), stop func(error) bool) ([]byte, error) {
 	ctx, cancel := c.boundedCall(ctx)
 	defer cancel()
 	notifier := c.newRetryNotifier(ctx)
 	for resends := 0; ; resends++ {
-		reply, err := c.call(ctx, op, id, payload)
+		reply, err := send(ctx)
 		refusal := passingRefusal(err, repeatUntilDeadline)
 		if refusal == nil || c.opts.NoResend || (stop != nil && stop(err)) {
 			return reply, err

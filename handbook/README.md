@@ -12,8 +12,8 @@ Boeger IT Sh.p.k.
 
 ## Published modules
 
-The Go driver is `github.com/hoarddb/hoarddb-go`, package `ring`, at v0.7.0. The wire codec it shares
-is `github.com/hoarddb/hoarddb-wire`, at v0.8.0. The Node.js and Python drivers are pre-release in their
+The Go driver is `github.com/hoarddb/hoarddb-go`, package `ring`, at v0.8.0. The wire codec it shares
+is `github.com/hoarddb/hoarddb-wire`, at v0.9.0. The Node.js and Python drivers are pre-release in their
 own repositories, not on npm or PyPI. A driver in another language is written from this
 handbook and the vectors; `clients/` holds only what the drivers share, and a driver under `clients/`
 never imports a server package.

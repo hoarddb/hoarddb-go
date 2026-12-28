@@ -59,6 +59,8 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		payload, err = c.callRepeatingUnless(ctx, hoarddbwire.OpRingAdmin, id, body, logFailedRefusal)
 	} else if adminCreateReadsOutcome(request.Cmd) {
 		payload, err = c.callRepeatingCreate(ctx, request.Cmd, id, body)
+	} else if adminReads(request.Cmd) {
+		payload, err = c.callRead(ctx, hoarddbwire.OpRingAdmin, id, body)
 	} else if adminRepeats(request.Cmd) {
 		payload, err = c.callRepeating(ctx, hoarddbwire.OpRingAdmin, id, body)
 	} else {
@@ -225,18 +227,25 @@ func (c *Client) AlterDatabaseDurable(ctx context.Context, database string) (Dat
 // Repeating a create with the same fields returns the existing bucket; the same name with
 // other fields is BUCKET_EXISTS.
 func (c *Client) CreateBucket(ctx context.Context, database, name string, fields []FieldDecl) (BucketInfo, error) {
-	return c.CreateBucketExpiring(ctx, database, name, "", fields)
+	return c.CreateBucketDeclared(ctx, database, name, BucketDeclaration{Fields: fields})
 }
 
 // CreateBucketExpiring is CreateBucket for a bucket that expires: expireField names the datetime
 // field its documents expire at (empty for none) and a field's ExpirePath makes a fifoStore or
 // lifoStore expire its elements at that path.
 func (c *Client) CreateBucketExpiring(ctx context.Context, database, name, expireField string, fields []FieldDecl) (BucketInfo, error) {
+	return c.CreateBucketDeclared(ctx, database, name, BucketDeclaration{ExpireField: expireField, Fields: fields})
+}
+
+// CreateBucketDeclared is CreateBucket for a bucket declared with any of its clauses, ordered indexes
+// included.
+func (c *Client) CreateBucketDeclared(ctx context.Context, database, name string, declaration BucketDeclaration) (BucketInfo, error) {
+	fields := declaration.Fields
 	declared := make([]ringwire.RingAdminField, len(fields))
 	var paths map[string]string
 	var aggregates []ringwire.AggregateDecl
 	for i, field := range fields {
-		declared[i] = ringwire.RingAdminField{Name: field.Name, Type: field.Type, Of: field.Of}
+		declared[i] = ringwire.RingAdminField{Name: field.Name, Type: field.Type, Index: field.Index, Of: field.Of}
 		for _, aggregate := range field.Aggregates {
 			aggregates = append(aggregates, ringwire.AggregateDecl{Store: field.Name, Kind: aggregate.Kind, Field: aggregate.Field, By: aggregate.By})
 		}
@@ -247,15 +256,16 @@ func (c *Client) CreateBucketExpiring(ctx context.Context, database, name, expir
 			paths[field.Name] = field.ExpirePath
 		}
 	}
-	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminCreateBucket, Database: database, Name: name, Fields: declared, Aggregates: aggregates, ExpireField: expireField, ExpirePaths: paths})
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminCreateBucket, Database: database, Name: name, Fields: declared,
+		Indexes: adminIndexes(declaration.Indexes), Aggregates: aggregates, ExpireField: declaration.ExpireField, ExpirePaths: paths})
 	if err != nil {
 		return BucketInfo{}, err
 	}
 	return c.remember(bucketInfoOf(database, name, reply)), nil
 }
 
-// AlterChange is what AlterBucket changes: fields to add and names of fields to drop. A name
-// appears once in the whole change.
+// AlterChange is what AlterBucket changes: fields to add and drop, the expiry, and indexes to add and
+// drop. A name appears once in the whole change.
 type AlterChange struct {
 	Add  []FieldDecl
 	Drop []string
@@ -263,9 +273,28 @@ type AlterChange struct {
 	// expiry. At most one of them.
 	SetExpire  string
 	DropExpire bool
+	// AddIndex names declared fields to index. The call returns once the build has started, and
+	// DescribeBucket shows how far it is; until it is done a List or a Count reads the documents
+	// and answers the same.
+	AddIndex []IndexAdd
+	// AddIndexes declares ordered indexes. A bucket that holds documents takes no new ordered index
+	// and drops none (INDEX_BUILD_LATER).
+	AddIndexes []IndexDecl
+	// DropIndexes names what stops being indexed: an ordered index by its name, or an indexed field,
+	// whose values stay.
+	DropIndexes []string
 }
 
-// AlterBucket adds and drops fields of bucket name in database and returns the declaration
+// IndexAdd is one declared field to index.
+type IndexAdd struct {
+	Field string
+	// Unique asks for an index that refuses a second document with the same value. Two documents that
+	// already share one end the build: the same change sent again answers DUPLICATE_KEY with both, and
+	// removes the index.
+	Unique bool
+}
+
+// AlterBucket adds, drops and indexes fields of bucket name in database and returns the declaration
 // in force afterwards, which it also caches as the bucket's header. Adding a field rewrites no
 // document; a dropped field's values are deleted in the background and read as unset at once.
 // A field's type never changes (INVALID_ARGUMENT), and an added field with Aggregates or an
@@ -274,21 +303,26 @@ type AlterChange struct {
 func (c *Client) AlterBucket(ctx context.Context, database, name string, change AlterChange) (BucketInfo, error) {
 	added := make([]ringwire.RingAdminField, len(change.Add))
 	for i, field := range change.Add {
-		// An alter carries a field's name, type and "of" only: sending the field without the
+		// An alter carries a field's name, type, index and "of" only: sending the field without the
 		// rest would report success for aggregates or an expiry that were never declared.
 		if len(field.Aggregates) > 0 {
-			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with aggregates: an alter adds a field's name, type and of only, and nothing was sent. Declare the aggregates when the bucket is created (CreateBucket), or add the field without them", database, name, field.Name)
+			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with aggregates: an alter adds a field's name, type, index and of only, and nothing was sent. Declare the aggregates when the bucket is created (CreateBucket), or add the field without them", database, name, field.Name)
 		}
 		if field.ExpirePath != "" {
-			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with ExpirePath %q: an alter adds a field's name, type and of only, and nothing was sent. Declare the expiry path when the bucket is created (CreateBucketExpiring), or add the field without it", database, name, field.Name, field.ExpirePath)
+			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with ExpirePath %q: an alter adds a field's name, type, index and of only, and nothing was sent. Declare the expiry path when the bucket is created (CreateBucketExpiring), or add the field without it", database, name, field.Name, field.ExpirePath)
 		}
-		added[i] = ringwire.RingAdminField{Name: field.Name, Type: field.Type, Of: field.Of}
+		added[i] = ringwire.RingAdminField{Name: field.Name, Type: field.Type, Index: field.Index, Of: field.Of}
 	}
 	dropped := change.Drop
 	if dropped == nil {
 		dropped = []string{}
 	}
-	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterBucket, Database: database, Bucket: name, Add: added, Drop: dropped, ExpireField: change.SetExpire, DropExpire: change.DropExpire})
+	var indexed []ringwire.RingAdminFieldIndex
+	for _, asked := range change.AddIndex {
+		indexed = append(indexed, ringwire.RingAdminFieldIndex(asked))
+	}
+	reply, err := c.admin(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminAlterBucket, Database: database, Bucket: name, Add: added, Drop: dropped, ExpireField: change.SetExpire, DropExpire: change.DropExpire,
+		Indexes: adminIndexes(change.AddIndexes), AddIndex: indexed, DropIndexes: change.DropIndexes})
 	if err != nil {
 		return BucketInfo{}, err
 	}
@@ -434,12 +468,33 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 	return out, nil
 }
 
+func adminIndexes(indexes []IndexDecl) []ringwire.RingAdminIndex {
+	var declared []ringwire.RingAdminIndex
+	for _, index := range indexes {
+		asked := ringwire.RingAdminIndex{Name: index.Name}
+		for _, component := range index.Components {
+			asked.Components = append(asked.Components, ringwire.RingAdminIndexComponent(component))
+		}
+		declared = append(declared, asked)
+	}
+	return declared
+}
+
 func bucketInfoOf(database, name string, reply ringwire.RingAdminReply) BucketInfo {
 	info := BucketInfo{Database: database, Name: name, ID: reply.BucketID, State: reply.State,
 		DeclVersion: reply.DeclVersion, SchemaVersionSeen: reply.SchemaVersionSeen, Fields: make([]FieldInfo, len(reply.Fields))}
 	for i, field := range reply.Fields {
-		info.Fields[i] = FieldInfo{ID: field.ID, Name: field.Name, Type: field.Type, Of: field.Of}
+		info.Fields[i] = FieldInfo{ID: field.ID, Name: field.Name, Type: field.Type, Index: field.Index,
+			IndexState: field.IndexState, IndexBuilt: field.IndexBuilt, IndexFailure: field.IndexFailure, Of: field.Of}
 	}
+	for _, index := range reply.Indexes {
+		described := IndexInfo{ID: index.ID, Name: index.Name, State: index.State}
+		for _, component := range index.Components {
+			described.Components = append(described.Components, IndexComponent(component))
+		}
+		info.Indexes = append(info.Indexes, described)
+	}
+	info.GlobalIndexes = reply.GlobalIndexes
 	info.ExpireField = reply.ExpireField
 	info.ExpirePending, info.ExpirePendingMore = reply.ExpirePending, reply.ExpirePendingMore
 	for _, store := range reply.ExpireStores {
@@ -680,6 +735,9 @@ type MembershipResult struct {
 //
 // A v1.2 server's leader refuses a join that names no key id, and its refusal names the fix:
 // call JoinWithKey with the key id the joining node printed.
+//
+// A server at cluster version 11 refuses it and changes nothing, because a node joins with a token there:
+// run 'join-token' in the hoarddb CLI and start the node with the line it prints.
 func (c *Client) Join(ctx context.Context, id, addr string, witness bool) (MembershipResult, error) {
 	return c.JoinWithKey(ctx, id, addr, "", witness)
 }
@@ -687,7 +745,8 @@ func (c *Client) Join(ctx context.Context, id, addr string, witness bool) (Membe
 // JoinWithKey is Join holding the join to the node key id the operator gives (status shows it as
 // "Key id", and the node prints it on its start-up line): the leader refuses a join whose key id
 // is not the one the node at addr presents. An empty keyID sends no key_id member, which is all a
-// v1.1 server accepts; a v1.2 server's leader refuses it and names the fix.
+// v1.1 server accepts; a v1.2 server's leader refuses it and names the fix. A server at cluster
+// version 11 refuses every JoinWithKey, as it does Join.
 func (c *Client) JoinWithKey(ctx context.Context, id, addr, keyID string, witness bool) (MembershipResult, error) {
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminJoin, NodeID: id, DataAddr: addr, Witness: witness, KeyID: keyID})
 }
@@ -723,6 +782,9 @@ func (c *Client) RemoveNode(ctx context.Context, id string, acceptLoss bool) (Me
 //
 // A v1.2 server's leader refuses a replace that names no key id, and its refusal names the fix:
 // call ReplaceNodeWithKey with the key id the new node printed.
+//
+// A server at cluster version 11 refuses it and changes nothing, because a node joins with a token there:
+// run 'replace-node <node>' in the hoarddb CLI and start the node with the line it prints.
 func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipResult, error) {
 	return c.ReplaceNodeWithKey(ctx, id, addr, "", false)
 }
@@ -730,7 +792,7 @@ func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipRe
 // ReplaceNodeWithKey is ReplaceNode with the new node's key id (empty sends no key_id member) and,
 // when acceptLoss is set, the accept_loss member: replace a member that held the only copy of some
 // pairs, whose documents are then lost. Without acceptLoss the leader refuses that replacement and
-// says so.
+// says so. A server at cluster version 11 refuses every ReplaceNodeWithKey, as it does ReplaceNode.
 func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string, acceptLoss bool) (MembershipResult, error) {
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, DataAddr: addr, AcceptLoss: acceptLoss, KeyID: keyID})
 }

@@ -171,6 +171,14 @@ func (p *memberPool) leastBusyUpLink() (*link, bool) {
 // The request id is claimed for the whole Client first, so the same id cannot be in flight on
 // two connections at once.
 func (p *memberPool) roundtrip(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte) (hoarddbwire.Frame, error) {
+	return p.roundtripFor(ctx, op, id, payload, false)
+}
+
+// roundtripFor is roundtrip that, when resendLost is true, sends the request once more after its
+// connection ended without an answer. Only a read may ask for it. The second send goes out on the
+// same link, redialled: when every connection of the pool ended together (a server restart), any
+// other link that still looks up may be one that has not noticed yet.
+func (p *memberPool) roundtripFor(ctx context.Context, op hoarddbwire.Opcode, id [16]byte, payload []byte, resendLost bool) (hoarddbwire.Frame, error) {
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		// Here and not once a link is chosen: the dial acquire may have to make, and the wait
 		// before it, are part of the request, and a caller that set no deadline must not sit
@@ -192,6 +200,12 @@ func (p *memberPool) roundtrip(ctx context.Context, op hoarddbwire.Opcode, id [1
 		return hoarddbwire.Frame{}, err
 	}
 	frame, err := chosen.roundtrip(ctx, op, id, payload)
+	if resendLost && endedAfterSend(err) && callerGaveUp(ctx) == nil {
+		if dialErr := chosen.redial(ctx); dialErr != nil {
+			return hoarddbwire.Frame{}, fmt.Errorf("%w; dialling again to repeat the read: %w", err, dialErr)
+		}
+		frame, err = chosen.roundtrip(ctx, op, id, payload)
+	}
 	if err != nil || !loginRevoked(frame) {
 		return frame, err
 	}

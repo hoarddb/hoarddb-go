@@ -3,8 +3,8 @@
 Binds the Go driver only. Every name here comes from a hoardDB concept (the bucket, the document, its
 store fields) or from a Go standard-library convention, never from another database's driver.
 
-**Which module.** The published Go driver is `github.com/hoarddb/hoarddb-go` (package `ring`, v0.7.0),
-and the wire codec it shares is `github.com/hoarddb/hoarddb-wire` (v0.8.0). The same API also exists in
+**Which module.** The published Go driver is `github.com/hoarddb/hoarddb-go` (package `ring`, v0.8.0),
+and the wire codec it shares is `github.com/hoarddb/hoarddb-wire` (v0.9.0). The same API also exists in
 the server module as `hoardDB/ringclient`, which is the surface this page names unless a sentence says
 "the published driver": it speaks the ring opcodes of `wire.md` section 10 and ships with the server,
 under the server's licence, not with this driver.
@@ -74,6 +74,7 @@ func (c *Client) DescribeDatabase(ctx context.Context, database string, page Pag
 
 func (c *Client) CreateBucket(ctx context.Context, database, name string, fields []FieldDecl) (BucketInfo, error)
 func (c *Client) CreateBucketExpiring(ctx context.Context, database, name, expireField string, fields []FieldDecl) (BucketInfo, error)
+func (c *Client) CreateBucketDeclared(ctx context.Context, database, name string, declaration BucketDeclaration) (BucketInfo, error)
 func (c *Client) AlterBucket(ctx context.Context, database, name string, change AlterChange) (BucketInfo, error)
 func (c *Client) DropBucket(ctx context.Context, database, name, confirm string) error
 func (c *Client) DescribeBucket(ctx context.Context, database, name string) (BucketInfo, error)
@@ -84,6 +85,7 @@ func (b *Bucket) Info(ctx context.Context) (BucketInfo, error)
 
 type FieldDecl struct {
     Name, Type string      // Type: a scalar word (string, int, datetime, ...) or a store word (fifoStore, ...)
+    Index      string      // "indexed" or "unique" for a scalar field with an equality index
     ExpirePath string      // a fifoStore or lifoStore field that expires its elements, by this datetime path
     Of         string      // "<Bucket>" or "<Database>.<Bucket>" when the field holds that bucket's ids
     Aggregates []AggregateDecl
@@ -114,7 +116,9 @@ _, err = client.CreateBucket(ctx, "app", "User", []ringclient.FieldDecl{
 - `ShowBuckets` and `ShowDatabases` return one page; loop while `More` is true, passing `Cursor` back.
   There is no bucket count per database.
 - `BucketInfo` is the declaration in force: `ID`, `State`, `DeclVersion`, `SchemaVersionSeen`, and
-  `Fields` (id, name and type, `_id_` first).
+  `Fields` (id, name and type, `_id_` first, and `Index` with its build state).
+- `CreateBucketDeclared` also takes ordered indexes. `AlterChange.AddIndex` indexes a field that holds data: the
+  build runs in the background, and `FieldInfo.IndexState` is empty once lists use it. `DropIndexes` removes an index.
 
 ## 4. Documents
 
@@ -262,11 +266,13 @@ dedupe window (`operations.md` section 7).
 ## 8. Users and cluster commands
 
 `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers` and `DescribeUser` are the
-user commands (`auth.md` sections 6 and 7). In the in-tree `ringclient`, `Join`, `Promote`,
-`ReplaceNode`, `SeedingStatus`, `SeedingRetry` and `SeedingForget` are the cluster commands, with
+user commands (`auth.md` sections 6 and 7). In the in-tree `ringclient`, `JoinToken`, `Promote`,
+`ReplaceNodeByToken`, `SeedingStatus`, `SeedingRetry` and `SeedingForget` are the cluster commands, with
 `AlterDatabase` and `DescribeNode` above. The published driver adds `JoinWithKey` and
 `ReplaceNodeWithKey` (the node's key id), `Leave`, `RemoveNode`, `UpgradeStatus`, `Finalize`
 (`status upgrade` and `finalize to <n>`), `SyncDatabase`, `AlterDatabaseDurable` and
 `CreateDatabaseBuffered`; `RemoveNode` takes a down or dead member out of the cluster. `AlterCluster` sets
-`stale_reads`. `OpenDumpSnapshot`, `KeepDumpSnapshot` and `CloseDumpSnapshot` hold a dump snapshot, and
+`stale_reads`. The published driver has no call for `join_token`, and a server at cluster version 11 refuses its
+`Join`, `JoinWithKey`, `ReplaceNode` and `ReplaceNodeWithKey`: run `join-token` or `replace-node <node>` in the
+`hoarddb` CLI instead. `OpenDumpSnapshot`, `KeepDumpSnapshot` and `CloseDumpSnapshot` hold a dump snapshot, and
 `Bucket.Through(snapshot.ID)` reads a bucket through it.

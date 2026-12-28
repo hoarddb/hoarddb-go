@@ -6,7 +6,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/hoarddb/hoarddb-bson v0.8.10
 	github.com/hoarddb/hoarddb-go v0.0.0
-	github.com/hoarddb/hoarddb-wire v0.8.0
+	github.com/hoarddb/hoarddb-wire v0.9.0
 )
 
 require (
