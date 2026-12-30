@@ -29,7 +29,7 @@ import (
 func typedValue(value any) ([]byte, error) {
 	raw, err := bson.Marshal(bson.D{{Key: "v", Value: value}})
 	if err != nil {
-		return nil, fmt.Errorf("encoding %T as a BSON value: %w", value, err)
+		return nil, refuse(ringwire.CodeInvalidArgument, "encoding %T as a BSON value: %w", value, err)
 	}
 	member := bson.Raw(raw).Lookup("v")
 	return append([]byte{byte(member.Type)}, member.Value...), nil
@@ -46,7 +46,7 @@ func elementBytes(element any) ([]byte, error) {
 	}
 	raw, err := bson.Marshal(element)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the element (%T) as a BSON document: %w", element, err)
+		return nil, refuse(ringwire.CodeInvalidArgument, "encoding the element (%T) as a BSON document: %w", element, err)
 	}
 	return raw, nil
 }
@@ -64,7 +64,7 @@ func filterBytes(filter any) ([]byte, error) {
 func encodedID(id string) (encoded, typed []byte, err error) {
 	encoded, err = hoarddbwire.EncodeStringID(id)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encoding document id %q: %w", id, err)
+		return nil, nil, refuse(ringwire.CodeInvalidArgument, "encoding document id %q: %w", id, err)
 	}
 	typed, err = typedValue(id)
 	if err != nil {

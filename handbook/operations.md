@@ -35,13 +35,14 @@ vector rows `ring admin: ...`.
 | `describe_bucket` | the declaration in force: bucket id, state, declaration version, field table |
 | `show_buckets` | one page of a database's buckets (`limit?`, `cursor?`); `more` and `cursor` say whether and where to continue |
 | `show_databases` | one page of the databases the session may see; there is no bucket count per database |
-| `describe_database` | name, id, replication factor, storage, `copies_ready` of `copies_total` slot copies holding their committed seed bit (equal once nothing is being copied, with `copies_ready` left out while it is 0), and one page of buckets |
+| `describe_database` | name, id, replication factor, storage, `copies_ready` of `copies_total` slot copies holding their committed seed bit (equal once nothing is being copied, with `copies_ready` left out while it is 0), `copies_retiring` (dropped slot copies that are not deleted yet, not part of `copies_total`; left out when there are none), and one page of buckets |
 | `alter_bucket` | adds or drops fields; a store's type never changes. `add_index[{field, unique}]` indexes a declared field, built in the background, `indexes` adds an ordered index, and `drop_indexes` names what stops being indexed (row `ring admin: alter the indexes of a bucket`). To change a store's type, add a new field, copy, and drop the old one |
 | `drop_bucket` | the bucket is `dropping` at once and its documents are removed in the background; `BUCKET_DROPPING` until the name is free again. It asks for no prompt, but the request must carry `confirm`, the bucket's name typed again: the server refuses a drop whose `confirm` is missing or is not the name byte for byte (`INVALID_ARGUMENT`, nothing dropped). A node older than the build that added `confirm` answers its generic layout refusal and drops nothing |
-| `drop_database` | removes the database and every bucket in it (`database`, `confirm`). `confirm` is the database's name typed again, under the rule `drop_bucket` has. It answers once the drop is committed: the name is free at once, and the documents are deleted in the background. No user, grant or login changes: `grants_kept` and `logins_kept` count the grants that still name the database and the users that hold them, and a new database of that name takes them on. A database that is not there is `NOT_FOUND`; a bucket altered or dropped while the drop was being committed is `CONFLICT`, nothing dropped. Never repeat it without looking: after an unknown outcome run `show_databases`, because a repeat could drop a new database of that name. Needs the db-manager role on the database and cluster version 9 |
+| `drop_database` | removes the database and every bucket in it (`database`, `confirm`). `confirm` is the database's name typed again, under the rule `drop_bucket` has. It answers once the drop is committed: the name is free at once, and the documents are deleted in the background. No user, grant or login changes: `grants_kept` and `logins_kept` count the grants that still name the database and the users that hold them, and a new database of that name takes them on. A database that is not there is `NOT_FOUND`; a bucket altered or dropped while the drop was being committed is `CONFLICT`, nothing dropped. Never repeat it without looking: after an unknown outcome run `show_databases`, because a repeat could drop a new database of that name. Needs the db-manager role on the database |
 | `create_global_index` | `database`, `name`, `kinds[{bucket, fields, desc?}]`: declares a global index over 1 to 8 buckets. See "Global indexes" below |
 | `describe_global_index` | `database`, `name`: the index's state (`building`, `ready` or `dropping`), its buckets with their components, and for the node that answered, how many index operations it still has to deliver |
 | `show_indexes` | one page of a database's global indexes (`limit?`, `cursor?`): each index's name, state and buckets |
+| `check_global_index` | `database`, `name`, `cursor?`: reads the documents of the index's buckets and writes the entries that are missing; `documents` and `recreated` count this call, and `more` with a `cursor` asks for another. See "Global indexes" below |
 | `drop_global_index` | `database`, `name`, `confirm` (the index's name again): removes the index and its entries; the documents are not touched. A drop that stops partway leaves the index in state `dropping`, which only the same `drop_global_index` again ends |
 | `alter_database` | raises or lowers a database's replication factor (`database`, `rf`) and answers at once, or, with `durability: durable` in place of `rf`, makes a buffered database durable and answers (`durability`, `synced_nodes`) only after every member's log is on disk, needing the db-manager role on the database (a writer is refused), not the cluster administrator role; the new copies of a raise are made in the background, and `describe_database` reports `copies_ready` of `copies_total`. A lowering needs cluster version 9 and answers `was_rf` above `rf`; the copies it drops are deleted in the background once the remaining copies hold everything they held. It is also refused while a copy of the database is still being made or deleted, or while a dead member still holds copies of it. Either change is refused while a member is down or leaving, while a joining member holds pairs of a database at replication factor 2 or more (a joiner that holds none does not block it), and while an earlier raise is still being copied. Sent to any member: a follower relays it to the leader, whose state machine checks it again against the state it holds. Needs the cluster administrator role |
 | `sync_database` | makes every write acknowledged to the database before the request durable on every member (`database`), and answers `database_id` and `synced_nodes`. One fsync per member, however many databases it holds. Accepted on a durable database. Refused UNAVAILABLE when a member does not confirm (the node you asked waits up to 30 s for each one) or its log failed an fsync; nothing was lost by asking, so ask again unless the text says the log failed, which lasts until that member restarts. Needs write access to the database (the writer role), so a loader can run it |
@@ -173,6 +174,14 @@ direction at each position.
 - An index in state `dropping` had a drop that did not finish. Reads by it and `create_global_index` under its
   name answer `BUCKET_DROPPING`; send the same `drop_global_index` again, then create the index again if it is
   still wanted.
+- **check and repair:** `check_global_index` is for an index that misses documents it should hold, which can
+  happen after a disk was lost or damaged; a restart or a failover never needs it. The index stays in use
+  while it runs. One call works for about 20 seconds: while the reply says `more`, send the command again with
+  its `cursor`, to any node, and add up `documents` and `recreated`. An entry of a recent write that was still
+  being delivered counts as recreated, so a small number under writes is not damage. It writes one entry per
+  document, as the build did, and needs the role that creates an index. Sending a call again is safe; the second
+  answer does not count what the first already recreated. An index in state `building` is `UNAVAILABLE`: run its
+  `create_global_index` again. A cursor of another index, or of one dropped and created again, is `INVALID_ARGUMENT`.
 - All of it needs cluster version 9.
 
 A batch is **not a transaction**: each write is applied or refused on its own, a refused write does not
@@ -227,11 +236,13 @@ store answers an all-zero lease and no elements.
 - `ack` removes the leased messages for good. `release` puts them back at once. `extend` moves the
   deadline. A lease lasts 30 seconds: a claim carries no lease length. `extend` names the new length,
   1 second to 1 hour from now.
-- A lease that ends without an `ack` returns its messages to the queue. A message delivered 5 times
+- When a lease ends without an `ack`, the next `claim` on the queue can take its messages again. Until
+  then `count`, `list`, `peek` and `pop` do not see them, so look for work with `claim`. An `ack`,
+  `release` or `extend` of any lease on the queue also puts them back. A message delivered 5 times
   without an `ack` leaves the queue, and nothing lists or requeues it.
 - **A lost claim reply:** send the claim again with the same request ID (the owner answers the lease ID
   with no elements and `deduped: true`), then `lease_get` on that lease. `found: false` means the lease
-  ran out and the messages are back in the store: claim again with a new request ID.
+  ran out: claim again with a new request ID, which can take the messages.
 - `lease_get` of an all-zero lease ID is refused.
 - A lost `ack` costs a redelivery, never a loss.
 
@@ -345,7 +356,7 @@ Every request carries a 16-byte request ID the client makes. A write sent again 
 ID** is answered from the owner's dedupe window (`deduped: true`) instead of being applied twice. That
 is how a driver retries a write whose answer it did not get: a timeout, or a connection that dropped. A
 retry under a new request ID is a new write. The window holds the last `replication.dedupe_window`
-writes (8192 by default).
+writes (8192 by default) of each slot of a database.
 
 The admin commands do not use the dedupe window: they are idempotent where the catalog allows it
 (section 2).

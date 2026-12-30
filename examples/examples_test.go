@@ -80,6 +80,7 @@ var expectedOutput = map[string][]string{
 	"fields": {"ada's purchases: 1", "ada bought: tea for ada", "bob bought: tea for bob", "bob's friend: Ada"},
 	"errors": {"not found:", "Run '", "duplicate id: ada is taken"},
 	"trust":  {"connected: hoardDB"},
+	"start":  {"shipping order-1", "ada spent 450 cents"},
 	// One node has no second member to copy to, so the example prints the
 	// server's refusal and the sentence that names the way to a cluster.
 	"alter": {"refused:", "needs at least 3 voters"},

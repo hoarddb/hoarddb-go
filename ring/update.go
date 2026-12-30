@@ -89,7 +89,7 @@ func (b *Bucket) applyGuard(header BucketInfo, op *ringwire.Op, config callConfi
 	case ReturnBefore:
 		op.Return = ringwire.ReturnBefore
 	default:
-		return fmt.Errorf("ring: return mode %q is not %q or %q", config.returnMode, ReturnAfter, ReturnBefore)
+		return refuse(ringwire.CodeInvalidArgument, "return mode %q is not %q or %q", config.returnMode, ReturnAfter, ReturnBefore)
 	}
 	if len(config.guard) > ringwire.MaxGuardTerms {
 		return &Error{Code: ringwire.CodeInvalidArgument, Message: fmt.Sprintf("a guard on %s names %d fields and the most it may name is %d (ringwire.MaxGuardTerms); split the check into two writes", b.where(), len(config.guard), ringwire.MaxGuardTerms)}
@@ -98,18 +98,18 @@ func (b *Bucket) applyGuard(header BucketInfo, op *ringwire.Op, config callConfi
 		field, ok := header.field(element.Key)
 		switch {
 		case !ok || element.Key == "_id_":
-			return undeclaredField{fmt.Sprintf("ring: a guard on bucket %s names %q, which it does not declare. Its scalar fields are: %s. "+
-				"Check the spelling; the document id is the id argument, not a field", b.where(), element.Key, header.declared(false))}
+			return refuseDeclared(ringwire.CodeFieldType, "a guard on bucket %s names %q, which it does not declare. Its scalar fields are: %s. "+
+				"Check the spelling; the document id is the id argument, not a field", b.where(), element.Key, header.declared(false))
 		case isStoreType(field.Type):
-			return &Error{Code: ringwire.CodeFieldType, Message: fmt.Sprintf("a guard on bucket %s names %q, a %s store. Declared scalars: %s. "+
-				"A guard compares scalar fields; to act on a store, claim or ack its elements", b.where(), element.Key, field.Type, header.declared(false))}
+			return refuseDeclared(ringwire.CodeFieldType, "a guard on bucket %s names %q, a %s store. Declared scalars: %s. "+
+				"A guard compares scalar fields; to act on a store, claim or ack its elements", b.where(), element.Key, field.Type, header.declared(false))
 		}
 		typed, err := typedValue(element.Value)
 		if err != nil {
 			return fmt.Errorf("ring: guard field %q of %s: %w", element.Key, b.where(), err)
 		}
 		if slices.ContainsFunc(op.Guard, func(term ringwire.GuardTerm) bool { return term.FieldID == field.ID }) {
-			return fmt.Errorf("ring: a guard on %s names %q twice. Name each field once", b.where(), element.Key)
+			return refuse(ringwire.CodeInvalidArgument, "a guard on %s names %q twice. Name each field once", b.where(), element.Key)
 		}
 		op.Guard = append(op.Guard, ringwire.GuardTerm{FieldID: field.ID, Value: typed})
 	}
@@ -124,15 +124,15 @@ func (b *Bucket) updateFields(info BucketInfo, change Update) ([]ringwire.FieldO
 		field, ok := info.field(name)
 		switch {
 		case !ok || name == "_id_":
-			return fmt.Errorf("ring: bucket %s declares no field %q. Its scalar fields are: %s. "+
+			return refuseDeclared(ringwire.CodeFieldType, "bucket %s declares no field %q. Its scalar fields are: %s. "+
 				"Check the spelling; the document id is the id argument, not a field", b.where(), name, info.declared(false))
 		case isStoreType(field.Type):
-			return fmt.Errorf("ring: field %q of bucket %s is a %s store, and an update changes scalar fields. "+
+			return refuseDeclared(ringwire.CodeFieldType, "field %q of bucket %s is a %s store, and an update changes scalar fields. "+
 				"Change a store with Push, Put, Pop or Take", name, b.where(), field.Type)
 		}
 		for _, existing := range fields {
 			if existing.FieldID == field.ID {
-				return fmt.Errorf("ring: field %q of bucket %s is named by two operations. Send one operation for each field", name, b.where())
+				return refuse(ringwire.CodeInvalidArgument, "field %q of bucket %s is named by two operations. Send one operation for each field", name, b.where())
 			}
 		}
 		fields = append(fields, ringwire.FieldOp{FieldID: field.ID, OpCode: code, Value: operand})
@@ -164,11 +164,11 @@ func (b *Bucket) updateFields(info BucketInfo, change Update) ([]ringwire.FieldO
 	for _, element := range change.Rename {
 		target, ok := element.Value.(string)
 		if !ok {
-			return nil, fmt.Errorf("ring: rename of %q in %s needs the target field's name as a string, got %T. Send {%s: \"<declared field>\"}", element.Key, b.where(), element.Value, element.Key)
+			return nil, refuse(ringwire.CodeInvalidArgument, "rename of %q in %s needs the target field's name as a string, got %T. Send {%s: \"<declared field>\"}", element.Key, b.where(), element.Value, element.Key)
 		}
 		to, declared := info.field(target)
 		if !declared {
-			return nil, fmt.Errorf("ring: rename of %q in %s: %q is not a declared field, and a field cannot get a name the bucket does not declare. "+
+			return nil, refuseDeclared(ringwire.CodeFieldType, "rename of %q in %s: %q is not a declared field, and a field cannot get a name the bucket does not declare. "+
 				"Declare it first with alter bucket (scalar fields: %s)", element.Key, b.where(), target, info.declared(false))
 		}
 		if err := add(ringwire.UpdateRenameTo, element.Key, binary.BigEndian.AppendUint16(nil, to.ID)); err != nil {
@@ -196,7 +196,7 @@ func (b *Bucket) refuseModifier(code byte, element bson.E) error {
 	}
 	for _, member := range inner {
 		if strings.HasPrefix(member.Key(), "$") {
-			return fmt.Errorf("ring: %s of %q in %s does not take %s: only one plain value is appended. "+
+			return refuse(ringwire.CodeInvalidArgument, "%s of %q in %s does not take %s: only one plain value is appended. "+
 				"Send the value itself, or one update for each value", map[byte]string{ringwire.UpdatePush: "push", ringwire.UpdateAddToSet: "addToSet"}[code], element.Key, b.where(), member.Key())
 		}
 	}

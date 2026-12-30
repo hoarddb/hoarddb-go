@@ -88,6 +88,7 @@ Every message, in both directions, is one frame:
 A response does not always carry the request's own opcode, and any error answer is `ERROR` (`0xA2`) in
 place of the success opcode. The opcodes a driver sends:
 
+<!-- the first three columns are generated: make feature-lists ARGS="handbook-opcodes"; type only the Payload -->
 | Request | Hex | Success response opcode | Payload |
 |---|---|---|---|
 | `AUTH` | 01 | `AUTH_CHALLENGE` 05, or `AUTH_FAIL` 03 | client-first / server-first (`auth.md` section 1) |
@@ -209,6 +210,7 @@ so the opcode tells success from refusal.
 
 ### 10.1 The ring opcode table
 
+<!-- the first three columns are generated: make feature-lists ARGS="handbook-opcodes"; type only the Payload -->
 | Request | Hex | Success reply | Payload |
 |---|---|---|---|
 | `RING_LIST` | DA | `RING_REPLY` DF | BSON, no prologue |
@@ -218,7 +220,7 @@ so the opcode tells success from refusal.
 | `RING_TOPOLOGY` | DE | `RING_REPLY` DF | BSON, no prologue |
 | `RING_BATCH` | E0 | `RING_REPLY` DF | prologue + count + write bodies |
 | `RING_GET_MANY` | E1 | `RING_REPLY` DF | prologue + count + keys |
-| `RING_REPLY` | DF | (the success reply of the other seven) | BSON, matched by request ID |
+| `RING_REPLY` | DF | (the success reply of every request above) | BSON, matched by request ID |
 
 **`RING_LIST`** takes BSON `{database, bucket, filter?, fields?, sort?, by?, range?, reverse?, limit?,
 cursor?, epoch?, local?, expand?, snapshot?}`, in that member order and with no prologue (the epoch is a BSON field). It replies `{entries,
@@ -283,7 +285,7 @@ command. Not a read. The commands: `create_database`, `create_bucket`, `describe
 `dump_open`, `dump_keepalive` and `dump_close`, the membership commands `join_token`, `join`, `promote`, `leave`,
 `remove_node` and `replace_node`, and the user commands `create_user`, `alter_user`, `drop_user`, `grant_role`,
 `revoke_role`, `show_users` and `describe_user`, and the global index commands `create_global_index`,
-`describe_global_index`, `show_indexes` and `drop_global_index`. `drop_bucket` carries `confirm`, the bucket's name
+`describe_global_index`, `show_indexes`, `check_global_index` and `drop_global_index`. `drop_bucket` carries `confirm`, the bucket's name
 again, written right after `bucket` and before `expect_bucket_id`; a drop without it or with another
 name is refused and nothing is dropped. `drop_database` takes `database` and `confirm`, the database's
 name again, under the same rule, and answers `{database_id, state, grants_kept, logins_kept}`: the name is
@@ -293,13 +295,16 @@ element of `kinds` is `{bucket, fields, desc?}`: `fields` lists the bucket's com
 `desc` the ones among them that sort descending, left out when none does. Its reply and the reply of
 `describe_global_index {cmd, database, name}` are `{cmd, name, state, kinds}`; the describe adds `node_id`,
 `pending` (int64) and `pending_more`, each left out when zero. `show_indexes {cmd, database, limit?, cursor?}`
-answers `{cmd, indexes[{name, state, buckets}], more?, cursor?}`. `drop_global_index` is
+answers `{cmd, indexes[{name, state, buckets}], more?, cursor?}`. `check_global_index {cmd, database, name, cursor?}`
+answers `{cmd, name, documents, recreated, more?, cursor?}`: the counts are int64 and always written, and `more` and
+`cursor` come together or not at all. Its cursor is opaque, is at most 2,081 bytes, and continues on any node. `drop_global_index` is
 `{cmd, database, name, confirm}`, `confirm` being the index's name again, and answers
 `{cmd, name, state: "dropped"}`. The reply that describes a bucket carries its indexes: a field row has `index`
 (`indexed` or `unique`), then `index_state` (`building` or `conflicted`), `index_built` (int32, slots done out of
 8192) and `index_failure`, each only while the index is not ready, all before `of`; `indexes[{id, name, components[{field, desc?}], state}]`
-follows `fields`; `global_indexes`, names, is the last member and only `describe_bucket` writes it. A decoder that
-refuses one of them cannot use the bucket at all, because every keyed call reads this reply first.
+follows `fields`; `global_indexes`, names, comes after every member but one and only `describe_bucket` writes it. The last
+member is `ordered_built` (int32, slots done out of 8192, for each ordered index whose state is `building`), absent when
+zero. A decoder that refuses one of them cannot use the bucket at all, because every keyed call reads this reply first.
 `remove_node` and `replace_node` take the optional
 `accept_loss`, written only when true (a request that writes it as `false` is refused). A node joins with a
 token. `join_token` is `{cmd, witness?, ttl_seconds?}` for a new token, `{cmd, list: true}` for the tokens the cluster
@@ -509,7 +514,7 @@ A document that is not there is `NOT_FOUND` for `peek` and `store_get`, and `fou
 `get_fields`; a `store_get` key that is not there, and a `lease_get` lease that is unknown, acked, released or
 past its deadline, are `found: false` too, an answer and not an error. **A lost claim reply:** re-send the claim with the same request ID
 (the owner answers the lease ID and no elements, `deduped`), then `lease_get` on that lease; `found: false`
-means the lease ran out and the messages are back in the field, so claim again with a new request ID.
+means the lease ran out: claim again with a new request ID, which can take the messages.
 
 ### 10.5 Errors: the payload, the detail and the new codes
 
@@ -709,30 +714,33 @@ What a reply decoder must refuse, and what it may skip:
 - An `ERROR` payload's message is never refused for its bytes: a driver keeps the code and the detail and
   escapes unsafe bytes in the text (`errors.md` section 1).
 
-**Vector coverage.** The group named `ring` holds 386 rows, and no other group carries a ring opcode
+<!-- ring vector coverage: generated from testdata/driver-vectors/v1.json; do not edit by hand -->
+**Vector coverage.** The group named `ring` holds 389 rows, and no other group carries a ring opcode
 (counted over `testdata/driver-vectors/v1.json`). A row is counted under its request's opcode; a row with no
-request, such as a refused reply, is counted under its response's. The group also holds 3 `CLUSTER_PROBE`
-rows, which are node to node and not a ring opcode.
+request, such as a refused reply, is counted under its response's.
 
 | Opcode | Rows | Exchanges | Refusals |
 |---|---|---|---|
 | `RING_LIST` | 44 | 22 | 22 |
 | `RING_COUNT` | 6 | 3 | 3 |
 | `RING_KEYED` | 95 | 85 | 10 |
-| `RING_ADMIN` | 172 | 130 | 42 |
+| `RING_ADMIN` | 175 | 133 | 42 |
 | `RING_TOPOLOGY` | 9 | 5 | 4 |
+| `RING_REPLY`, rows with no request | 23 | 0 | 23 |
 | `RING_BATCH` | 13 | 8 | 5 |
 | `RING_GET_MANY` | 16 | 11 | 5 |
-| `RING_REPLY`, rows with no request | 23 | 0 | 23 |
-| `ERROR`, rows with no request | 4 | 0 | 4 |
 | `CLUSTER_PROBE`, not a driver opcode | 3 | 1 | 2 |
 | `CLUSTER_PROBE_REPLY`, rows with no request | 1 | 0 | 1 |
-| **Total** | **386** | **265** | **121** |
+| `ERROR`, rows with no request | 4 | 0 | 4 |
+| **Total** | **389** | **268** | **121** |
 
-Every ring opcode has at least one row, and every class byte of section 10.3 has one: among the 96
-`RING_KEYED` rows the nine write classes `0x01` to `0x09` and the nine read classes `0x81` to `0x84` and
-`0x87` to `0x8B` all appear. One row carries the unknown class `0x7f`, which is refused, and one is too short
-to have a class byte. Two of the write rows are the acknowledgements whose `write_outcome` is not `applied`:
+The exchanges among the 95 `RING_KEYED` rows carry 9 write classes (`0x01` to `0x09`)
+and 9 read classes (`0x81` to `0x84`, `0x87` to `0x8B`).
+Refusals with an unknown class: 1 (`0x7F`). Refusals too short to have a class byte: 1.
+<!-- end ring vector coverage -->
+
+The `CLUSTER_PROBE` rows are node to node and not a ring opcode. Every class byte of section 10.3 has an
+exchange. Two of the write rows are the acknowledgements whose `write_outcome` is not `applied`:
 `ring store: a write acknowledged applied_degraded` is a concern wait that ran out, and `ring store: a write
 whose outcome is unknown` is a node that can no longer vouch for its copies, the row to read back from before
 resending. The classes inside a `RING_BATCH` or a `RING_GET_MANY` body were not counted. The slot function

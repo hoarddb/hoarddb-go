@@ -42,16 +42,16 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 		return ringwire.RingAdminReply{}, fmt.Errorf("ring: encoding: %w", err)
 	}
 	var payload []byte
-	if confirmsLogs(request) {
-		// The server waits up to syncServerWait for each member before it answers, so a caller that set no
-		// deadline gets that wait on top of RequestTimeout: its own deadline must not hide the server's answer.
+	if wait := serverWait(request); wait > 0 {
+		// A caller that set no deadline gets the server's own wait on top of RequestTimeout: its own
+		// deadline must not hide the server's answer.
 		var cancel context.CancelFunc
 		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 			timeout := c.opts.RequestTimeout
 			if timeout <= 0 {
 				timeout = defaultRequestTimeout
 			}
-			ctx, cancel = context.WithTimeout(ctx, timeout+syncServerWait)
+			ctx, cancel = context.WithTimeout(ctx, timeout+wait)
 			defer cancel()
 		}
 	}
@@ -96,6 +96,21 @@ func (c *Client) adminWithID(ctx context.Context, request ringwire.RingAdminRequ
 // a second of slack, added to the call's bound when the caller sets no deadline.
 const syncServerWait = 31 * time.Second
 
+// indexBuildWait is how long one create_global_index builds on the server before it answers that the
+// index is still building, with a second of slack.
+const indexBuildWait = 21 * time.Second
+
+// serverWait is how long the server may work on request before it answers, 0 for a command it answers at once.
+func serverWait(request ringwire.RingAdminRequest) time.Duration {
+	switch {
+	case confirmsLogs(request):
+		return syncServerWait
+	case request.Cmd == ringwire.AdminCreateGlobalIndex:
+		return indexBuildWait
+	}
+	return 0
+}
+
 // confirmsLogs says a request makes the members confirm their logs: sync_database, and an alter to durable.
 // The server repeats both safely.
 func confirmsLogs(request ringwire.RingAdminRequest) bool {
@@ -132,8 +147,19 @@ func unknownAdminOnUnavailable(err error, cmd string, id [16]byte) error {
 // state back: most admin commands take no WithRequestID, so a retry under the same id is not the
 // caller's to make.
 func unknownAdminError(err error, cmd string, id [16]byte) error {
-	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The whole command was sent, and UNAVAILABLE on the ring does not say that nothing was written: %s may or may not have been applied (request id %x). "+
-		"Read the cluster's state back before running it again", err, cmd, id)}
+	return &unknownOutcome{cause: err, message: fmt.Sprintf("%v. The whole command was sent, and UNAVAILABLE on the ring does not say that nothing was written: %s may or may not have been applied (request id %x). %s", err, cmd, id, afterUnknownAdmin(cmd))}
+}
+
+// afterUnknownAdmin says what to do after admin command cmd ended with its outcome unknown.
+func afterUnknownAdmin(cmd string) string {
+	if cmd == ringwire.AdminCreateGlobalIndex {
+		// The same create goes on where the last one stopped, and no call of the driver reads how far that is.
+		return "Call CreateGlobalIndex again with the same arguments: it finishes what is there, and changes nothing when the index is ready"
+	}
+	if cmd == ringwire.AdminJoinToken || cmd == ringwire.AdminReplaceNode {
+		return "Call JoinToken with List to see the tokens the cluster holds, and with Revoke to cancel one nobody read, before running it again"
+	}
+	return "Read the cluster's state back before running it again"
 }
 
 // CreateDatabaseWithStorage creates database name with the storage word "disk" or "memory"; ""
@@ -306,10 +332,10 @@ func (c *Client) AlterBucket(ctx context.Context, database, name string, change 
 		// An alter carries a field's name, type, index and "of" only: sending the field without the
 		// rest would report success for aggregates or an expiry that were never declared.
 		if len(field.Aggregates) > 0 {
-			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with aggregates: an alter adds a field's name, type, index and of only, and nothing was sent. Declare the aggregates when the bucket is created (CreateBucket), or add the field without them", database, name, field.Name)
+			return BucketInfo{}, refuse(ringwire.CodeInvalidArgument, "alter bucket %s.%s cannot add field %q with aggregates: an alter adds a field's name, type, index and of only, and nothing was sent. Declare the aggregates when the bucket is created (CreateBucket), or add the field without them", database, name, field.Name)
 		}
 		if field.ExpirePath != "" {
-			return BucketInfo{}, fmt.Errorf("ring: alter bucket %s.%s cannot add field %q with ExpirePath %q: an alter adds a field's name, type, index and of only, and nothing was sent. Declare the expiry path when the bucket is created (CreateBucketExpiring), or add the field without it", database, name, field.Name, field.ExpirePath)
+			return BucketInfo{}, refuse(ringwire.CodeInvalidArgument, "alter bucket %s.%s cannot add field %q with ExpirePath %q: an alter adds a field's name, type, index and of only, and nothing was sent. Declare the expiry path when the bucket is created (CreateBucketExpiring), or add the field without it", database, name, field.Name, field.ExpirePath)
 		}
 		added[i] = ringwire.RingAdminField{Name: field.Name, Type: field.Type, Index: field.Index, Of: field.Of}
 	}
@@ -492,6 +518,9 @@ func bucketInfoOf(database, name string, reply ringwire.RingAdminReply) BucketIn
 		for _, component := range index.Components {
 			described.Components = append(described.Components, IndexComponent(component))
 		}
+		if index.State == ringwire.AdminIndexBuilding {
+			described.Built = reply.OrderedBuilt
+		}
 		info.Indexes = append(info.Indexes, described)
 	}
 	info.GlobalIndexes = reply.GlobalIndexes
@@ -624,7 +653,7 @@ func (c *Client) DescribeNode(ctx context.Context) (NodeDescription, error) {
 	}
 	node := reply.Node
 	if node == nil {
-		return NodeDescription{}, errors.New("ring: the server answered describe_node without the node. Check that the server is a hoarddb server of this version")
+		return NodeDescription{}, unreadable("the server answered describe_node without the node. Check that the server is a hoarddb server of this version")
 	}
 	out := NodeDescription{NodeID: node.NodeID, Version: node.Version, UptimeMS: node.UptimeMS, MemberState: node.MemberState, Members: node.Members,
 		Voters: node.Voters, Epoch: node.Epoch, Leader: node.Leader, DefaultRF: node.DefaultRF, Serving: node.Serving,
@@ -669,7 +698,7 @@ func (c *Client) SeedingStatus(ctx context.Context, query SeedingQuery) (Seeding
 		return SeedingPage{}, err
 	}
 	if reply.Seeding == nil {
-		return SeedingPage{}, errors.New("ring: the server answered seeding_status without rows. Check that the server is a hoarddb server of this version")
+		return SeedingPage{}, unreadable("the server answered seeding_status without rows. Check that the server is a hoarddb server of this version")
 	}
 	page := SeedingPage{Rows: make([]SeedingRow, len(reply.Seeding.Rows)), More: reply.Seeding.More, Cursor: reply.Seeding.Cursor}
 	for i, row := range reply.Seeding.Rows {
@@ -704,7 +733,7 @@ func (c *Client) seedingAction(ctx context.Context, cmd, database string, slot i
 		return err
 	}
 	if reply.Seeding == nil {
-		return fmt.Errorf("ring: the server answered %s without the slot. Check that the server is a hoarddb server of this version", cmd)
+		return unreadable("the server answered %s without the slot. Check that the server is a hoarddb server of this version", cmd)
 	}
 	return nil
 }
@@ -713,42 +742,48 @@ func (c *Client) seedingAction(ctx context.Context, cmd, database string, slot i
 // wire's int32 is refused instead of being cut down to another slot.
 func seedingSlot(slot int) (int32, error) {
 	if slot < 0 || slot > 8191 {
-		return 0, fmt.Errorf("ring: slot %d is outside 0 to 8191. Send a slot 'status seeding' lists", slot)
+		return 0, refuse(ringwire.CodeInvalidArgument, "slot %d is outside 0 to 8191. Send a slot 'status seeding' lists", slot)
 	}
 	return int32(slot), nil
 }
 
-// MembershipResult is what the five membership calls answer: the committed position of the
-// change and the server's one-line account of it, which a front end prints as it is.
+// MembershipResult is what the membership calls answer: the committed position of the change and the
+// server's account of it, which a front end prints as it is.
 type MembershipResult struct {
-	// Epoch and StateSeq are the committed position; a repeated join answers the position its
-	// registration committed at.
+	// Epoch and StateSeq are the committed position.
 	Epoch, StateSeq int64
-	// Result is the server's line.
+	// Result is the server's line. JoinToken and ReplaceNode answer several, separated by \n.
 	Result string
 }
 
-// Join registers the running node id at the internode address addr as a member of the cluster
-// this connection is on. witness asks for a witness and must agree with the node's own
-// configuration, which is the truth. A join of a known id at the same address answers the same
-// result again.
-//
-// A v1.2 server's leader refuses a join that names no key id, and its refusal names the fix:
-// call JoinWithKey with the key id the joining node printed.
-//
-// A server at cluster version 11 refuses it and changes nothing, because a node joins with a token there:
-// run 'join-token' in the hoarddb CLI and start the node with the line it prints.
-func (c *Client) Join(ctx context.Context, id, addr string, witness bool) (MembershipResult, error) {
-	return c.JoinWithKey(ctx, id, addr, "", witness)
+// JoinTokenStatement is one join-token request: a new token unless List or Revoke is set. The zero value
+// asks for a token that admits one data node within the server's default of 1 hour.
+type JoinTokenStatement struct {
+	// Witness asks for a token that admits a witness, which votes and holds no data.
+	Witness bool
+	// TTL is how long the new token lasts: whole seconds, from 1 minute to 24 hours. Zero is the default.
+	TTL time.Duration
+	// List reads the tokens the cluster holds, and is set alone.
+	List bool
+	// Revoke is the id of an unused token to cancel, as List shows it, and is set alone.
+	Revoke string
 }
 
-// JoinWithKey is Join holding the join to the node key id the operator gives (status shows it as
-// "Key id", and the node prints it on its start-up line): the leader refuses a join whose key id
-// is not the one the node at addr presents. An empty keyID sends no key_id member, which is all a
-// v1.1 server accepts; a v1.2 server's leader refuses it and names the fix. A server at cluster
-// version 11 refuses every JoinWithKey, as it does Join.
-func (c *Client) JoinWithKey(ctx context.Context, id, addr, keyID string, witness bool) (MembershipResult, error) {
-	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminJoin, NodeID: id, DataAddr: addr, Witness: witness, KeyID: keyID})
+// JoinToken makes the token a new node joins with, lists the cluster's tokens or cancels an unused one.
+// Result is the server's answer in one or more lines. The last line of a new token's answer is the command
+// that starts the node with it:
+//
+//	token, err := client.JoinToken(ctx, ring.JoinTokenStatement{})
+//	fmt.Println(token.Result) // run its last line on the new machine
+//
+// That line holds the token's secret and is the only place it is shown, so do not log it. A lost answer is
+// an unknown outcome: list the tokens, revoke the one nobody read and ask again.
+func (c *Client) JoinToken(ctx context.Context, statement JoinTokenStatement) (MembershipResult, error) {
+	if statement.TTL%time.Second != 0 {
+		return MembershipResult{}, refuse(ringwire.CodeInvalidArgument, "a join token lasts whole seconds and TTL is %s. Send a TTL such as time.Hour, or 0 for the default of 1 hour", statement.TTL)
+	}
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminJoinToken, Witness: statement.Witness,
+		TTLSeconds: int64(statement.TTL / time.Second), List: statement.List, Revoke: statement.Revoke})
 }
 
 // Promote makes member id a voter, if the cluster has a free voter slot. A member that already
@@ -777,24 +812,14 @@ func (c *Client) RemoveNode(ctx context.Context, id string, acceptLoss bool) (Me
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminRemoveNode, NodeID: id, AcceptLoss: acceptLoss})
 }
 
-// ReplaceNode puts the machine at the internode address addr in the place of member id, which
-// must be down or dead.
-//
-// A v1.2 server's leader refuses a replace that names no key id, and its refusal names the fix:
-// call ReplaceNodeWithKey with the key id the new node printed.
-//
-// A server at cluster version 11 refuses it and changes nothing, because a node joins with a token there:
-// run 'replace-node <node>' in the hoarddb CLI and start the node with the line it prints.
-func (c *Client) ReplaceNode(ctx context.Context, id, addr string) (MembershipResult, error) {
-	return c.ReplaceNodeWithKey(ctx, id, addr, "", false)
-}
-
-// ReplaceNodeWithKey is ReplaceNode with the new node's key id (empty sends no key_id member) and,
-// when acceptLoss is set, the accept_loss member: replace a member that held the only copy of some
-// pairs, whose documents are then lost. Without acceptLoss the leader refuses that replacement and
-// says so. A server at cluster version 11 refuses every ReplaceNodeWithKey, as it does ReplaceNode.
-func (c *Client) ReplaceNodeWithKey(ctx context.Context, id, addr, keyID string, acceptLoss bool) (MembershipResult, error) {
-	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, DataAddr: addr, AcceptLoss: acceptLoss, KeyID: keyID})
+// ReplaceNode makes a join token bound to member id, which must be down or dead: a node started under the
+// same node id, at the same address, with an empty ring directory and the last line of Result takes the
+// member's place. As with
+// JoinToken, that line holds the token's secret. When acceptLoss is set, the member is replaced even though
+// it held the only copy of some pairs, whose documents are then lost. Without acceptLoss the leader refuses
+// that replacement and says so.
+func (c *Client) ReplaceNode(ctx context.Context, id string, acceptLoss bool) (MembershipResult, error) {
+	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminReplaceNode, NodeID: id, AcceptLoss: acceptLoss})
 }
 
 // UpgradeRow is one member of an UpgradeReport. A member that did not answer has an empty Build
@@ -833,7 +858,7 @@ func (c *Client) UpgradeStatus(ctx context.Context) (UpgradeReport, error) {
 	}
 	upgrade := reply.Upgrade
 	if upgrade == nil {
-		return UpgradeReport{}, errors.New("ring: the server answered upgrade_status without a report. Check that the server is a hoarddb server of this version")
+		return UpgradeReport{}, unreadable("the server answered upgrade_status without a report. Check that the server is a hoarddb server of this version")
 	}
 	report := UpgradeReport{ClusterVersion: int(upgrade.ClusterVersion), NextVersion: int(upgrade.NextVersion), CommonVersion: int(upgrade.CommonVersion),
 		Omitted: int(upgrade.Omitted), Ready: int(upgrade.Ready), Total: int(upgrade.Total), Rows: make([]UpgradeRow, len(upgrade.Members))}
@@ -849,7 +874,7 @@ func (c *Client) UpgradeStatus(ctx context.Context) (UpgradeReport, error) {
 // answered with "the cluster already runs version <to>").
 func (c *Client) Finalize(ctx context.Context, to int) (MembershipResult, error) {
 	if to < 1 || to > 255 {
-		return MembershipResult{}, fmt.Errorf("ring: a cluster version is 1 to 255 and finalize was asked for %d. Send the version 'status upgrade' says every member can run", to)
+		return MembershipResult{}, refuse(ringwire.CodeInvalidArgument, "a cluster version is 1 to 255 and finalize was asked for %d. Send the version 'status upgrade' says every member can run", to)
 	}
 	return c.membership(ctx, ringwire.RingAdminRequest{Cmd: ringwire.AdminFinalize, To: int32(to)})
 }
@@ -916,7 +941,7 @@ func (c *Client) AlterCluster(ctx context.Context, change ClusterChange) (Cluste
 		set["probe_failures"] = *change.ProbeFailures
 	}
 	if len(set) == 0 && len(change.Reset) == 0 {
-		return ClusterSettings{}, errors.New("ring: AlterCluster was given no setting to change. Set one of the ClusterChange settings or Reset")
+		return ClusterSettings{}, refuse(ringwire.CodeInvalidArgument, "AlterCluster was given no setting to change. Set one of the ClusterChange settings or Reset")
 	}
 	order := ringwire.ClusterSettingNames()
 	reset := append([]string(nil), change.Reset...)
@@ -933,7 +958,7 @@ func (c *Client) AlterCluster(ctx context.Context, change ClusterChange) (Cluste
 	}
 	answer := reply.Settings
 	if answer == nil {
-		return ClusterSettings{}, errors.New("ring: the server answered alter_cluster without its settings. Check that the server is a hoarddb server of this version")
+		return ClusterSettings{}, unreadable("the server answered alter_cluster without its settings. Check that the server is a hoarddb server of this version")
 	}
 	out := ClusterSettings{Node: answer.NodeID, StateSeq: answer.StateSeq, Settings: make([]ClusterSetting, len(answer.Rows))}
 	for i, row := range answer.Rows {
@@ -951,7 +976,7 @@ func (c *Client) ShowClusterSettings(ctx context.Context) (ClusterSettings, erro
 	}
 	answer := reply.Settings
 	if answer == nil {
-		return ClusterSettings{}, errors.New("ring: the server answered show_cluster_settings without its settings. Check that the server is a hoarddb server of this version")
+		return ClusterSettings{}, unreadable("the server answered show_cluster_settings without its settings. Check that the server is a hoarddb server of this version")
 	}
 	out := ClusterSettings{Node: answer.NodeID, StateSeq: answer.StateSeq, Settings: make([]ClusterSetting, len(answer.Rows))}
 	for i, row := range answer.Rows {
@@ -986,7 +1011,7 @@ func (c *Client) ShowMembers(ctx context.Context) (MemberList, error) {
 	}
 	answer := reply.Members
 	if answer == nil {
-		return MemberList{}, errors.New("ring: the server answered show_members without its members. Check that the server is a hoarddb server of this version")
+		return MemberList{}, unreadable("the server answered show_members without its members. Check that the server is a hoarddb server of this version")
 	}
 	out := MemberList{NodeID: answer.NodeID, StateSeq: answer.StateSeq, Members: make([]MemberInfo, len(answer.Members))}
 	for i, row := range answer.Members {
@@ -1005,7 +1030,7 @@ func (c *Client) membership(ctx context.Context, request ringwire.RingAdminReque
 		return MembershipResult{}, err
 	}
 	if reply.Membership == nil {
-		return MembershipResult{}, fmt.Errorf("ring: the server answered %s without a result. Check that the server is a hoarddb server of this version", request.Cmd)
+		return MembershipResult{}, unreadable("the server answered %s without a result. Check that the server is a hoarddb server of this version", request.Cmd)
 	}
 	return MembershipResult{Epoch: reply.Membership.Epoch, StateSeq: reply.Membership.StateSeq, Result: reply.Membership.Result}, nil
 }
@@ -1026,5 +1051,5 @@ func withoutRequestIDAdvice(err error, cmd string, id [16]byte) error {
 		return err
 	}
 	return &noAnswerError{cause: fmt.Errorf("ring: no answer to %s (request id %x) before the deadline, so the server may or may not have applied it. "+
-		"Read the cluster's state back before running it again: %w", cmd, id, errors.Unwrap(unanswered.cause))}
+		"%s: %w", cmd, id, afterUnknownAdmin(cmd), errors.Unwrap(unanswered.cause))}
 }

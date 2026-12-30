@@ -24,20 +24,21 @@ import (
 	"github.com/hoarddb/hoarddb-go/conformance"
 )
 
-// TestTheDeferralRulesPinTheSnapshot holds the rules to the 429 vectors of the
+// TestTheDeferralRulesPinTheSnapshot holds the rules to the 432 vectors of the
 // corpus (../testdata/driver-vectors/v1.json, the one copy next's generator
 // writes): the rows held back are counted by tag, and the sum is the deferred
 // count leg 1 prints. The ring rows are read with hoarddb-wire and are not held:
 // what is left is the widened topology integer, the node-to-node probe and the
-// global index and join-token rows, whose commands no driver sends yet, and the
-// describe_node row with at_rest, a member the driver skips. The
+// global index rows, whose commands no driver sends yet, and the
+// describe_node row with at_rest and the describe_database row with
+// copies_retiring, two members the driver skips. The
 // legacy BATCH rows went with the 254 single-engine rows retired on 2026-11-28.
 func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	file := loadVectors(t)
 	want := map[string]int{
-		"server-canonical": 1, "cluster-probe": 4, "global-index": 10, "join-token": 5, "at-rest": 1,
+		"server-canonical": 1, "cluster-probe": 4, "global-index": 6, "at-rest": 1, "copies-retiring": 1,
 	}
-	const wantDeferred = 21
+	const wantDeferred = 13
 	got := map[string]int{}
 	trust, deferred := 0, 0
 	for _, vector := range file.Vectors {
@@ -62,8 +63,8 @@ func TestTheDeferralRulesPinTheSnapshot(t *testing.T) {
 	if deferred != wantDeferred {
 		t.Errorf("%d vectors are deferred, want %d", deferred, wantDeferred)
 	}
-	if len(file.Vectors) != 429 {
-		t.Errorf("the corpus has %d vectors, want 429", len(file.Vectors))
+	if len(file.Vectors) != 432 {
+		t.Errorf("the corpus has %d vectors, want 432", len(file.Vectors))
 	}
 	if trust != 9 {
 		t.Errorf("the corpus has %d trust vectors, want 9", trust)
@@ -173,5 +174,26 @@ func TestTheStrictDecodersOnlyRowIsSkippedNotDeferred(t *testing.T) {
 	}
 	if tagged != 1 {
 		t.Errorf("%d rows carry the tag, want 1", tagged)
+	}
+}
+
+// TestTheDriverReadsADatabaseThatIsRetiringCopies: the driver has no field for copies_retiring, and a
+// describe_database reply that carries it is read whole all the same.
+func TestTheDriverReadsADatabaseThatIsRetiringCopies(t *testing.T) {
+	const name = "ring admin: describe a database that is retiring copies"
+	vector, found := loadVectors(t).Named(name)
+	if !found {
+		t.Fatalf("the vector %q is not in the file", name)
+	}
+	payload, err := hex.DecodeString(vector.Response.PayloadHex)
+	if err != nil {
+		t.Fatalf("the reply of %q is not hex: %v", name, err)
+	}
+	reply, err := ringwire.DecodeRingAdminReply(payload)
+	if err != nil {
+		t.Fatalf("the driver refuses the reply: %v", err)
+	}
+	if reply.Name != "app" || reply.RF != 2 || reply.CopiesReady != 16384 || reply.CopiesTotal != 16384 || len(reply.Buckets) != 1 {
+		t.Errorf("the driver read the database as %+v, want app at factor 2 with 16384 of 16384 copies and one bucket", reply)
 	}
 }

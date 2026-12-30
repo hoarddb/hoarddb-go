@@ -148,7 +148,7 @@ func (c verbCall) checkType(b *Bucket, field string, declared FieldInfo) error {
 	if len(c.types) == 0 || slices.Contains(c.types, declared.Type) {
 		return nil
 	}
-	return fmt.Errorf("ring: %s is a %s, not a %s (bucket %s). %s", field, declared.Type, strings.Join(c.types, " or "), b.where(), c.fix)
+	return refuseDeclared(ringwire.CodeInvalidArgument, "%s is a %s, not a %s (bucket %s). %s", field, declared.Type, strings.Join(c.types, " or "), b.where(), c.fix)
 }
 
 var (
@@ -371,12 +371,12 @@ func incrementsBytes(increments map[string]any) ([]byte, error) {
 		case int32, int64, float64:
 			doc = append(doc, bson.E{Key: path, Value: amount})
 		default:
-			return nil, fmt.Errorf("inc takes numbers; a decimal is refused, store money in integer minor units. The amount for %q is a %T: send an int, int32, int64 or float64", path, increments[path])
+			return nil, refuse(ringwire.CodeInvalidArgument, "inc takes numbers; a decimal is refused, store money in integer minor units. The amount for %q is a %T: send an int, int32, int64 or float64", path, increments[path])
 		}
 	}
 	raw, err := bson.Marshal(doc)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the increments: %w", err)
+		return nil, refuse(ringwire.CodeInvalidArgument, "encoding the increments: %w", err)
 	}
 	return raw, nil
 }
@@ -428,7 +428,7 @@ func (b *Bucket) Pop(ctx context.Context, id, field string, options ...CallOptio
 // a larger pop is refused with the count that fits, and claim and ack carry no such limit.
 func (b *Bucket) PopN(ctx context.Context, id, field string, n int, options ...CallOption) ([]bson.Raw, error) {
 	if n < 1 || n > maxPeekCount {
-		return nil, fmt.Errorf("ring: PopN asks for %d elements; ask for 1 to %d", n, maxPeekCount)
+		return nil, refuse(ringwire.CodeInvalidArgument, "PopN asks for %d elements; ask for 1 to %d", n, maxPeekCount)
 	}
 	reply, err := b.storeVerb(ctx, id, field, anyStore(ringwire.VerbPop), func() ([]byte, error) { return ringwire.PopArg(n) }, options)
 	if err != nil {

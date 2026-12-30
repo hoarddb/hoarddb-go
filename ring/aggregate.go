@@ -16,7 +16,6 @@ package ring
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
@@ -66,13 +65,13 @@ var aggregateKinds = map[string]byte{
 func (b *Bucket) Aggregate(ctx context.Context, id, field string, query AggregateQuery) (AggregatePage, error) {
 	kind, ok := aggregateKinds[query.Kind]
 	if !ok {
-		return AggregatePage{}, fmt.Errorf("ring: Aggregate kind %q is not describe, sum, sum by or count by", query.Kind)
+		return AggregatePage{}, refuse(ringwire.CodeInvalidArgument, "Aggregate kind %q is not describe, sum, sum by or count by", query.Kind)
 	}
 	if query.Limit < 0 || query.Limit > 10000 {
-		return AggregatePage{}, fmt.Errorf("ring: Aggregate asks for limit %d; ask for 0 (the default 100) to 10000", query.Limit)
+		return AggregatePage{}, refuse(ringwire.CodeInvalidArgument, "Aggregate asks for limit %d; ask for 0 (the default 100) to 10000", query.Limit)
 	}
 	if query.Filter != nil {
-		return AggregatePage{}, fmt.Errorf("ring: Aggregate reads the aggregate of one document, %q, and takes no Filter. Drop Filter, or call AggregateAll to sum or count field %s across the documents the filter matches", id, field)
+		return AggregatePage{}, refuse(ringwire.CodeInvalidArgument, "Aggregate reads the aggregate of one document, %q, and takes no Filter. Drop Filter, or call AggregateAll to sum or count field %s across the documents the filter matches", id, field)
 	}
 	reply, err := b.storeRead(ctx, id, field, ringwire.RingClassAggregate, func(read *ringwire.RingRead) {
 		read.Aggregate = &ringwire.RingAggregateRead{Kind: kind, Field: query.Field, By: query.By}
@@ -82,7 +81,7 @@ func (b *Bucket) Aggregate(ctx context.Context, id, field string, query Aggregat
 		return AggregatePage{}, err
 	}
 	if len(reply.Aggregate) == 0 {
-		return AggregatePage{}, fmt.Errorf("ring: the server answered an aggregate read of %s without a document", field)
+		return AggregatePage{}, unreadable("the server answered an aggregate read of %s without a document", field)
 	}
 	return AggregatePage{Document: bson.Raw(reply.Aggregate), More: reply.More, Cursor: reply.Cursor}, nil
 }
@@ -107,14 +106,14 @@ var bucketAggregateKinds = map[string]byte{
 func (b *Bucket) AggregateAll(ctx context.Context, field string, query AggregateQuery) (AggregatePage, error) {
 	kind, ok := bucketAggregateKinds[query.Kind]
 	if !ok {
-		return AggregatePage{}, fmt.Errorf("ring: AggregateAll kind %q is not sum, sum by or count by", query.Kind)
+		return AggregatePage{}, refuse(ringwire.CodeInvalidArgument, "AggregateAll kind %q is not sum, sum by or count by", query.Kind)
 	}
 	if query.Limit < 0 || query.Limit > ringwire.BucketAggregateMaxLimit {
-		return AggregatePage{}, fmt.Errorf("ring: AggregateAll asks for limit %d; ask for 0 (the default 100) to %d", query.Limit, ringwire.BucketAggregateMaxLimit)
+		return AggregatePage{}, refuse(ringwire.CodeInvalidArgument, "AggregateAll asks for limit %d; ask for 0 (the default 100) to %d", query.Limit, ringwire.BucketAggregateMaxLimit)
 	}
 	filter, err := filterBytes(query.Filter)
 	if err != nil {
-		return AggregatePage{}, fmt.Errorf("ring: the AggregateAll filter is one document of equality matches such as bson.D{{Key: \"City\", Value: \"Oslo\"}}: %w", err)
+		return AggregatePage{}, refuse(ringwire.CodeInvalidArgument, "the AggregateAll filter is one document of equality matches such as bson.D{{Key: \"City\", Value: \"Oslo\"}}: %w", err)
 	}
 	reply, err := b.keyed(ctx, nil, func(info BucketInfo) (ringwire.RingKeyedRequest, error) {
 		declared, err := b.storeField(info, field)
@@ -133,7 +132,7 @@ func (b *Bucket) AggregateAll(ctx context.Context, field string, query Aggregate
 		return AggregatePage{}, err
 	}
 	if len(reply.Aggregate) == 0 {
-		return AggregatePage{}, fmt.Errorf("ring: the server answered an aggregate read of %s across %s without a document", field, b.where())
+		return AggregatePage{}, unreadable("the server answered an aggregate read of %s across %s without a document", field, b.where())
 	}
 	page := AggregatePage{Document: bson.Raw(reply.Aggregate), More: reply.More, Cursor: reply.Cursor}
 	if reply.Scanned != nil {
@@ -178,7 +177,7 @@ func (b *Bucket) Sum(ctx context.Context, id, field, elementField string) (Aggre
 func sumOf(page AggregatePage, field string) (AggregateNumber, error) {
 	sumAnswer, err := page.Document.LookupErr("sum")
 	if err != nil {
-		return AggregateNumber{}, fmt.Errorf("ring: the sum answer of %s has no sum: %w", field, err)
+		return AggregateNumber{}, unreadable("the sum answer of %s has no sum: %w", field, err)
 	}
 	if whole, ok := sumAnswer.Int64OK(); ok {
 		return AggregateNumber{Int: whole}, nil
@@ -186,7 +185,7 @@ func sumOf(page AggregatePage, field string) (AggregateNumber, error) {
 	if real, ok := sumAnswer.DoubleOK(); ok {
 		return AggregateNumber{Float: real, IsFloat: true}, nil
 	}
-	return AggregateNumber{}, fmt.Errorf("ring: the sum answer of %s is a %s, not a number", field, sumAnswer.Type)
+	return AggregateNumber{}, unreadable("the sum answer of %s is a %s, not a number", field, sumAnswer.Type)
 }
 
 // SumBy returns one page of the sums of elementField per value of by, in by order.

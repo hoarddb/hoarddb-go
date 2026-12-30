@@ -16,8 +16,9 @@ package ring
 
 import (
 	"encoding/binary"
-	"fmt"
 	"math"
+
+	ringwire "github.com/hoarddb/hoarddb-wire"
 )
 
 // Vector returns values as the bytes a vector holds on the wire: little-endian float32. It is
@@ -46,7 +47,7 @@ func Vector(values []float32) []byte {
 // Bytes that are not a whole number of float32 values are an error.
 func VectorValues(raw []byte) ([]float32, error) {
 	if len(raw)%4 != 0 {
-		return nil, fmt.Errorf("ring: %d bytes are not a whole number of float32 values, so they are not a vector. Pass the bytes of a vector field, 4 per value", len(raw))
+		return nil, refuse(ringwire.CodeInvalidArgument, "%d bytes are not a whole number of float32 values, so they are not a vector. Pass the bytes of a vector field, 4 per value", len(raw))
 	}
 	values := make([]float32, len(raw)/4)
 	for i := range values {

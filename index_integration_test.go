@@ -17,6 +17,8 @@ package hoarddb_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,6 +139,175 @@ func TestIndexesAreDeclaredThroughTheDriver(t *testing.T) {
 	dropped, err := client.AlterBucket(ctx, "app", "User", ring.AlterChange{DropIndexes: []string{"Age"}})
 	if err != nil || dropped.Fields[2].Index != "" {
 		t.Errorf("AlterBucket dropping the index on Age answers %+v, %v; want no index", dropped.Fields[2], err)
+	}
+}
+
+// TestLiveListByAnIndexPagesInOrderBothWays: a List by an ordered index of a real server answers in the index's
+// order, forwards and backwards, a page at a time, bounded by a filter and a range; CountByIndex counts the same
+// documents; and a refusal of the server reaches the caller with its code.
+func TestLiveListByAnIndexPagesInOrderBothWays(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{Env: map[string]string{
+		"HOARDDB_NODE_ID": "index-three",
+	}})}
+	client, err := ringDial(t, scene, scene.server.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if _, err := client.CreateDatabase(ctx, "app", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CreateBucketDeclared(ctx, "app", "Post", ring.BucketDeclaration{
+		Indexes: []ring.IndexDecl{{Name: "ByAuthor", Components: []ring.IndexComponent{{Field: "Author"}, {Field: "Ts", Desc: true}}}},
+		Fields:  []ring.FieldDecl{{Name: "Author", Type: "string"}, {Name: "Ts", Type: "int"}, {Name: "Note", Type: "string"}}}); err != nil {
+		t.Fatal(err)
+	}
+	posts := client.Bucket("app", "Post")
+	for id, doc := range map[string]ring.Doc{
+		"a1": {"Author": "ada", "Ts": int64(1), "Note": "x"}, "a2": {"Author": "ada", "Ts": int64(2), "Note": "y"},
+		"a3": {"Author": "ada", "Ts": int64(3), "Note": "x"}, "b9": {"Author": "bob", "Ts": int64(9), "Note": "x"},
+		"no": {"Author": "ada", "Note": "x"},
+	} {
+		if _, err := posts.Insert(ctx, id, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ada, fromTwo := bson.D{{Key: "Author", Value: "ada"}}, &ring.Range{Field: "Ts", From: int64(2)}
+	for _, tc := range []struct {
+		name     string
+		filter   any
+		page     ring.PageRequest
+		want     []string
+		filtered []string
+	}{
+		{"the whole index", nil, ring.PageRequest{}, []string{"a3", "a2", "a1", "b9"}, nil},
+		{"the whole index in reverse", nil, ring.PageRequest{Reverse: true}, []string{"b9", "a1", "a2", "a3"}, nil},
+		{"one author", ada, ring.PageRequest{}, []string{"a3", "a2", "a1"}, nil},
+		{"one author from a time", ada, ring.PageRequest{Range: fromTwo}, []string{"a3", "a2"}, nil},
+		{"one author from a time in reverse", ada, ring.PageRequest{Range: fromTwo, Reverse: true}, []string{"a2", "a3"}, nil},
+		{"a prefix", nil, ring.PageRequest{Range: &ring.Range{Field: "Author", Prefix: "b"}}, []string{"b9"}, nil},
+		{"a field the index lacks", append(ada[:1:1], bson.E{Key: "Note", Value: "x"}), ring.PageRequest{}, []string{"a3", "a1"}, []string{"Note"}},
+	} {
+		tc.page.By, tc.page.Limit = "ByAuthor", 1
+		var got []string
+		for more := true; more; {
+			page, err := posts.List(ctx, tc.filter, tc.page)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			for _, entry := range page.Entries {
+				got = append(got, entry.ID)
+			}
+			if !slices.Equal(page.FilteredAfterIndex, tc.filtered) {
+				t.Errorf("%s: filtered after the index %q, want %q", tc.name, page.FilteredAfterIndex, tc.filtered)
+			}
+			if len(got) > len(tc.want) {
+				break
+			}
+			more, tc.page.Cursor = page.More, page.Cursor
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+		if count, err := posts.CountByIndex(ctx, tc.filter, "ByAuthor", tc.page.Range); err != nil || count != int64(len(tc.want)) {
+			t.Errorf("%s: CountByIndex = %d, %v; want %d", tc.name, count, err, len(tc.want))
+		}
+	}
+	for want, page := range map[string]ring.PageRequest{
+		"RANGE_NOT_NEXT":  {By: "ByAuthor", Range: &ring.Range{Field: "Ts", From: int64(1)}},
+		"INDEX_NOT_FOUND": {By: "ByTime"},
+	} {
+		var refusal *ring.Error
+		if _, err := posts.List(ctx, nil, page); !errors.As(err, &refusal) || refusal.Code != ringwire.CodeInvalidArgument || !strings.HasPrefix(refusal.Message, want) {
+			t.Errorf("a list the server refuses answers %v, want INVALID_ARGUMENT %s", err, want)
+		}
+	}
+}
+
+// TestLiveListAndCountByAGlobalIndex: List and CountByIndex read one bucket at a time by an index two buckets of a
+// real server share, a page at a time and both ways, and never answer the other bucket's documents. A read that
+// gives no value for the index's first field is refused with a statement for the bucket it asked for.
+func TestLiveListAndCountByAGlobalIndex(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	scene := &ringScene{ctx: ctx, server: servertest.Start(t, servertest.Options{Env: map[string]string{
+		"HOARDDB_NODE_ID": "index-four",
+	}})}
+	client, err := ringDial(t, scene, scene.server.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = client.Close() }()
+	if _, err := client.CreateDatabase(ctx, "social", 0); err != nil {
+		t.Fatal(err)
+	}
+	for bucket, value := range map[string]string{"Follow": "To", "Like": "Target"} {
+		if _, err := client.CreateBucket(ctx, "social", bucket, []ring.FieldDecl{{Name: value, Type: "string"}, {Name: "At", Type: "int"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	follows, likes := client.Bucket("social", "Follow"), client.Bucket("social", "Like")
+	// Written before the create, which answers once they are indexed: a later write may answer before its entry is.
+	for id, doc := range map[string]ring.Doc{
+		"f1": {"To": "ada", "At": int64(1)}, "f2": {"To": "ada", "At": int64(2)}, "f3": {"To": "ada", "At": int64(3)}, "fb": {"To": "bob", "At": int64(9)},
+	} {
+		if _, err := follows.Insert(ctx, id, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := likes.Insert(ctx, "l1", ring.Doc{"Target": "ada", "At": int64(5)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CreateGlobalIndex(ctx, "social", "FollowersOf", []ring.GlobalIndexKind{
+		{Bucket: "Follow", Components: []ring.IndexComponent{{Field: "To"}, {Field: "At", Desc: true}}},
+		{Bucket: "Like", Components: []ring.IndexComponent{{Field: "Target"}, {Field: "At", Desc: true}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	toAda := bson.D{{Key: "To", Value: "ada"}}
+	for _, tc := range []struct {
+		name   string
+		bucket *ring.Bucket
+		filter bson.D
+		page   ring.PageRequest
+		want   []string
+	}{
+		{"one value", follows, toAda, ring.PageRequest{}, []string{"f3", "f2", "f1"}},
+		{"one value in reverse", follows, toAda, ring.PageRequest{Reverse: true}, []string{"f1", "f2", "f3"}},
+		{"one value from a time", follows, toAda, ring.PageRequest{Range: &ring.Range{Field: "At", From: int64(2)}}, []string{"f3", "f2"}},
+		{"another value", follows, bson.D{{Key: "To", Value: "bob"}}, ring.PageRequest{}, []string{"fb"}},
+		{"the other bucket", likes, bson.D{{Key: "Target", Value: "ada"}}, ring.PageRequest{}, []string{"l1"}},
+		{"a value nothing has", follows, bson.D{{Key: "To", Value: "eve"}}, ring.PageRequest{}, nil},
+	} {
+		tc.page.By, tc.page.Limit = "FollowersOf", 1
+		var got []string
+		for more := true; more && len(got) <= len(tc.want); {
+			page, err := tc.bucket.List(ctx, tc.filter, tc.page)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			for _, entry := range page.Entries {
+				got = append(got, entry.ID)
+			}
+			more, tc.page.Cursor = page.More, page.Cursor
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: List answers %q, want %q", tc.name, got, tc.want)
+		}
+		if count, err := tc.bucket.CountByIndex(ctx, tc.filter, "FollowersOf", tc.page.Range); err != nil || count != int64(len(tc.want)) {
+			t.Errorf("%s: CountByIndex = %d, %v; want %d", tc.name, count, err, len(tc.want))
+		}
+	}
+	const quoted = `'db.Like.list({by: "FollowersOf", filter: {Target: <value>}})'`
+	_, listErr := likes.List(ctx, nil, ring.PageRequest{By: "FollowersOf"})
+	_, countErr := likes.CountByIndex(ctx, nil, "FollowersOf", nil)
+	for call, err := range map[string]error{"List": listErr, "CountByIndex": countErr} {
+		var refusal *ring.Error
+		if !errors.As(err, &refusal) || refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, quoted) {
+			t.Errorf("%s with no value for the first field answers %v, want INVALID_ARGUMENT that quotes %s", call, err, quoted)
+		}
 	}
 }
 

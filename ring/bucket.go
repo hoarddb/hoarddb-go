@@ -80,10 +80,10 @@ func (b *Bucket) storeField(info BucketInfo, name string) (FieldInfo, error) {
 	field, ok := info.field(name)
 	switch {
 	case !ok:
-		return FieldInfo{}, undeclaredField{fmt.Sprintf("ring: bucket %s declares no field %q. Its store fields are: %s. "+
-			"Add one with 'alter bucket %s in %s { add %s <type> }', or check the spelling", b.where(), name, info.declared(true), b.bucket, b.database, name)}
+		return FieldInfo{}, refuseDeclared(ringwire.CodeFieldType, "bucket %s declares no field %q. Its store fields are: %s. "+
+			"Add one with 'alter bucket %s in %s { add %s <type> }', or check the spelling", b.where(), name, info.declared(true), b.bucket, b.database, name)
 	case !isStoreType(field.Type):
-		return FieldInfo{}, fmt.Errorf("ring: field %q of bucket %s is a %s, not a store. Its store fields are: %s. "+
+		return FieldInfo{}, refuseDeclared(ringwire.CodeFieldType, "field %q of bucket %s is a %s, not a store. Its store fields are: %s. "+
 			"Write a scalar with Insert, Upsert or Doc", name, b.where(), field.Type, info.declared(true))
 	}
 	return field, nil
@@ -109,13 +109,13 @@ func (b *Bucket) vectorField(info BucketInfo, name string) (FieldInfo, error) {
 	field, ok := info.field(name)
 	switch {
 	case !ok:
-		return FieldInfo{}, undeclaredField{fmt.Sprintf("ring: bucket %s declares no field %q. Its vector fields are: %s. "+
-			"Add one with 'alter bucket %s in %s { add %s vector(1536) }', or check the spelling", b.where(), name, info.vectorFields(), b.bucket, b.database, name)}
+		return FieldInfo{}, refuseDeclared(ringwire.CodeFieldType, "bucket %s declares no field %q. Its vector fields are: %s. "+
+			"Add one with 'alter bucket %s in %s { add %s vector(1536) }', or check the spelling", b.where(), name, info.vectorFields(), b.bucket, b.database, name)
 	case isStoreType(field.Type):
-		return FieldInfo{}, fmt.Errorf("ring: field %q of bucket %s is a %s, and NearestAll searches a vector field of the documents. Its vector fields are: %s. "+
+		return FieldInfo{}, refuseDeclared(ringwire.CodeFieldType, "field %q of bucket %s is a %s, and NearestAll searches a vector field of the documents. Its vector fields are: %s. "+
 			"Search one document's store with Bucket.Nearest and the document id", name, b.where(), field.Type, info.vectorFields())
 	case !ringwire.IsVectorWord(field.Type):
-		return FieldInfo{}, fmt.Errorf("ring: field %q of bucket %s is declared %s, and NearestAll searches a field declared vector. Its vector fields are: %s. "+
+		return FieldInfo{}, refuseDeclared(ringwire.CodeFieldType, "field %q of bucket %s is declared %s, and NearestAll searches a field declared vector. Its vector fields are: %s. "+
 			"Declare one and write the vectors to it: 'alter bucket %s in %s { add <NewField> vector(1536) }'", name, b.where(), field.Type, info.vectorFields(), b.bucket, b.database)
 	}
 	return field, nil
@@ -147,18 +147,25 @@ func staleHeader(refusal *Error) bool {
 	return refusal.Code == ringwire.CodeSchemaNotCurrent || staleBucketID(refusal)
 }
 
-// undeclaredField is the refusal to build a request that names a field the cached header does
-// not declare. The header may be older than an alter, so keyed learns it again once before it
-// believes the refusal.
-type undeclaredField struct{ message string }
+// declarationRefusal is the refusal to build a request that the cached header says is wrong: a field the
+// bucket does not declare, or one declared with another type. The header may be older than an alter, or than a
+// drop and a create under the same name, so keyed learns it again once before it believes the refusal.
+type declarationRefusal struct{ refusal *Error }
 
-func (e undeclaredField) Error() string { return e.message }
+func (e *declarationRefusal) Error() string { return e.refusal.Error() }
+
+func (e *declarationRefusal) Unwrap() error { return e.refusal }
+
+// refuseDeclared is refuse for a cause read from the bucket's cached header.
+func refuseDeclared(code ringwire.Code, format string, args ...any) error {
+	return &declarationRefusal{refusal: &Error{Code: code, Message: fmt.Sprintf(format, args...)}}
+}
 
 // keyed sends the request build makes. On SCHEMA_NOT_CURRENT it learns the bucket's
 // header again and sends the request once more under the same request id: the refusal wrote
-// nothing, so the id is still unused. A request that names a field the cached header does not
-// declare also learns the header again, once, because an alter by another client may have
-// added the field since. An unknown-bucket-id refusal does the same once, but
+// nothing, so the id is still unused. A request the cached header says is
+// wrong (declarationRefusal) also learns the header again, once, because another client may have
+// altered the bucket, or dropped and created it, since. An unknown-bucket-id refusal does the same once, but
 // only when the bucket's header really changed (a dropped bucket created again under the
 // same name); an unchanged header means the refusal is true and is returned.
 // With [Options.NoResend] neither refusal is followed by a second send, so the
@@ -180,17 +187,13 @@ func (b *Bucket) keyed(ctx context.Context, options []CallOption, build func(Buc
 	var trail outcomeTrail // spans every callKeyed under this request id
 	for {
 		request, err := build(info)
-		var undeclared undeclaredField
-		if errors.As(err, &undeclared) && !relearned {
+		var doubted *declarationRefusal
+		if errors.As(err, &doubted) && !relearned {
 			relearned = true
 			if info, err = b.client.DescribeBucket(ctx, b.database, b.bucket); err != nil {
-				return ringwire.RingReply{}, fmt.Errorf("refreshing the header of %s after an undeclared field: %w", b.where(), err)
+				return ringwire.RingReply{}, fmt.Errorf("refreshing the header of %s after a field did not match it: %w", b.where(), err)
 			}
 			continue
-		}
-		if errors.As(err, &undeclared) {
-			// Still undeclared after the header was refreshed: the name is wrong, not stale.
-			return ringwire.RingReply{}, &Error{Code: ringwire.CodeFieldType, Message: strings.TrimPrefix(undeclared.message, "ring: ")}
 		}
 		if err != nil {
 			return ringwire.RingReply{}, err
@@ -265,10 +268,10 @@ func (b *Bucket) scalarFields(info BucketInfo, doc Doc) ([]ringwire.FieldOp, err
 		field, ok := info.field(name)
 		switch {
 		case !ok || name == "_id_":
-			return nil, undeclaredField{fmt.Sprintf("ring: bucket %s declares no field %q. Its scalar fields are: %s. "+
-				"Check the spelling; the document id is the id argument, not a field", b.where(), name, info.declared(false))}
+			return nil, refuseDeclared(ringwire.CodeFieldType, "bucket %s declares no field %q. Its scalar fields are: %s. "+
+				"Check the spelling; the document id is the id argument, not a field", b.where(), name, info.declared(false))
 		case isStoreType(field.Type):
-			return nil, fmt.Errorf("ring: field %q of bucket %s is a %s store, so it is not a member of a Doc. "+
+			return nil, refuseDeclared(ringwire.CodeFieldType, "field %q of bucket %s is a %s store, so it is not a member of a Doc. "+
 				"Write to it with Push or Put after the document exists", name, b.where(), field.Type)
 		}
 		typed, err := typedValue(value)

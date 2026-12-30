@@ -26,6 +26,8 @@ import (
 
 	"github.com/hoarddb/hoarddb-bson/bson"
 
+	ringwire "github.com/hoarddb/hoarddb-wire"
+
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 )
 
@@ -549,7 +551,7 @@ func writeDeadline(now time.Time, callerDeadline time.Time) time.Time {
 func (l *link) write(ctx context.Context, frame hoarddbwire.Frame) error {
 	encoded, err := frame.AppendTo(make([]byte, 0, hoarddbwire.HeaderSize+len(frame.Payload)))
 	if err != nil {
-		return &notSentError{cause: fmt.Errorf("ring: the request was not sent: %w. Send it as several smaller requests", err)}
+		return &notSentError{cause: refuse(ringwire.CodeInvalidArgument, "the request was not sent: %w. Send it as several smaller requests", err)}
 	}
 	if err := l.writeLock.LockContext(ctx); err != nil {
 		return &notSentError{cause: fmt.Errorf("ring: the request was not sent: its deadline came while it waited to write to %s: %w", l.addr, err)}

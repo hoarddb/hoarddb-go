@@ -258,12 +258,16 @@ type IndexComponent struct {
 	Desc  bool
 }
 
-// IndexInfo is one ordered index a bucket declares. State is ready, building or conflicted.
+// IndexInfo is one ordered index a bucket declares.
 type IndexInfo struct {
 	ID         uint8
 	Name       string
 	Components []IndexComponent
-	State      string
+	// State is ready, building or conflicted. A List or a CountByIndex by an index that is not ready is refused.
+	State string
+	// Built is how many of the 8192 slots are built while State is building, 0 otherwise. DescribeBucket
+	// fills it in.
+	Built int
 }
 
 // BucketDeclaration is every clause of a bucket to create besides its name.
@@ -378,11 +382,30 @@ type PageRequest struct {
 	// the plain order. A sorted list needs cluster version 9, takes at most 1000 documents a
 	// page, and is not taken with Expand or Snapshot.
 	Sort []SortKey
+	// By names an ordered index of the bucket: List then returns the whole bucket in the index's order,
+	// whichever node answers, and reads only the entries the page holds. A document that lacks a
+	// field of the index has no entry, so it is not returned. Send the same By, Range and Reverse with
+	// the Cursor a page returned. The server refuses By with Sort and with Expand. It is for Bucket.List only.
+	By string
+	// Range bounds the first field of the index By that the filter does not fix; nil bounds nothing.
+	Range *Range
+	// Reverse reads the index By backwards.
+	Reverse bool
 	// Expand names the far buckets a bucket List brings the documents of; see ExpandRequest.
 	Expand []ExpandRequest
 	// Local lets a ready copy on the node answer the expanded reads (a stale read the caller
 	// accepts); the page says which side answered in Served.
 	Local bool
+}
+
+// Range bounds one field of an ordered index in a List or a CountByIndex that names the index: the first
+// field of the index that the filter does not fix with an equality. From and To are the inclusive ends
+// in the field's declared order, nil for an open end; Prefix instead takes every value of a string
+// field that begins with it.
+type Range struct {
+	Field    string
+	From, To any
+	Prefix   string
 }
 
 // ExpandRequest names one expansion of a list or a get: the documents a reference points at,
@@ -451,6 +474,10 @@ type EntryPage struct {
 	ExpandFiltered int
 	// Served is "local" or "owner" for an expanded page, empty otherwise.
 	Served string
+	// FilteredAfterIndex names, for a List with By, the fields of the filter the index did not bound: the
+	// server applied them to the documents it read, so the page cost more than its length. Empty when
+	// the index bounded every field.
+	FilteredAfterIndex []string
 }
 
 // Lease is what a claim returned: the lease id and the messages it holds.

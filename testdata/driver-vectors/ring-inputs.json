@@ -9,14 +9,14 @@
     "An intent is a request a typed API can form and hoarddb-wire refuses; refused.message is the codec's own text, which ringvec and decode-reply print unchanged. A server-canonical refusal is bytes no typed API can produce (a reordered member, a widened integer, a written default, an extra member, a truncated body or a trailing byte), so it carries no input. An undecodable_request is an exchange whose request the server refuses whole (a lying or truncated frame), which no typed API produces either. An awaiting_codec row is an exchange for a command this module does not encode yet: it is held and counted until the codec lands, and then it becomes an input."
   ],
   "counts": {
-    "inputs": 234,
-    "intents": 19,
+    "inputs": 246,
+    "intents": 21,
     "held": {
-      "awaiting_codec": 14,
+      "awaiting_codec": 5,
       "no_request_codec": 9,
       "not_a_ring_request": 3,
       "reply_or_error_direction": 28,
-      "server_canonical": 68,
+      "server_canonical": 66,
       "undecodable_request": 11
     }
   },
@@ -8380,6 +8380,86 @@
       }
     },
     {
+      "row": "ring list: by a global index",
+      "opcode": 218,
+      "opcode_name": "RING_LIST",
+      "payload_hex": "590000000264617461626173650007000000736f6369616c00026275636b65740007000000466f6c6c6f77000366696c746572001000000002546f000300000075310000026279000c000000466f6c6c6f776572734f660000",
+      "input": {
+        "opcode": 218,
+        "list": {
+          "database": "social",
+          "bucket": "Follow",
+          "filter": {
+            "To": "u1"
+          },
+          "by": "FollowersOf"
+        }
+      }
+    },
+    {
+      "row": "ring list: by a global index, a range, in reverse, one page",
+      "opcode": 218,
+      "opcode_name": "RING_LIST",
+      "payload_hex": "9d0000000264617461626173650007000000736f6369616c00026275636b65740007000000466f6c6c6f77000366696c746572001000000002546f000300000075310000026279000c000000466f6c6c6f776572734f66000372616e67650028000000034174001f0000001266726f6d00010000000000000012746f000900000000000000000008726576657273650001106c696d6974000100000000",
+      "input": {
+        "opcode": 218,
+        "list": {
+          "database": "social",
+          "bucket": "Follow",
+          "filter": {
+            "To": "u1"
+          },
+          "by": "FollowersOf",
+          "range": {
+            "At": {
+              "from": {
+                "$numberLong": "1"
+              },
+              "to": {
+                "$numberLong": "9"
+              }
+            }
+          },
+          "reverse": true,
+          "limit": 1
+        }
+      }
+    },
+    {
+      "row": "ring list: every bucket of a global index",
+      "opcode": 218,
+      "opcode_name": "RING_LIST",
+      "payload_hex": "530000000264617461626173650007000000736f6369616c00026275636b65740001000000000366696c746572001000000002546f000300000075310000026279000c000000466f6c6c6f776572734f660000",
+      "input": {
+        "opcode": 218,
+        "list": {
+          "database": "social",
+          "bucket": "",
+          "filter": {
+            "To": "u1"
+          },
+          "by": "FollowersOf"
+        }
+      }
+    },
+    {
+      "row": "ring count: by a global index",
+      "opcode": 219,
+      "opcode_name": "RING_COUNT",
+      "payload_hex": "590000000264617461626173650007000000736f6369616c00026275636b65740007000000466f6c6c6f77000366696c746572001000000002546f000300000075310000026279000c000000466f6c6c6f776572734f660000",
+      "input": {
+        "opcode": 219,
+        "count": {
+          "database": "social",
+          "bucket": "Follow",
+          "filter": {
+            "To": "u1"
+          },
+          "by": "FollowersOf"
+        }
+      }
+    },
+    {
       "row": "ring keyed: insert into an indexed bucket, index applied",
       "opcode": 220,
       "opcode_name": "RING_KEYED",
@@ -8430,6 +8510,46 @@
             {
               "id": 2,
               "value_hex": "0203000000753100"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "row": "ring admin: create a global index",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "fd00000002636d6400140000006372656174655f676c6f62616c5f696e646578000264617461626173650007000000736f6369616c00026e616d65000c000000466f6c6c6f776572734f6600046b696e647300a90000000330004e000000026275636b65740007000000466f6c6c6f7700046669656c6473001900000002300003000000546f0002310003000000417400000464657363000f00000002300003000000417400000003310050000000026275636b657400050000004c696b6500046669656c6473001d000000023000070000005461726765740002310003000000417400000464657363000f0000000230000300000041740000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "create_global_index",
+          "database": "social",
+          "name": "FollowersOf",
+          "kinds": [
+            {
+              "bucket": "Follow",
+              "components": [
+                {
+                  "field": "To"
+                },
+                {
+                  "field": "At",
+                  "desc": true
+                }
+              ]
+            },
+            {
+              "bucket": "Like",
+              "components": [
+                {
+                  "field": "Target"
+                },
+                {
+                  "field": "At",
+                  "desc": true
+                }
+              ]
             }
           ]
         }
@@ -8516,6 +8636,71 @@
             "field": "",
             "vector_hex": "0000803f00000000"
           }
+        }
+      }
+    },
+    {
+      "row": "ring admin: join_token",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "1900000002636d64000b0000006a6f696e5f746f6b656e0000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join_token"
+        }
+      }
+    },
+    {
+      "row": "ring admin: join_token for a witness",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3800000002636d64000b0000006a6f696e5f746f6b656e00087769746e65737300011274746c5f7365636f6e647300080700000000000000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join_token",
+          "witness": true,
+          "ttl_seconds": 1800
+        }
+      }
+    },
+    {
+      "row": "ring admin: list the join tokens",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2000000002636d64000b0000006a6f696e5f746f6b656e00086c697374000100",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join_token",
+          "list": true
+        }
+      }
+    },
+    {
+      "row": "ring admin: revoke a join token",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3600000002636d64000b0000006a6f696e5f746f6b656e00027265766f6b650011000000336231663063396532643761366235630000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join_token",
+          "revoke": "3b1f0c9e2d7a6b5c"
+        }
+      }
+    },
+    {
+      "row": "ring admin: replace_node for a join token",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2f00000002636d64000d0000007265706c6163655f6e6f646500026e6f64655f696400070000006e6f64652d620000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "replace_node",
+          "node_id": "node-b"
         }
       }
     },
@@ -8660,6 +8845,33 @@
           "cmd": "describe_bucket",
           "database": "app",
           "bucket": "Member"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a bucket whose ordered index is building",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "4300000002636d64001000000064657363726962655f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d6265720000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_bucket",
+          "database": "app",
+          "bucket": "Member"
+        }
+      }
+    },
+    {
+      "row": "ring admin: describe a database that is retiring copies",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3200000002636d64001200000064657363726962655f64617461626173650002646174616261736500040000006170700000",
+      "input": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "describe_database",
+          "database": "app"
         }
       }
     }
@@ -8847,7 +9059,7 @@
       "refused": {
         "code": 4,
         "name": "INVALID_ARGUMENT",
-        "message": "cmd \"no_such_command\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, alter_cluster, show_cluster_settings, show_members, join, promote, leave, remove_node, replace_node, create_user, alter_user, drop_user, grant_role, revoke_role, show_users, describe_user, sync_database, drop_database, dump_open, dump_keepalive or dump_close"
+        "message": "cmd \"no_such_command\" is not an admin command. Send one of create_database, create_bucket, alter_bucket, drop_bucket, describe_bucket, show_buckets, show_databases, describe_database, describe_node, alter_database, seeding_status, seeding_retry, seeding_forget, upgrade_status, finalize, alter_cluster, show_cluster_settings, show_members, join, promote, leave, remove_node, replace_node, join_token, create_user, alter_user, drop_user, grant_role, revoke_role, show_users, describe_user, sync_database, drop_database, dump_open, dump_keepalive, dump_close or create_global_index"
       }
     },
     {
@@ -9081,6 +9293,43 @@
         "code": 4,
         "name": "INVALID_ARGUMENT",
         "message": "key 0 of 1 asks for expand. A get-many does not expand; use GetExpanded for one document, or StoreListExpanded to read a page with the documents its keys name"
+      }
+    },
+    {
+      "row": "ring admin refused: a join_token that lasts a week",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "2e00000002636d64000b0000006a6f696e5f746f6b656e001274746c5f7365636f6e647300803a09000000000000",
+      "intent": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join_token",
+          "ttl_seconds": 604800
+        }
+      },
+      "refused": {
+        "code": 4,
+        "name": "INVALID_ARGUMENT",
+        "message": "join_token ttl_seconds is 604800 and a join token lasts 1 minute to 24 hours (60 to 86400 seconds). Send a number of seconds in that range, or leave ttl_seconds out for the default of 1 hour"
+      }
+    },
+    {
+      "row": "ring admin refused: a join_token that both lists and revokes",
+      "opcode": 221,
+      "opcode_name": "RING_ADMIN",
+      "payload_hex": "3d00000002636d64000b0000006a6f696e5f746f6b656e00086c6973740001027265766f6b650011000000336231663063396532643761366235630000",
+      "intent": {
+        "opcode": 221,
+        "admin": {
+          "cmd": "join_token",
+          "list": true,
+          "revoke": "3b1f0c9e2d7a6b5c"
+        }
+      },
+      "refused": {
+        "code": 4,
+        "name": "INVALID_ARGUMENT",
+        "message": "join_token does one thing at a time: a new token (witness, ttl_seconds), list, or revoke. Send one of them"
       }
     }
   ]

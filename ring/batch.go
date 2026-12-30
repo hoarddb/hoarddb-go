@@ -101,14 +101,14 @@ func (batch *Batch) Len() int { return len(batch.ops) }
 // returns an empty reply: the answer comes with Send.
 func (batch *Batch) queue(ctx context.Context, bucket *Bucket, options []CallOption, build func(BucketInfo) (ringwire.RingKeyedRequest, error)) (ringwire.RingReply, error) {
 	if config := newCallConfig(options); config.hasRequestID || config.deadlineMs != 0 {
-		return ringwire.RingReply{}, errors.New("ring: a queued operation takes no WithRequestID or WithWriteDeadline: they belong to the whole batch. Pass them to Batch.Send")
+		return ringwire.RingReply{}, refuse(ringwire.CodeInvalidArgument, "a queued operation takes no WithRequestID or WithWriteDeadline: they belong to the whole batch. Pass them to Batch.Send")
 	}
 	request, err := batch.buildOne(ctx, bucket, build, false)
 	if err != nil {
 		return ringwire.RingReply{}, err
 	}
 	if request.Read != nil {
-		return ringwire.RingReply{}, fmt.Errorf("ring: a batch carries writes only, and this is a read of %s. Make the read on a Bucket that was not made with In", bucket.where())
+		return ringwire.RingReply{}, refuse(ringwire.CodeInvalidArgument, "a batch carries writes only, and this is a read of %s. Make the read on a Bucket that was not made with In", bucket.where())
 	}
 	queued := batchedOp{bucket: bucket, build: build}
 	if len(request.Op.EncID) > 0 {
@@ -132,8 +132,8 @@ func (batch *Batch) buildOne(ctx context.Context, bucket *Bucket, build func(Buc
 		return ringwire.RingKeyedRequest{}, err
 	}
 	request, err := build(info)
-	var undeclared undeclaredField
-	if errors.As(err, &undeclared) && !refresh {
+	var doubted *declarationRefusal
+	if errors.As(err, &doubted) && !refresh {
 		return batch.buildOne(ctx, bucket, build, true)
 	}
 	return request, err
@@ -241,7 +241,7 @@ func (batch *Batch) Send(ctx context.Context, options ...CallOption) (BatchResul
 func (batch *Batch) plan(ctx context.Context, config callConfig) ([]ringwire.Op, error) {
 	var built []ringwire.Op
 	if batch.hasID && config.hasRequestID && config.requestID != batch.id {
-		return nil, fmt.Errorf("ring: this Batch was already sent under request id %x, and a resend must go out under that id for the server to de-duplicate it, "+
+		return nil, refuse(ringwire.CodeInvalidArgument, "this Batch was already sent under request id %x, and a resend must go out under that id for the server to de-duplicate it, "+
 			"so WithRequestID %x is refused. Send again with that id or none, or start a new Batch", batch.id, config.requestID)
 	}
 	frames, pinned := batch.frames, batch.pinned || config.hasRequestID
@@ -264,7 +264,7 @@ func (batch *Batch) plan(ctx context.Context, config callConfig) ([]ringwire.Op,
 		}
 	}
 	if len(frames) > 1 && pinned {
-		return nil, fmt.Errorf("ring: WithRequestID names one frame, and this batch of %d operations needs %d frames on %d nodes (a frame carries at most %d operations "+
+		return nil, refuse(ringwire.CodeInvalidArgument, "WithRequestID names one frame, and this batch of %d operations needs %d frames on %d nodes (a frame carries at most %d operations "+
 			"and one node's), so each needs an id of its own. Send at most %d of one owner's operations per Batch, or drop WithRequestID",
 			len(batch.ops), len(frames), distinctPools(frames), batchFrameOps, batchFrameOps)
 	}

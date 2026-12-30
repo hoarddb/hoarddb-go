@@ -79,7 +79,7 @@ func (b *Bucket) Peek(ctx context.Context, id, field string, count int) ([]bson.
 // elements. A fifoStore or lifoStore has no keys.
 func (b *Bucket) PeekKeyed(ctx context.Context, id, field string, count int) (ElementPage, error) {
 	if count < 1 || count > maxPeekCount {
-		return ElementPage{}, fmt.Errorf("ring: Peek asks for %d elements; ask for 1 to %d (to read more, page with StoreList)", count, maxPeekCount)
+		return ElementPage{}, refuse(ringwire.CodeInvalidArgument, "Peek asks for %d elements; ask for 1 to %d (to read more, page with StoreList)", count, maxPeekCount)
 	}
 	reply, err := b.storeRead(ctx, id, field, ringwire.RingClassPeek, func(read *ringwire.RingRead) { read.Limit = uint16(count) })
 	if err != nil {
@@ -93,7 +93,7 @@ func (b *Bucket) PeekKeyed(ctx context.Context, id, field string, count int) (El
 // [ErrNotFound].
 func (b *Bucket) StoreGet(ctx context.Context, id, field, key string) (bson.Raw, error) {
 	if len(key) < 1 || len(key) > maxElementKey {
-		return nil, fmt.Errorf("ring: StoreGet of field %q reads a key of 1 to %d bytes and this one is %d", field, maxElementKey, len(key))
+		return nil, refuse(ringwire.CodeInvalidArgument, "StoreGet of field %q reads a key of 1 to %d bytes and this one is %d", field, maxElementKey, len(key))
 	}
 	reply, err := b.storeRead(ctx, id, field, ringwire.RingClassStoreGet, func(read *ringwire.RingRead) { read.Key = key })
 	if err != nil {
@@ -117,7 +117,7 @@ func (b *Bucket) StoreList(ctx context.Context, id, field string, limit int, aft
 		limit = defaultPageLimit
 	}
 	if limit < 1 || limit > 1000 {
-		return ElementPage{}, fmt.Errorf("ring: StoreList asks for %d elements; ask for 1 to 1000", limit)
+		return ElementPage{}, refuse(ringwire.CodeInvalidArgument, "StoreList asks for %d elements; ask for 1 to 1000", limit)
 	}
 	reply, err := b.storeRead(ctx, id, field, ringwire.RingClassStoreList, func(read *ringwire.RingRead) {
 		read.Limit, read.After = uint16(limit), after
@@ -139,7 +139,7 @@ func (b *Bucket) StoreListExpanded(ctx context.Context, id, field string, limit 
 		limit = defaultPageLimit
 	}
 	if limit < 1 || limit > 1000 {
-		return ElementPage{}, fmt.Errorf("ring: StoreListExpanded asks for %d elements; ask for 1 to 1000", limit)
+		return ElementPage{}, refuse(ringwire.CodeInvalidArgument, "StoreListExpanded asks for %d elements; ask for 1 to 1000", limit)
 	}
 	var requests []ExpandRequest
 	if expand != nil {
@@ -166,7 +166,7 @@ func (b *Bucket) StoreCount(ctx context.Context, id, field string) (int64, error
 		return 0, err
 	}
 	if reply.Count == nil {
-		return 0, fmt.Errorf("ring: the server answered a store count of %s without a count", field)
+		return 0, unreadable("the server answered a store count of %s without a count", field)
 	}
 	return *reply.Count, nil
 }
@@ -205,7 +205,7 @@ func (b *Bucket) leaseOp(ctx context.Context, id, field string, options []CallOp
 // A store with nothing to lease gives a zero lease id and no elements.
 func (b *Bucket) Claim(ctx context.Context, id, field string, count int, options ...CallOption) (Lease, error) {
 	if count < 1 || count > 65535 {
-		return Lease{}, fmt.Errorf("ring: Claim asks for %d messages; ask for 1 to 65535 (the server's own ceiling applies)", count)
+		return Lease{}, refuse(ringwire.CodeInvalidArgument, "Claim asks for %d messages; ask for 1 to 65535 (the server's own ceiling applies)", count)
 	}
 	reply, err := b.leaseOp(ctx, id, field, options, func(op *ringwire.Op) { op.Class, op.Count = ringwire.OpClaim, uint16(count) })
 	if err != nil {
@@ -250,7 +250,7 @@ func (b *Bucket) Nearest(ctx context.Context, id, field string, query NearestQue
 		return NearestResult{}, err
 	}
 	if query.Filter != nil {
-		return NearestResult{}, fmt.Errorf("ring: Nearest searches the store of one document, %q, and takes no Filter. Drop Filter, or call NearestAll to search a vector field across the documents the filter matches", id)
+		return NearestResult{}, refuse(ringwire.CodeInvalidArgument, "Nearest searches the store of one document, %q, and takes no Filter. Drop Filter, or call NearestAll to search a vector field across the documents the filter matches", id)
 	}
 	element := query.Field
 	if element == "" {
@@ -284,11 +284,11 @@ func (b *Bucket) NearestAll(ctx context.Context, field string, query NearestQuer
 		return NearestResult{}, err
 	}
 	if query.Field != "" {
-		return NearestResult{}, fmt.Errorf("ring: NearestAll searches field %s of the documents and names no element field; drop Field %q. To search the elements of one document's store, call Bucket.Nearest with the document id", field, query.Field)
+		return NearestResult{}, refuse(ringwire.CodeInvalidArgument, "NearestAll searches field %s of the documents and names no element field; drop Field %q. To search the elements of one document's store, call Bucket.Nearest with the document id", field, query.Field)
 	}
 	filter, err := filterBytes(query.Filter)
 	if err != nil {
-		return NearestResult{}, fmt.Errorf("ring: the NearestAll filter is one document of equality matches such as bson.D{{Key: \"Lang\", Value: \"en\"}}: %w", err)
+		return NearestResult{}, refuse(ringwire.CodeInvalidArgument, "the NearestAll filter is one document of equality matches such as bson.D{{Key: \"Lang\", Value: \"en\"}}: %w", err)
 	}
 	reply, err := b.keyed(ctx, nil, func(info BucketInfo) (ringwire.RingKeyedRequest, error) {
 		declared, err := b.vectorField(info, field)
@@ -312,10 +312,10 @@ func (b *Bucket) NearestAll(ctx context.Context, field string, query NearestQuer
 // read as one: no counts, or fewer scores than elements.
 func nearestResultOf(field string, reply ringwire.RingReply) (NearestResult, error) {
 	if reply.Scanned == nil || reply.Skipped == nil {
-		return NearestResult{}, fmt.Errorf("ring: the server answered a nearest of %s without scanned and skipped", field)
+		return NearestResult{}, unreadable("the server answered a nearest of %s without scanned and skipped", field)
 	}
 	if len(reply.Scores) != len(reply.Elements) {
-		return NearestResult{}, fmt.Errorf("ring: the server answered a nearest without a score per element (%d elements, %d scores)", len(reply.Elements), len(reply.Scores))
+		return NearestResult{}, unreadable("the server answered a nearest without a score per element (%d elements, %d scores)", len(reply.Elements), len(reply.Scores))
 	}
 	return NearestResult{
 		Elements: rawList(reply.Elements),
@@ -334,7 +334,7 @@ func resolveNearest(method string, query NearestQuery) (k int, metric byte, err 
 		k = 10
 	}
 	if k < 1 || k > maxPeekCount {
-		return 0, 0, fmt.Errorf("ring: %s asks for k %d; ask for 1 to %d", method, query.K, maxPeekCount)
+		return 0, 0, refuse(ringwire.CodeInvalidArgument, "%s asks for k %d; ask for 1 to %d", method, query.K, maxPeekCount)
 	}
 	switch query.Metric {
 	case "", "cosine":
@@ -344,10 +344,10 @@ func resolveNearest(method string, query NearestQuery) (k int, metric byte, err 
 	case "l2":
 		metric = ringwire.RingMetricL2
 	default:
-		return 0, 0, fmt.Errorf("ring: %s metric %q is not cosine, dot or l2", method, query.Metric)
+		return 0, 0, refuse(ringwire.CodeInvalidArgument, "%s metric %q is not cosine, dot or l2", method, query.Metric)
 	}
 	if size := len(query.Vector); size < 4 || size > maxNearestVector || size%4 != 0 {
-		return 0, 0, fmt.Errorf("ring: %s vector is %d bytes; send 4 to %d bytes, a multiple of 4 (ring.Vector writes them from float32 values)", method, size, maxNearestVector)
+		return 0, 0, refuse(ringwire.CodeInvalidArgument, "%s vector is %d bytes; send 4 to %d bytes, a multiple of 4 (ring.Vector writes them from float32 values)", method, size, maxNearestVector)
 	}
 	return k, metric, nil
 }

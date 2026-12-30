@@ -34,7 +34,11 @@ var ErrNotFound = errors.New("ring: not found")
 // many as it admits (HOARDDB_TCP_MAX_CONNS_PER_IP, 64 by default). The message names the fix.
 var ErrTooManyConnections = errors.New("ring: too many connections from this host")
 
-// Error is a refusal from the server: the ring code and the message, which names the fix.
+// Error is a refusal: the ring code and the message, which names the fix. The server sends most of them.
+// This client makes the rest itself, before it sends anything, when it can see that the request is wrong: a
+// field the bucket does not declare (FIELD_TYPE), or an argument no server takes (INVALID_ARGUMENT). The code
+// is the one the server gives for the same mistake, so a program needs one test for both.
+//
 // Detail is set for the codes that define one (NOT_OWNER, STALE_EPOCH, OWNER_DOWN,
 // NO_QUORUM, LEASE_LAPSED, RF_UNSUPPORTED, and NOT_FOUND of an expired document).
 type Error struct {
@@ -54,10 +58,26 @@ type Error struct {
 	// The word describes the one frame it came on. A call that sent its request more than once
 	// reports the least certain word of all its sends (unknown over applied over not_applied).
 	Outcome ringwire.WriteOutcome
+	// cause is the error behind a refusal this client made, or nil.
+	cause error
+}
+
+// refuse is the refusal of a request this client did not send because it is wrong. The format takes %w.
+func refuse(code ringwire.Code, format string, args ...any) error {
+	text := fmt.Errorf(format, args...)
+	return &Error{Code: code, Message: text.Error(), cause: errors.Unwrap(text)}
+}
+
+// unreadable is the error of an answer that arrived and that this client cannot use.
+func unreadable(format string, args ...any) error {
+	return &unreadableReply{cause: fmt.Errorf("ring: "+format, args...)}
 }
 
 // Error returns the code and message.
 func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
+
+// Unwrap returns the error behind a refusal this client made, and nil for a refusal from the server.
+func (e *Error) Unwrap() error { return e.cause }
 
 // Is makes errors.Is(err, ErrNotFound) true for the server's NOT_FOUND.
 func (e *Error) Is(target error) bool {

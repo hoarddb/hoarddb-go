@@ -29763,6 +29763,8 @@
           "node_id",
           "pending",
           "pending_more",
+          "documents",
+          "recreated",
           "indexes[].name",
           "indexes[].state",
           "indexes[].buckets",
@@ -29887,6 +29889,8 @@
           "node_id",
           "pending",
           "pending_more",
+          "documents",
+          "recreated",
           "indexes[].name",
           "indexes[].state",
           "indexes[].buckets",
@@ -30002,6 +30006,126 @@
           "node_id",
           "pending",
           "pending_more",
+          "documents",
+          "recreated",
+          "indexes[].name",
+          "indexes[].state",
+          "indexes[].buckets",
+          "more",
+          "cursor"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: check a global index",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "check_global_index reads the documents of a ready index's buckets and writes the entries that are missing. documents and recreated count this call alone. A call whose time ran out answers more and a cursor of at most 2,081 bytes; send the command again with that cursor, to any node, until a reply comes without more. The cursor is opaque.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d763100002590",
+        "payload_json": {
+          "cmd": "check_global_index",
+          "database": "social",
+          "name": "FollowersOf",
+          "cursor": {
+            "$binary": {
+              "base64": "AQID",
+              "subType": "00"
+            }
+          }
+        },
+        "payload_hex": "5c00000002636d640013000000636865636b5f676c6f62616c5f696e646578000264617461626173650007000000736f6369616c00026e616d65000c000000466f6c6c6f776572734f660005637572736f7200030000000001020300",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d763100002590",
+        "payload_hex": "7400000002636d640013000000636865636b5f676c6f62616c5f696e64657800026e616d65000c000000466f6c6c6f776572734f660012646f63756d656e747300000500000000000012726563726561746564000200000000000000086d6f7265000105637572736f7200030000000001020400",
+        "payload_json": {
+          "cmd": "check_global_index",
+          "name": "FollowersOf",
+          "documents": {
+            "$numberLong": "1280"
+          },
+          "recreated": {
+            "$numberLong": "2"
+          },
+          "more": true,
+          "cursor": {
+            "$binary": {
+              "base64": "AQIE",
+              "subType": "00"
+            }
+          }
+        },
+        "fields": [
+          "cmd",
+          "name",
+          "state",
+          "kinds[].bucket",
+          "kinds[].fields",
+          "kinds[].desc",
+          "node_id",
+          "pending",
+          "pending_more",
+          "documents",
+          "recreated",
           "indexes[].name",
           "indexes[].state",
           "indexes[].buckets",
@@ -30024,7 +30148,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d763100002590",
+        "request_id_hex": "766563746f722d69642d763100002592",
         "payload_json": {
           "cmd": "drop_global_index",
           "database": "social",
@@ -30084,7 +30208,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d763100002590",
+        "request_id_hex": "766563746f722d69642d763100002592",
         "payload_hex": "4900000002636d64001200000064726f705f676c6f62616c5f696e64657800026e616d65000c000000466f6c6c6f776572734f6600027374617465000800000064726f707065640000",
         "payload_json": {
           "cmd": "drop_global_index",
@@ -30101,6 +30225,8 @@
           "node_id",
           "pending",
           "pending_more",
+          "documents",
+          "recreated",
           "indexes[].name",
           "indexes[].state",
           "indexes[].buckets",
@@ -30123,7 +30249,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d763100002592",
+        "request_id_hex": "766563746f722d69642d763100002594",
         "payload_json": {
           "cmd": "drop_global_index",
           "database": "social",
@@ -30183,7 +30309,7 @@
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
-        "request_id_hex": "766563746f722d69642d763100002592",
+        "request_id_hex": "766563746f722d69642d763100002594",
         "payload_hex": "f900000010636f64650004000000026d65737361676500dd00000064726f7020676c6f62616c20696e646578206e656564732074686520696e6465782773206e616d6520747970656420616761696e2c20616e642074686520636f6e6669726d2073656e742069732022466f6c6c6f77657273222e204e6f7468696e67207761732064726f707065642e2052756e202764726f7020676c6f62616c20696e64657820466f6c6c6f776572734f6620696e20736f6369616c272066726f6d20746865207368656c6c2c2077686963682073656e64732069742c206f72207061737320636f6e6669726d3a2022466f6c6c6f776572734f66220000",
         "payload_json": {
           "code": {
@@ -30219,14 +30345,14 @@
       "request": {
         "opcode": 220,
         "opcode_name": "RING_KEYED",
-        "request_id_hex": "766563746f722d69642d763100002594",
+        "request_id_hex": "766563746f722d69642d763100002596",
         "payload_hex": "00000000000000040000000000000009000013888a1f4a2c9b7de300170000000000000001000000000000000100000000000000000000000000000000000004010200000c0000803f000000000000000000000000",
         "allowed_fields": []
       },
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d763100002594",
+        "request_id_hex": "766563746f722d69642d763100002596",
         "payload_hex": "3101000008666f756e64000104656c656d656e747300bb000000053000520000000052000000025f69645f0003000000613100025469746c65000c00000054656120617420686f6d6500024c616e670003000000656e0005456d62656464696e67000c000000000000803f000000000000000000053100540000000054000000025f69645f0003000000613700025469746c65000e000000436f66666565206162726f616400024c616e670003000000656e0005456d62656464696e67000c000000009a99193fcdcc4c3f0000000000000473636f726573001b000000013000000000000000f03f013100000000403333e33f00107363616e6e6564000500000010736b697070656400010000001265706f63680004000000000000001273746174655f73657100090000000000000000",
         "payload_json": {
           "found": true,
@@ -30315,14 +30441,14 @@
       "request": {
         "opcode": 220,
         "opcode_name": "RING_KEYED",
-        "request_id_hex": "766563746f722d69642d763100002596",
+        "request_id_hex": "766563746f722d69642d763100002598",
         "payload_hex": "00000000000000040000000000000009000013888a1f4a2c9b7de300170000000000000001000000000000000100000000000000000000000000000000000004010200000c0000803f00000000000000000000001212000000024c616e670003000000656e0000",
         "allowed_fields": []
       },
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d763100002596",
+        "request_id_hex": "766563746f722d69642d763100002598",
         "payload_hex": "3101000008666f756e64000104656c656d656e747300bb000000053000520000000052000000025f69645f0003000000613100025469746c65000c00000054656120617420686f6d6500024c616e670003000000656e0005456d62656464696e67000c000000000000803f000000000000000000053100540000000054000000025f69645f0003000000613700025469746c65000e000000436f66666565206162726f616400024c616e670003000000656e0005456d62656464696e67000c000000009a99193fcdcc4c3f0000000000000473636f726573001b000000013000000000000000f03f013100000000403333e33f00107363616e6e6564000300000010736b697070656400000000001265706f63680004000000000000001273746174655f73657100090000000000000000",
         "payload_json": {
           "found": true,
@@ -30411,14 +30537,14 @@
       "request": {
         "opcode": 220,
         "opcode_name": "RING_KEYED",
-        "request_id_hex": "766563746f722d69642d763100002598",
+        "request_id_hex": "766563746f722d69642d76310000259a",
         "payload_hex": "00000000000000040000000000000009000013888a1f4a2c9b7de30017000000000000000100000000000000010000000000000000000000000000000000000401020000080000803f0000000000000000",
         "allowed_fields": []
       },
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
-        "request_id_hex": "766563746f722d69642d763100002598",
+        "request_id_hex": "766563746f722d69642d76310000259a",
         "payload_hex": "ea00000010636f64650004000000026d65737361676500ce0000004669656c642022456d62656464696e672220696e206275636b6574202241727469636c65222028646174616261736520226170702229206973206465636c6172656420766563746f722833292c20616e642074686520717565727920766563746f7220686f6c647320322076616c7565732e2053656e642033206c6974746c652d656e6469616e20666c6f617433322076616c75657320283132206279746573292c20656d62656464656420627920746865206d6f64656c20746861742077726f746520746865206669656c640000",
         "payload_json": {
           "code": {
@@ -30456,7 +30582,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d76310000259a",
+        "request_id_hex": "766563746f722d69642d76310000259c",
         "payload_json": {
           "cmd": "join_token"
         },
@@ -30513,7 +30639,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d76310000259a",
+        "request_id_hex": "766563746f722d69642d76310000259c",
         "payload_hex": "3d01000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c7400f60000004a6f696e20746f6b656e20336231663063396532643761366235632061646d69747320612064617461206e6f6465206f6e63652c20756e74696c20323032372d30312d31352030393a30303a3030205554432e20537461727420746865206e6577206e6f646520776974682074686973206c696e653a0a686f61726464622d736572766572202d2d6a6f696e20686462312d41547366444a3474656d746341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414161306e6745414554626d396b5a5331684c6d563459573177624755364e44517a4d333369796f590000",
         "payload_json": {
           "cmd": "join_token",
@@ -30547,7 +30673,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d76310000259c",
+        "request_id_hex": "766563746f722d69642d76310000259e",
         "payload_json": {
           "cmd": "join_token",
           "witness": true,
@@ -30608,7 +30734,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d76310000259c",
+        "request_id_hex": "766563746f722d69642d76310000259e",
         "payload_hex": "3b01000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c7400f40000004a6f696e20746f6b656e20336231663063396532643761366235632061646d6974732061207769746e657373206f6e63652c20756e74696c20323032372d30312d31352030393a30303a3030205554432e20537461727420746865206e6577206e6f646520776974682074686973206c696e653a0a686f61726464622d736572766572202d2d6a6f696e20686462312d41547366444a3474656d746341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414161306e6745414554626d396b5a5331684c6d563459573177624755364e44517a4d333369796f590000",
         "payload_json": {
           "cmd": "join_token",
@@ -30642,7 +30768,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d76310000259e",
+        "request_id_hex": "766563746f722d69642d7631000025a0",
         "payload_json": {
           "cmd": "join_token",
           "list": true
@@ -30700,7 +30826,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d76310000259e",
+        "request_id_hex": "766563746f722d69642d7631000025a0",
         "payload_hex": "d800000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c740091000000494420202020202020202020202020202020524f4c4520202020205245504c414345532020202020204558504952455320202020202020202020202020202020202053544154450a3362316630633965326437613662356320206461746120202020202d20202020202020202020202020323032372d30312d31352030393a30303a3030205554432020756e757365640000",
         "payload_json": {
           "cmd": "join_token",
@@ -30734,7 +30860,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025a0",
+        "request_id_hex": "766563746f722d69642d7631000025a2",
         "payload_json": {
           "cmd": "join_token",
           "revoke": "3b1f0c9e2d7a6b5c"
@@ -30792,7 +30918,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025a0",
+        "request_id_hex": "766563746f722d69642d7631000025a2",
         "payload_hex": "a800000002636d64000b0000006a6f696e5f746f6b656e001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c74006100000043616e63656c6c6564206a6f696e20746f6b656e20336231663063396532643761366235633a206e6f206e6f64652063616e206a6f696e20776974682069742e2052756e20276a6f696e2d746f6b656e2720666f722061206e6577206f6e652e0000",
         "payload_json": {
           "cmd": "join_token",
@@ -30826,7 +30952,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025a2",
+        "request_id_hex": "766563746f722d69642d7631000025a4",
         "payload_json": {
           "cmd": "replace_node",
           "node_id": "node-b"
@@ -30884,7 +31010,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025a2",
+        "request_id_hex": "766563746f722d69642d7631000025a4",
         "payload_hex": "6a01000002636d64000d0000007265706c6163655f6e6f6465001265706f63680002000000000000001273746174655f73657100090000000000000002726573756c7400210100004a6f696e20746f6b656e2033623166306339653264376136623563207265706c61636573206e6f64652d62206f6e63652c20756e74696c20323032372d30312d31352030393a30303a3030205554432e205374617274206e6f64652d6220616761696e207769746820697473206e6f646520696420616e6420616e20656d7074792072696e67206469726563746f72792c20776974682074686973206c696e653a0a686f61726464622d736572766572202d2d6a6f696e20686462312d41547366444a3474656d746341414141414141414141414141414141414141414141414141414141414141414141414141414141414141414141414161306e6745414554626d396b5a5331684c6d563459573177624755364e44517a4d333369796f590000",
         "payload_json": {
           "cmd": "replace_node",
@@ -30918,7 +31044,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025a4",
+        "request_id_hex": "766563746f722d69642d7631000025a6",
         "payload_json": {
           "cmd": "join",
           "node_id": "node-b",
@@ -30978,7 +31104,7 @@
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
-        "request_id_hex": "766563746f722d69642d7631000025a4",
+        "request_id_hex": "766563746f722d69642d7631000025a6",
         "payload_hex": "9e00000010636f64650004000000026d6573736167650082000000276a6f696e203c6e6f64653e403c616464723e2720776173207265706c6163656420627920746865206a6f696e20746f6b656e2e2052756e20276a6f696e2d746f6b656e27206f6e2061206d656d62657220616e6420737461727420746865206e6577206e6f6465207769746820746865206c696e65206974207072696e74732e0000",
         "payload_json": {
           "code": {
@@ -31014,7 +31140,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025a6",
+        "request_id_hex": "766563746f722d69642d7631000025a8",
         "payload_json": {
           "cmd": "replace_node",
           "node_id": "node-b",
@@ -31074,7 +31200,7 @@
       "response": {
         "opcode": 162,
         "opcode_name": "ERROR",
-        "request_id_hex": "766563746f722d69642d7631000025a6",
+        "request_id_hex": "766563746f722d69642d7631000025a8",
         "payload_hex": "b400000010636f64650004000000026d6573736167650098000000277265706c6163652d6e6f6465203c6e6f64653e202d2d77697468203c6e6f64653e403c616464723e2720776173207265706c6163656420627920746865206a6f696e20746f6b656e2e2052756e20276a6f696e2d746f6b656e27206f6e2061206d656d62657220616e6420737461727420746865206e6577206e6f6465207769746820746865206c696e65206974207072696e74732e0000",
         "payload_json": {
           "code": {
@@ -31110,7 +31236,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025a8",
+        "request_id_hex": "766563746f722d69642d7631000025aa",
         "payload_json": {
           "cmd": "join_token",
           "ttl_seconds": {
@@ -31184,7 +31310,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025a9",
+        "request_id_hex": "766563746f722d69642d7631000025ab",
         "payload_json": {
           "cmd": "join_token",
           "list": true,
@@ -31257,7 +31383,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025aa",
+        "request_id_hex": "766563746f722d69642d7631000025ac",
         "payload_json": {
           "cmd": "describe_node"
         },
@@ -31314,7 +31440,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025aa",
+        "request_id_hex": "766563746f722d69642d7631000025ac",
         "payload_hex": "8d02000002636d64000e00000064657363726962655f6e6f646500026e6f64655f696400070000006e6f64652d61000276657273696f6e0006000000646576656c0012757074696d655f6d730080ee360000000000026d656d6265725f7374617465000700000061637469766500106d656d62657273000300000010766f7465727300030000001265706f6368000400000000000000026c656164657200070000006e6f64652d62001064656661756c745f726600020000000273657276696e6700030000006f6b000273746174655f72616e67650004000000312d3400026b65795f696400480000005348413235363a323261343830353135393463313934396465656437303430383530633166306638373634353337663531393162653536373332643136613534633164383135330002636c75737465725f6964656e7469747900480000005348413235363a613637376564663466343734393664393538336432303938336232383238356661373562316564393237386162346330363064333631616333633531616264340010636c75737465725f76657273696f6e00040000000270617373776f72645f6b6579000500000068656c64000261745f7265737400070000007365616c65640003686f737400b60000001063707573000400000010686f73745f637075730008000000016c6f61645f3100000000000000e03f016c6f61645f35009a9999999999d93f016c6f61645f313500333333333333d33f126d656d5f75736564000000004000000000126d656d5f746f74616c000000000002000000026d656d5f736f757263650005000000686f7374001270726f636573735f757365640000000010000000001270726f636573735f6c696d69740000000000010000000000",
         "payload_json": {
           "cmd": "describe_node",
@@ -31423,7 +31549,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025ac",
+        "request_id_hex": "766563746f722d69642d7631000025ae",
         "payload_json": {
           "cmd": "create_bucket",
           "database": "app",
@@ -31518,7 +31644,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025ac",
+        "request_id_hex": "766563746f722d69642d7631000025ae",
         "payload_hex": "4402000002636d64000e0000006372656174655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00010000000000000012736368656d615f76657273696f6e5f7365656e000100000000000000046669656c647300340100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e6971756500000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e6465786573007e000000033000760000001069640001000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c640004000000416765000864657363000100000273746174650006000000726561647900000000",
         "payload_json": {
           "cmd": "create_bucket",
@@ -31609,7 +31735,8 @@
           "indexes[].components[].field",
           "indexes[].components[].desc",
           "indexes[].state",
-          "global_indexes"
+          "global_indexes",
+          "ordered_built"
         ],
         "vary": [],
         "additive_fields": [],
@@ -31627,7 +31754,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025ae",
+        "request_id_hex": "766563746f722d69642d7631000025b0",
         "payload_json": {
           "cmd": "describe_bucket",
           "database": "app",
@@ -31686,7 +31813,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025ae",
+        "request_id_hex": "766563746f722d69642d7631000025b0",
         "payload_hex": "7002000002636d64001000000064657363726962655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00010000000000000012736368656d615f76657273696f6e5f7365656e000100000000000000046669656c647300340100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e6971756500000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e6465786573007e000000033000760000001069640001000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c640004000000416765000864657363000100000273746174650006000000726561647900000004676c6f62616c5f696e6465786573001a0000000230000e0000004d656d62657273427943697479000000",
         "payload_json": {
           "cmd": "describe_bucket",
@@ -31780,7 +31907,8 @@
           "indexes[].components[].field",
           "indexes[].components[].desc",
           "indexes[].state",
-          "global_indexes"
+          "global_indexes",
+          "ordered_built"
         ],
         "vary": [],
         "additive_fields": [],
@@ -31798,7 +31926,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025b0",
+        "request_id_hex": "766563746f722d69642d7631000025b2",
         "payload_json": {
           "cmd": "alter_bucket",
           "database": "app",
@@ -31867,7 +31995,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025b0",
+        "request_id_hex": "766563746f722d69642d7631000025b2",
         "payload_hex": "e701000002636d64000d000000616c7465725f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00020000000000000012736368656d615f76657273696f6e5f7365656e000200000000000000046669656c6473005f0100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e697175650000033200670000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e64657865640002696e6465785f737461746500090000006275696c64696e670010696e6465785f6275696c740000100000000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000000",
         "payload_json": {
           "cmd": "alter_bucket",
@@ -31944,7 +32072,8 @@
           "indexes[].components[].field",
           "indexes[].components[].desc",
           "indexes[].state",
-          "global_indexes"
+          "global_indexes",
+          "ordered_built"
         ],
         "vary": [],
         "additive_fields": [],
@@ -31962,7 +32091,7 @@
       "request": {
         "opcode": 221,
         "opcode_name": "RING_ADMIN",
-        "request_id_hex": "766563746f722d69642d7631000025b2",
+        "request_id_hex": "766563746f722d69642d7631000025b4",
         "payload_json": {
           "cmd": "describe_bucket",
           "database": "app",
@@ -32021,7 +32150,7 @@
       "response": {
         "opcode": 223,
         "opcode_name": "RING_REPLY",
-        "request_id_hex": "766563746f722d69642d7631000025b2",
+        "request_id_hex": "766563746f722d69642d7631000025b4",
         "payload_hex": "2802000002636d64001000000064657363726962655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00030000000000000012736368656d615f76657273696f6e5f7365656e000300000000000000046669656c6473009d0100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100a90000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e697175650002696e6465785f7374617465000b000000636f6e666c69637465640002696e6465785f6661696c757265003a000000646f63756d656e747320226164612220616e642022626f622220626f746820686f6c6420456d61696c202261406578616d706c652e636f6d2200000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000000",
         "payload_json": {
           "cmd": "describe_bucket",
@@ -32096,7 +32225,300 @@
           "indexes[].components[].field",
           "indexes[].components[].desc",
           "indexes[].state",
-          "global_indexes"
+          "global_indexes",
+          "ordered_built"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a bucket whose ordered index is building",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "ordered_built is the last member: how many of the 8192 slots are built for every ordered index whose state is building, absent when it is 0. The bucket reads and writes meanwhile, so a driver that does not know the member skips it.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025b6",
+        "payload_json": {
+          "cmd": "describe_bucket",
+          "database": "app",
+          "bucket": "Member"
+        },
+        "payload_hex": "4300000002636d64001000000064657363726962655f6275636b657400026461746162617365000400000061707000026275636b657400070000004d656d6265720000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025b6",
+        "payload_hex": "5c02000002636d64001000000064657363726962655f6275636b657400026275636b65745f696400110000003166346132633962376465333030353000027374617465000700000061637469766500126465636c5f76657273696f6e00040000000000000012736368656d615f76657273696f6e5f7365656e000400000000000000046669656c647300340100000330002a0000001069640001000000026e616d6500050000005f69645f0002747970650004000000616e790000033100400000001069640002000000026e616d650006000000456d61696c0002747970650007000000737472696e670002696e6465780007000000756e6971756500000332003c0000001069640003000000026e616d6500040000004167650002747970650004000000696e740002696e6465780008000000696e646578656400000333002d0000001069640004000000026e616d650005000000436974790002747970650007000000737472696e6700000334004d0000001069640005000000026e616d6500050000005465616d0002747970650007000000737472696e670002696e6465780008000000696e646578656400026f6600050000005465616d00000004696e64657865730081000000033000790000001069640001000000026e616d6500070000004279436974790004636f6d706f6e656e7473003b00000003300015000000026669656c6400050000004369747900000331001b000000026669656c6400040000004167650008646573630001000002737461746500090000006275696c64696e67000000106f7264657265645f6275696c74000010000000",
+        "payload_json": {
+          "cmd": "describe_bucket",
+          "bucket_id": "1f4a2c9b7de30050",
+          "state": "active",
+          "decl_version": {
+            "$numberLong": "4"
+          },
+          "schema_version_seen": {
+            "$numberLong": "4"
+          },
+          "fields": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "_id_",
+              "type": "any"
+            },
+            {
+              "id": {
+                "$numberInt": "2"
+              },
+              "name": "Email",
+              "type": "string",
+              "index": "unique"
+            },
+            {
+              "id": {
+                "$numberInt": "3"
+              },
+              "name": "Age",
+              "type": "int",
+              "index": "indexed"
+            },
+            {
+              "id": {
+                "$numberInt": "4"
+              },
+              "name": "City",
+              "type": "string"
+            },
+            {
+              "id": {
+                "$numberInt": "5"
+              },
+              "name": "Team",
+              "type": "string",
+              "index": "indexed",
+              "of": "Team"
+            }
+          ],
+          "indexes": [
+            {
+              "id": {
+                "$numberInt": "1"
+              },
+              "name": "ByCity",
+              "components": [
+                {
+                  "field": "City"
+                },
+                {
+                  "field": "Age",
+                  "desc": true
+                }
+              ],
+              "state": "building"
+            }
+          ],
+          "ordered_built": {
+            "$numberInt": "4096"
+          }
+        },
+        "fields": [
+          "cmd",
+          "bucket_id",
+          "state",
+          "decl_version",
+          "schema_version_seen",
+          "fields[].id",
+          "fields[].name",
+          "fields[].type",
+          "fields[].index",
+          "fields[].index_state",
+          "fields[].index_built",
+          "fields[].index_failure",
+          "fields[].of",
+          "indexes[].id",
+          "indexes[].name",
+          "indexes[].components[].field",
+          "indexes[].components[].desc",
+          "indexes[].state",
+          "global_indexes",
+          "ordered_built"
+        ],
+        "vary": [],
+        "additive_fields": [],
+        "absent_fields": []
+      }
+    },
+    {
+      "name": "ring admin: describe a database that is retiring copies",
+      "group": "ring",
+      "kind": "exchange",
+      "status": "frozen",
+      "notes": "describe_database also answers copies_retiring, after copies_total: how many slot copies a lowering of the replication factor or a membership change dropped that are not deleted yet. They are not part of copies_total, so this row, a database lowered from 3 copies to 2, has every copy ready and 8192 retiring. It is left out when there are none, so a driver reads its absence as 0; a server older than the member leaves it out too.",
+      "topology": "static",
+      "replay": false,
+      "request": {
+        "opcode": 221,
+        "opcode_name": "RING_ADMIN",
+        "request_id_hex": "766563746f722d69642d7631000025b8",
+        "payload_json": {
+          "cmd": "describe_database",
+          "database": "app"
+        },
+        "payload_hex": "3200000002636d64001200000064657363726962655f64617461626173650002646174616261736500040000006170700000",
+        "allowed_fields": [
+          "cmd",
+          "database",
+          "name",
+          "bucket",
+          "rf",
+          "storage",
+          "fields",
+          "indexes",
+          "aggregates",
+          "add",
+          "drop",
+          "drop_indexes",
+          "expire_field",
+          "expire_paths",
+          "drop_expire",
+          "add_index",
+          "slot",
+          "anyway",
+          "limit",
+          "cursor",
+          "confirm",
+          "expect_bucket_id",
+          "node_id",
+          "data_addr",
+          "witness",
+          "accept_loss",
+          "expect_seq",
+          "expect_drop_seq",
+          "roles",
+          "credential",
+          "enabled",
+          "role",
+          "db",
+          "key_id",
+          "to",
+          "durability",
+          "databases",
+          "snapshot",
+          "set",
+          "cancel",
+          "reset",
+          "encryption",
+          "ttl_seconds",
+          "list",
+          "revoke",
+          "kinds"
+        ]
+      },
+      "response": {
+        "opcode": 223,
+        "opcode_name": "RING_REPLY",
+        "request_id_hex": "766563746f722d69642d7631000025b8",
+        "payload_hex": "ed00000002636d64001200000064657363726962655f646174616261736500026e616d650004000000617070001264617461626173655f696400010000000000000010726600020000000273746f7261676500050000006469736b00046275636b657473004e00000003300046000000026e616d6500050000005573657200026275636b65745f696400110000003166346132633962376465333030313500027374617465000700000061637469766500000010636f706965735f7265616479000040000010636f706965735f746f74616c000040000010636f706965735f7265746972696e67000020000000",
+        "payload_json": {
+          "cmd": "describe_database",
+          "name": "app",
+          "database_id": {
+            "$numberLong": "1"
+          },
+          "rf": {
+            "$numberInt": "2"
+          },
+          "storage": "disk",
+          "buckets": [
+            {
+              "name": "User",
+              "bucket_id": "1f4a2c9b7de30015",
+              "state": "active"
+            }
+          ],
+          "copies_ready": {
+            "$numberInt": "16384"
+          },
+          "copies_total": {
+            "$numberInt": "16384"
+          },
+          "copies_retiring": {
+            "$numberInt": "8192"
+          }
+        },
+        "fields": [
+          "cmd",
+          "name",
+          "database_id",
+          "rf",
+          "storage",
+          "memory_bytes",
+          "memory_cap_bytes",
+          "copies_ready",
+          "copies_total",
+          "copies_retiring",
+          "buckets[].name",
+          "buckets[].bucket_id",
+          "buckets[].state",
+          "more",
+          "cursor"
         ],
         "vary": [],
         "additive_fields": [],

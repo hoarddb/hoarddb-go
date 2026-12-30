@@ -30,6 +30,8 @@ import (
 
 	"github.com/hoarddb/hoarddb-bson/bson"
 
+	ringwire "github.com/hoarddb/hoarddb-wire"
+
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
 	"github.com/hoarddb/hoarddb-go/hoarddbwire/trust"
 	"github.com/hoarddb/hoarddb-go/internal/auth"
@@ -193,8 +195,8 @@ func trustPolicy(opts Options, notice *sync.Once) (trust.Policy, error) {
 		return trust.Policy{InsecureReason: "ring.Options.Insecure, local development only",
 			OnInsecure: func(address, fingerprint string) { notice.Do(func() { warnInsecure(address, fingerprint) }) }}, nil
 	}
-	return trust.Policy{}, errors.New("ring: Options trusts no server. Set Fingerprint to the value the server prints when it starts (Fingerprints for more than one), " +
-		"or set KnownServers to the file that records the server's key (the hoardDB command line tool writes ~/.hoarddb/known_servers), " +
+	return trust.Policy{}, refuse(ringwire.CodeInvalidArgument, "Options trusts no server. Set Fingerprint to the value the server prints when it starts (Fingerprints for more than one), "+
+		"or set KnownServers to the file that records the server's key (the hoardDB command line tool writes ~/.hoarddb/known_servers), "+
 		"or set Insecure for a node you started yourself on this machine (it skips certificate checks and is for local development only)")
 }
 
@@ -262,7 +264,7 @@ func connectHint(opts Options, err error) string {
 // so share one Client across goroutines instead of dialling one per request.
 func Dial(ctx context.Context, opts Options) (*Client, error) {
 	if opts.PoolSize < 0 {
-		return nil, fmt.Errorf("ring: Options.PoolSize is %d. Use 0 for the default of 8 connections per member, or a number from 1 up", opts.PoolSize)
+		return nil, refuse(ringwire.CodeInvalidArgument, "Options.PoolSize is %d. Use 0 for the default of 8 connections per member, or a number from 1 up", opts.PoolSize)
 	}
 	if opts.PoolSize == 0 {
 		opts.PoolSize = defaultPoolSize
@@ -343,7 +345,7 @@ func (c *Client) claim(id [16]byte) error {
 	c.state.Lock()
 	defer c.state.Unlock()
 	if _, inFlight := c.inFlight[id]; inFlight {
-		return fmt.Errorf("ring: request id %x is already in flight on this client; ids must be unique among the requests waiting for an answer", id)
+		return refuse(ringwire.CodeInvalidArgument, "request id %x is already in flight on this client; ids must be unique among the requests waiting for an answer", id)
 	}
 	c.inFlight[id] = struct{}{}
 	return nil
@@ -362,10 +364,10 @@ func (c *Client) release(id [16]byte) {
 func withLogin(opts Options) (Options, error) {
 	switch {
 	case opts.Login != nil && opts.Password != "":
-		return opts, errors.New("ring: Options.Login and Options.Password are both set, and a Login carries its own password. " +
+		return opts, refuse(ringwire.CodeInvalidArgument, "Options.Login and Options.Password are both set, and a Login carries its own password. "+
 			"Set Options.Login alone to share one Login across Clients, or Options.User and Options.Password alone for a Client that logs in by itself")
 	case opts.Login != nil && opts.User != "" && opts.User != opts.Login.User():
-		return opts, fmt.Errorf("ring: Options.User is %q and Options.Login logs in as %q. Leave Options.User empty when you set Options.Login", opts.User, opts.Login.User())
+		return opts, refuse(ringwire.CodeInvalidArgument, "Options.User is %q and Options.Login logs in as %q. Leave Options.User empty when you set Options.Login", opts.User, opts.Login.User())
 	case opts.Login != nil:
 		opts.User = opts.Login.User()
 	default:

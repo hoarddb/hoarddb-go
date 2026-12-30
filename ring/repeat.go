@@ -162,6 +162,8 @@ func backoffDelay(failures int) time.Duration {
 //     reads as success when the options match.
 //   - dump_keepalive and dump_close repeat: the second does what the first did. dump_open is sent once,
 //     because a second one opens a second session.
+//   - create_global_index is sent once: a resend that meets the first one still building would build beside
+//     it. The caller calls again, which is safe.
 //   - Everything else is sent once and the refusal is the caller's. alter_database changes the
 //     replication factor, and a repeat after an unknown outcome could answer "already at N" and
 //     hide the first result. alter_bucket and drop_bucket wait until their idempotence is stated
@@ -206,10 +208,10 @@ func adminWrites(cmd string) bool {
 	case ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterDatabase,
 		ringwire.AdminAlterBucket, ringwire.AdminDropBucket, ringwire.AdminDropDatabase,
 		ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave,
-		ringwire.AdminRemoveNode, ringwire.AdminReplaceNode,
+		ringwire.AdminRemoveNode, ringwire.AdminReplaceNode, ringwire.AdminJoinToken,
 		ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminFinalize, ringwire.AdminAlterCluster,
 		ringwire.AdminCreateUser, ringwire.AdminAlterUser, ringwire.AdminDropUser,
-		ringwire.AdminGrantRole, ringwire.AdminRevokeRole:
+		ringwire.AdminGrantRole, ringwire.AdminRevokeRole, ringwire.AdminCreateGlobalIndex:
 		return true
 	}
 	return false

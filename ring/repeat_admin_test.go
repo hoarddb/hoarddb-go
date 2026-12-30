@@ -34,8 +34,10 @@ func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 	// a refusal that hides the first result. The membership verbs change who the cluster is, the
 	// seeding verbs act on a node's pull state, and the account verbs carry a drop sequence.
 	// A repeated drop_database could drop a new database created under the name since the first one.
-	once := []string{ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase, ringwire.AdminDropBucket, ringwire.AdminDropDatabase, ringwire.AdminJoin, ringwire.AdminPromote,
-		ringwire.AdminLeave, ringwire.AdminRemoveNode, ringwire.AdminReplaceNode, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget,
+	// A second join_token or replace_node would make a second token.
+	// create_global_index is sent once: a second one that meets the first still building counts under it.
+	once := []string{ringwire.AdminCreateGlobalIndex, ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase, ringwire.AdminDropBucket, ringwire.AdminDropDatabase, ringwire.AdminJoin, ringwire.AdminPromote,
+		ringwire.AdminLeave, ringwire.AdminRemoveNode, ringwire.AdminReplaceNode, ringwire.AdminJoinToken, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget,
 		ringwire.AdminCreateUser, ringwire.AdminAlterUser, ringwire.AdminDropUser, ringwire.AdminGrantRole, ringwire.AdminRevokeRole, ringwire.AdminFinalize, ringwire.AdminAlterCluster,
 		ringwire.AdminDumpOpen}
 	for _, cmd := range ringwire.AdminCommands() {
@@ -60,9 +62,9 @@ func TestEveryAdminVerbHasARepeatClass(t *testing.T) {
 // and a verb dropped from adminWrites would silently answer IsUnknownOutcome false. The writes are
 // every verb that is sent once plus the two creates that repeat; the rest are reads.
 func TestEveryAdminWriteEndsUnknownOnUnavailable(t *testing.T) {
-	writes := []string{ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase,
+	writes := []string{ringwire.AdminCreateGlobalIndex, ringwire.AdminCreateDatabase, ringwire.AdminCreateBucket, ringwire.AdminAlterBucket, ringwire.AdminAlterDatabase,
 		ringwire.AdminDropBucket, ringwire.AdminDropDatabase, ringwire.AdminJoin, ringwire.AdminPromote, ringwire.AdminLeave, ringwire.AdminRemoveNode,
-		ringwire.AdminReplaceNode, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminCreateUser,
+		ringwire.AdminReplaceNode, ringwire.AdminJoinToken, ringwire.AdminSeedingRetry, ringwire.AdminSeedingForget, ringwire.AdminCreateUser,
 		ringwire.AdminAlterUser, ringwire.AdminDropUser, ringwire.AdminGrantRole, ringwire.AdminRevokeRole, ringwire.AdminFinalize, ringwire.AdminAlterCluster}
 	reads := []string{ringwire.AdminDescribeBucket, ringwire.AdminShowBuckets, ringwire.AdminShowDatabases,
 		ringwire.AdminDescribeDatabase, ringwire.AdminDescribeNode, ringwire.AdminSeedingStatus, ringwire.AdminUpgradeStatus,

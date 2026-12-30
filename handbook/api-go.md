@@ -3,8 +3,8 @@
 Binds the Go driver only. Every name here comes from a hoardDB concept (the bucket, the document, its
 store fields) or from a Go standard-library convention, never from another database's driver.
 
-**Which module.** The published Go driver is `github.com/hoarddb/hoarddb-go` (package `ring`, v0.8.0),
-and the wire codec it shares is `github.com/hoarddb/hoarddb-wire` (v0.9.0). The same API also exists in
+**Which module.** The published Go driver is `github.com/hoarddb/hoarddb-go` (package `ring`, v0.9.0),
+and the wire codec it shares is `github.com/hoarddb/hoarddb-wire` (v0.10.0). The same API also exists in
 the server module as `hoardDB/ringclient`, which is the surface this page names unless a sentence says
 "the published driver": it speaks the ring opcodes of `wire.md` section 10 and ships with the server,
 under the server's licence, not with this driver.
@@ -71,6 +71,7 @@ func (c *Client) CreateDatabaseWithStorage(ctx context.Context, name string, rf 
 func (c *Client) CreateDatabaseWithDurability(ctx context.Context, name string, rf int32, durability string) (DatabaseInfo, error) // durable or buffered
 func (c *Client) ShowDatabases(ctx context.Context, page PageRequest) (DatabasePage, error)
 func (c *Client) DescribeDatabase(ctx context.Context, database string, page PageRequest) (DatabaseDescription, error)
+func (c *Client) DropDatabase(ctx context.Context, name, confirm string) (DropDatabaseResult, error)
 
 func (c *Client) CreateBucket(ctx context.Context, database, name string, fields []FieldDecl) (BucketInfo, error)
 func (c *Client) CreateBucketExpiring(ctx context.Context, database, name, expireField string, fields []FieldDecl) (BucketInfo, error)
@@ -113,6 +114,12 @@ _, err = client.CreateBucket(ctx, "app", "User", []ringclient.FieldDecl{
   `AlterDatabase(ctx, database, rf)` raises or lowers a database's replication factor and returns the factor in force before
   it and how many of the slot copies the new factor asks for are seeded (`CopiesReady` of `CopiesTotal`);
   the server owns every rule, and a lowering answers with `WasRF` above `RF`. `DescribeDatabase` carries the same pair.
+- `DropDatabase(ctx, name, confirm)` removes a database with every bucket, document and store in it. `confirm` is the
+  name again, under the rule `DropBucket` has. There is no undo; the name is free as soon as the call returns, and the
+  documents are deleted in the background. `GrantsKept` and `LoginsKept` count the grants that still name the database
+  and the users that hold them: a database created later under the name takes them on. `DropDatabase` is sent once.
+  After an unknown outcome (`ring.IsUnknownOutcome`), read `ShowDatabases` before you call it again, because a repeat
+  could drop a new database of that name.
 - `ShowBuckets` and `ShowDatabases` return one page; loop while `More` is true, passing `Cursor` back.
   There is no bucket count per database.
 - `BucketInfo` is the declaration in force: `ID`, `State`, `DeclVersion`, `SchemaVersionSeen`, and
@@ -242,6 +249,12 @@ structured `Detail` for the codes that define one (`NOT_OWNER`, `STALE_EPOCH`, `
 ErrNotFound)` is true for `NOT_FOUND`, an expired one included. The codes and what to retry are
 `errors.md`.
 
+From the release after `hoarddb-go` v0.7.0, a request the driver refuses before it sends anything is an `*Error` too,
+with the code the server gives for the same mistake: `FIELD_TYPE` for a field the bucket does not declare or declares
+as another type, `INVALID_ARGUMENT` for an argument no server takes. `errors.Unwrap` gives the cause when there is one.
+A dial that failed and a connection that ended are not refusals: match those with `ring.IsUnknownOutcome` and the
+errors `ring` exports.
+
 An `UNAVAILABLE` that answers a write carries `write_outcome` on the wire (`wire.md` section 10.5,
 `errors.md` section 4). In the published driver, `ring.WriteOutcomeOf(err)` returns that word and whether the
 outcome is stated, the `Outcome` field of `*ring.Error` holds it, and the driver resends a write answered
@@ -268,11 +281,10 @@ dedupe window (`operations.md` section 7).
 `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers` and `DescribeUser` are the
 user commands (`auth.md` sections 6 and 7). In the in-tree `ringclient`, `JoinToken`, `Promote`,
 `ReplaceNodeByToken`, `SeedingStatus`, `SeedingRetry` and `SeedingForget` are the cluster commands, with
-`AlterDatabase` and `DescribeNode` above. The published driver adds `JoinWithKey` and
-`ReplaceNodeWithKey` (the node's key id), `Leave`, `RemoveNode`, `UpgradeStatus`, `Finalize`
+`AlterDatabase` and `DescribeNode` above. The published driver has `JoinToken` too, and its `ReplaceNode` is
+`ReplaceNodeByToken`: both answer the line that starts a node, which holds a secret, so do not log it. It adds
+`Leave`, `RemoveNode`, `UpgradeStatus`, `Finalize`
 (`status upgrade` and `finalize to <n>`), `SyncDatabase`, `AlterDatabaseDurable` and
 `CreateDatabaseBuffered`; `RemoveNode` takes a down or dead member out of the cluster. `AlterCluster` sets
-`stale_reads`. The published driver has no call for `join_token`, and a server at cluster version 11 refuses its
-`Join`, `JoinWithKey`, `ReplaceNode` and `ReplaceNodeWithKey`: run `join-token` or `replace-node <node>` in the
-`hoarddb` CLI instead. `OpenDumpSnapshot`, `KeepDumpSnapshot` and `CloseDumpSnapshot` hold a dump snapshot, and
+`stale_reads`. `OpenDumpSnapshot`, `KeepDumpSnapshot` and `CloseDumpSnapshot` hold a dump snapshot, and
 `Bucket.Through(snapshot.ID)` reads a bucket through it.

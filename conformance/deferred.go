@@ -102,29 +102,22 @@ var a1Owned = map[string]string{}
 var a2Owned = map[string]string{}
 
 // ringOwned maps the ring rows for a command this driver does not encode yet to the gap that adds it.
-// Global indexes are one such feature: the read by an index, the index word of a write reply and
-// the four admin commands. The join-token statements are another. The row of describe_node with
+// Global indexes are one such feature: the index word of a write reply and the four admin commands. The row of describe_node with
 // at_rest is held because the driver skips that member, so the reply does not encode back to its
-// own bytes (TestTheDriverReadsANodeThatSaysItsFilesAreEncrypted holds that it is read). Each gap deletes its
+// own bytes (TestTheDriverReadsANodeThatSaysItsFilesAreEncrypted holds that it is read). The row of
+// describe_database with copies_retiring is held for the same reason
+// (TestTheDriverReadsADatabaseThatIsRetiringCopies). Each gap deletes its
 // own names as its rows pass, so a row that passes is never held back by a stale name.
 // clients/wire/cmd/ringconst holds the same rows out of ring-inputs.json (ringRowsAwaitingCodec) until the same gaps land.
 var ringOwned = map[string]string{
-	"ring list: by a global index":                                "global-index",
-	"ring list: by a global index, a range, in reverse, one page": "global-index",
-	"ring list: every bucket of a global index":                   "global-index",
-	"ring count: by a global index":                               "global-index",
-	"ring admin: create a global index":                           "global-index",
-	"ring admin: describe a global index":                         "global-index",
-	"ring admin: show the global indexes of a database":           "global-index",
-	"ring admin: drop a global index":                             "global-index",
-	"ring keyed: insert into an indexed bucket, index applied":    "global-index",
-	"ring keyed: insert into an indexed bucket, index pending":    "global-index",
-	"ring admin: join_token":                                      "join-token",
-	"ring admin: join_token for a witness":                        "join-token",
-	"ring admin: list the join tokens":                            "join-token",
-	"ring admin: revoke a join token":                             "join-token",
-	"ring admin: replace_node for a join token":                   "join-token",
-	"ring admin: describe a member that encrypts its files":       "at-rest",
+	"ring admin: describe a global index":                      "global-index",
+	"ring admin: show the global indexes of a database":        "global-index",
+	"ring admin: check a global index":                         "global-index",
+	"ring admin: drop a global index":                          "global-index",
+	"ring keyed: insert into an indexed bucket, index applied": "global-index",
+	"ring keyed: insert into an indexed bucket, index pending": "global-index",
+	"ring admin: describe a member that encrypts its files":    "at-rest",
+	"ring admin: describe a database that is retiring copies":  "copies-retiring",
 }
 
 // drift holds the legacy rows whose request or answer changed in the snapshot

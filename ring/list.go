@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hoarddb/hoarddb-bson/bson"
 	ringwire "github.com/hoarddb/hoarddb-wire"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
@@ -28,6 +29,7 @@ import (
 // optionally only the scalar fields page.Fields names besides _id_. A filter still sees
 // every declared field, whatever is returned. It is the
 // one read that is O(documents): page through it with the returned Cursor while More is true.
+// With page.By the page is the whole bucket's in the order of that ordered index, read from the index.
 func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryPage, error) {
 	raw, err := filterBytes(filter)
 	if err != nil {
@@ -49,6 +51,10 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 	if page.Limit != 0 {
 		request.Limit = &page.Limit
 	}
+	request.By, request.Reverse = page.By, page.Reverse
+	if request.Range, err = rangeBound(page.Range); err != nil {
+		return EntryPage{}, err
+	}
 	body, err := ringwire.EncodeRingList(request)
 	if err != nil {
 		return EntryPage{}, fmt.Errorf("ring: encoding the list of %s: %w", b.where(), err)
@@ -59,13 +65,14 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 	}
 	reply, err := ringwire.DecodeRingReply(payload)
 	if err != nil {
-		return EntryPage{}, fmt.Errorf("ring: decoding the list reply from %s: %w", b.where(), err)
+		return EntryPage{}, unreadable("decoding the list reply from %s: %w", b.where(), err)
 	}
 	entries, err := ringwire.DecodeEntries(reply.Entries)
 	if err != nil {
-		return EntryPage{}, fmt.Errorf("ring: decoding the entries of %s: %w", b.where(), err)
+		return EntryPage{}, unreadable("decoding the entries of %s: %w", b.where(), err)
 	}
-	out := EntryPage{Entries: make([]Entry, len(entries)), More: reply.More, Cursor: reply.Cursor, Expanded: expandedList(reply.Expanded), Served: reply.Served}
+	out := EntryPage{Entries: make([]Entry, len(entries)), More: reply.More, Cursor: reply.Cursor, Expanded: expandedList(reply.Expanded), Served: reply.Served,
+		FilteredAfterIndex: reply.FilteredAfterIndex}
 	if reply.Scanned != nil {
 		out.Scanned = int(*reply.Scanned)
 	}
@@ -80,11 +87,22 @@ func (b *Bucket) List(ctx context.Context, filter any, page PageRequest) (EntryP
 
 // Count returns how many documents the bucket holds, or how many match filter.
 func (b *Bucket) Count(ctx context.Context, filter any) (int64, error) {
+	return b.CountByIndex(ctx, filter, "", nil)
+}
+
+// CountByIndex is Count read from the ordered index named by: the number of documents a List with the
+// same filter, By and Range returns. It reads the index's entries inside the bounds and not the
+// whole bucket. An empty by is Count.
+func (b *Bucket) CountByIndex(ctx context.Context, filter any, by string, bound *Range) (int64, error) {
 	raw, err := filterBytes(filter)
 	if err != nil {
 		return 0, err
 	}
-	body, err := ringwire.EncodeRingCount(ringwire.RingCountRequest{Database: b.database, Bucket: b.bucket, Filter: raw})
+	request := ringwire.RingCountRequest{Database: b.database, Bucket: b.bucket, Filter: raw, By: by}
+	if request.Range, err = rangeBound(bound); err != nil {
+		return 0, err
+	}
+	body, err := ringwire.EncodeRingCount(request)
 	if err != nil {
 		return 0, fmt.Errorf("ring: encoding the count of %s: %w", b.where(), err)
 	}
@@ -94,12 +112,35 @@ func (b *Bucket) Count(ctx context.Context, filter any) (int64, error) {
 	}
 	reply, err := ringwire.DecodeRingReply(payload)
 	if err != nil {
-		return 0, fmt.Errorf("ring: decoding the count reply from %s: %w", b.where(), err)
+		return 0, unreadable("decoding the count reply from %s: %w", b.where(), err)
 	}
 	if reply.Count == nil {
-		return 0, fmt.Errorf("ring: the server answered a count of %s without a count", b.where())
+		return 0, unreadable("the server answered a count of %s without a count", b.where())
 	}
 	return *reply.Count, nil
+}
+
+// rangeBound encodes the ends of a Range as BSON values; nil is no range.
+func rangeBound(bound *Range) (*ringwire.RangeBound, error) {
+	if bound == nil {
+		return nil, nil
+	}
+	encoded := &ringwire.RangeBound{Field: bound.Field, Prefix: bound.Prefix}
+	for _, end := range []struct {
+		name  string
+		given any
+		into  *bson.RawValue
+	}{{"From", bound.From, &encoded.From}, {"To", bound.To, &encoded.To}} {
+		if end.given == nil {
+			continue
+		}
+		kind, raw, err := bson.MarshalValue(end.given)
+		if err != nil {
+			return nil, refuse(ringwire.CodeInvalidArgument, "encoding %s of the range on %q: %w", end.name, bound.Field, err)
+		}
+		*end.into = bson.RawValue{Type: kind, Value: raw}
+	}
+	return encoded, nil
 }
 
 // readOptions builds the options trailer of an expanded or local read. The cap of 8 expanded
@@ -109,7 +150,7 @@ func readOptions(expand []ExpandRequest, local bool) (ringwire.RingReadOptions, 
 	for _, request := range expand {
 		where, err := filterBytes(request.Where)
 		if err != nil {
-			return ringwire.RingReadOptions{}, fmt.Errorf("ring: encoding the where of expand %q: %w", request.Field, err)
+			return ringwire.RingReadOptions{}, refuse(ringwire.CodeInvalidArgument, "encoding the where of expand %q: %w", request.Field, err)
 		}
 		options.Expand = append(options.Expand, ringwire.RingExpandSpec{Field: request.Field, Database: request.Database, Bucket: request.Bucket, Fields: request.Fields, Where: where})
 	}

@@ -547,6 +547,14 @@
       "value": 40
     },
     {
+      "name": "JoinTokenMaxTTL",
+      "value": 86400
+    },
+    {
+      "name": "JoinTokenMinTTL",
+      "value": 60
+    },
+    {
       "name": "MaxAdminRefusedPeers",
       "value": 64
     },
@@ -667,6 +675,10 @@
       "value": 512
     },
     {
+      "name": "MaxTokenResult",
+      "value": 4096
+    },
+    {
       "name": "MaxUsers",
       "value": 10000
     },
@@ -774,6 +786,10 @@
         "value": "dump_close"
       },
       {
+        "name": "AdminCreateGlobalIndex",
+        "value": "create_global_index"
+      },
+      {
         "name": "AdminJoin",
         "value": "join"
       },
@@ -792,6 +808,10 @@
       {
         "name": "AdminReplaceNode",
         "value": "replace_node"
+      },
+      {
+        "name": "AdminJoinToken",
+        "value": "join_token"
       },
       {
         "name": "AdminSeedingStatus",
@@ -916,6 +936,10 @@
       {
         "name": "AdminIndexConflicted",
         "value": "conflicted"
+      },
+      {
+        "name": "AdminIndexDropping",
+        "value": "dropping"
       }
     ],
     "not_applied_reason": [
@@ -1279,6 +1303,12 @@
           "optional": true
         },
         {
+          "name": "kinds",
+          "type": "array",
+          "optional": true,
+          "element": "string"
+        },
+        {
           "name": "reason",
           "type": "string",
           "optional": true
@@ -1343,6 +1373,12 @@
           "name": "aggregate",
           "type": "binary",
           "optional": true
+        },
+        {
+          "name": "filtered_after_index",
+          "type": "array",
+          "optional": true,
+          "element": "string"
         }
       ]
     },
@@ -1593,6 +1629,11 @@
           "type": "array",
           "optional": true,
           "element": "string"
+        },
+        {
+          "name": "ordered_built",
+          "type": "int32",
+          "optional": true
         }
       ]
     },
@@ -1799,6 +1840,30 @@
           "name": "encryption",
           "type": "bool",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "adminCreateGlobalIndexDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "database",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "kinds",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminIndexKindDoc"
         }
       ]
     },
@@ -2184,6 +2249,30 @@
       ]
     },
     {
+      "name": "adminGlobalIndexReplyDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "type": "string"
+        },
+        {
+          "name": "kinds",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "document",
+          "element_document": "adminIndexKindDoc"
+        }
+      ]
+    },
+    {
       "name": "adminHostDoc",
       "members": [
         {
@@ -2269,6 +2358,56 @@
           "written_when_empty": true,
           "element": "document",
           "element_document": "adminIndexComponentDoc"
+        }
+      ]
+    },
+    {
+      "name": "adminIndexKindDoc",
+      "members": [
+        {
+          "name": "bucket",
+          "type": "string"
+        },
+        {
+          "name": "fields",
+          "type": "array",
+          "written_when_empty": true,
+          "element": "string"
+        },
+        {
+          "name": "desc",
+          "type": "array",
+          "optional": true,
+          "element": "string"
+        }
+      ]
+    },
+    {
+      "name": "adminJoinTokenDoc",
+      "members": [
+        {
+          "name": "cmd",
+          "type": "string"
+        },
+        {
+          "name": "witness",
+          "type": "bool",
+          "optional": true
+        },
+        {
+          "name": "ttl_seconds",
+          "type": "int64",
+          "optional": true
+        },
+        {
+          "name": "list",
+          "type": "bool",
+          "optional": true
+        },
+        {
+          "name": "revoke",
+          "type": "string",
+          "optional": true
         }
       ]
     },
@@ -2426,7 +2565,8 @@
         },
         {
           "name": "data_addr",
-          "type": "string"
+          "type": "string",
+          "optional": true
         },
         {
           "name": "accept_loss",
@@ -3198,6 +3338,16 @@
           "name": "filter",
           "type": "document",
           "optional": true
+        },
+        {
+          "name": "by",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "range",
+          "type": "document",
+          "optional": true
         }
       ]
     },
@@ -3282,6 +3432,21 @@
           "type": "array",
           "optional": true,
           "element": "document"
+        },
+        {
+          "name": "by",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "range",
+          "type": "document",
+          "optional": true
+        },
+        {
+          "name": "reverse",
+          "type": "bool",
+          "optional": true
         },
         {
           "name": "limit",

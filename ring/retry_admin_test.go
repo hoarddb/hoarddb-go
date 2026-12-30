@@ -211,12 +211,12 @@ func TestAnAdminChangeIsNotSentAgainOnItsOwn(t *testing.T) {
 		},
 		"drop bucket":    func(ctx context.Context, c *Client) error { return c.DropBucket(ctx, "app", "User", "User") },
 		"alter database": func(ctx context.Context, c *Client) error { _, err := c.AlterDatabase(ctx, "app", 2); return err },
-		"join": func(ctx context.Context, c *Client) error {
-			_, err := c.Join(ctx, "node-d", "node-d.internal:7001", false)
+		"join token": func(ctx context.Context, c *Client) error {
+			_, err := c.JoinToken(ctx, JoinTokenStatement{})
 			return err
 		},
 		"replace node": func(ctx context.Context, c *Client) error {
-			_, err := c.ReplaceNode(ctx, "node-b", "node-b.internal:7001")
+			_, err := c.ReplaceNode(ctx, "node-b", false)
 			return err
 		},
 		"seeding retry": func(ctx context.Context, c *Client) error { return c.SeedingRetry(ctx, "app", 3) },

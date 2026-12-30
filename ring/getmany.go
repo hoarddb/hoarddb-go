@@ -95,11 +95,11 @@ func (c *Client) GetMany(ctx context.Context, keys []Key, options ...CallOption)
 	for index, key := range keys {
 		switch {
 		case key.Bucket == nil:
-			return nil, fmt.Errorf("ring: key %d of the get-many names no Bucket. Set Key.Bucket with Client.Bucket(database, name)", index)
+			return nil, refuse(ringwire.CodeInvalidArgument, "key %d of the get-many names no Bucket. Set Key.Bucket with Client.Bucket(database, name)", index)
 		case key.Bucket.client != c:
-			return nil, fmt.Errorf("ring: key %d of the get-many names a Bucket of another Client. Make the Bucket with the Client that calls GetMany", index)
+			return nil, refuse(ringwire.CodeInvalidArgument, "key %d of the get-many names a Bucket of another Client. Make the Bucket with the Client that calls GetMany", index)
 		case key.Bucket.batch != nil:
-			return nil, fmt.Errorf("ring: key %d of the get-many names %s through Bucket.In(batch), and a batch carries writes only. Use a Bucket that was not made with In", index, key.Bucket.where())
+			return nil, refuse(ringwire.CodeInvalidArgument, "key %d of the get-many names %s through Bucket.In(batch), and a batch carries writes only. Use a Bucket that was not made with In", index, key.Bucket.where())
 		}
 		encoded, _, err := encodedID(key.ID)
 		if err != nil {
@@ -354,10 +354,10 @@ func (c *Client) sendFrame(ctx context.Context, pool *memberPool, deadlineMs uin
 	}
 	reply, err := ringwire.DecodeRingReply(payload)
 	if err != nil {
-		return fmt.Errorf("ring: decoding the get-many reply: %w", err)
+		return unreadable("decoding the get-many reply: %w", err)
 	}
 	if len(reply.Answers) != len(chunk) {
-		return fmt.Errorf("ring: the server answered a get-many of %d keys with %d answers", len(chunk), len(reply.Answers))
+		return unreadable("the server answered a get-many of %d keys with %d answers", len(chunk), len(reply.Answers))
 	}
 	stale := false
 	for position, answer := range reply.Answers {
@@ -381,7 +381,7 @@ func getAnswerOf(answer ringwire.RingAnswer, key Key) GetAnswer {
 		return GetAnswer{}
 	}
 	if len(lone.Elements) != 1 {
-		return GetAnswer{Err: fmt.Errorf("ring: the server answered %q of %s as found with %d documents, want 1", key.ID, key.Bucket.where(), len(lone.Elements))}
+		return GetAnswer{Err: unreadable("the server answered %q of %s as found with %d documents, want 1", key.ID, key.Bucket.where(), len(lone.Elements))}
 	}
 	return GetAnswer{Doc: bson.Raw(lone.Elements[0]), Found: true, ServedFrom: lone.Served}
 }

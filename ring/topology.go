@@ -16,7 +16,6 @@ package ring
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/hoarddb/hoarddb-go/hoarddbwire"
@@ -92,11 +91,11 @@ func (c *Client) topologyAt(ctx context.Context, pool *memberPool, have *Topolog
 	}
 	reply, err := hoarddbwire.DecodeRingTopology(payload)
 	if err != nil {
-		return nil, fmt.Errorf("ring: decoding the topology reply: %w", err)
+		return nil, unreadable("decoding the topology reply: %w", err)
 	}
 	if reply.Unchanged {
 		if have == nil {
-			return nil, errors.New("ring: the server answered unchanged to a request that held nothing")
+			return nil, unreadable("the server answered unchanged to a request that held nothing")
 		}
 		return have, nil
 	}

@@ -11,6 +11,8 @@ The Go driver for hoardDB. hoardDB is a distributed database where every documen
 go get github.com/hoarddb/hoarddb-go
 ```
 
+Using a coding agent? Paste this into it: "Before you write hoardDB code, read `skills/hoarddb-go/SKILL.md` in the directory `go list -m -f '{{.Dir}}' github.com/hoarddb/hoarddb-go` prints."
+
 ## Quickstart
 
 1. Build `hoarddb-server` from [github.com/hoarddb/hoarddb-server](https://github.com/hoarddb/hoarddb-server) and start it with a password:
@@ -137,6 +139,7 @@ A field declared `vector(n)` holds one embedding per document: `n` float32 value
 
 - **Databases and buckets:** `CreateDatabase`, `CreateDatabaseWithEncryption`, `ShowDatabases`, `DescribeDatabase`, `AlterDatabase`, `DropDatabase`, `CreateBucket`, `CreateBucketDeclared` (with ordered indexes), `AlterBucket`, `DropBucket`, `DescribeBucket`, `ShowBuckets`.
 - **Documents:** `Insert`, `Upsert`, `Update`, `Delete`, `Get`, `GetFields` on an entity or a bucket; `GetMany` on the client.
+- **Lists:** `List` and `Count` on a bucket. `PageRequest.By` lists by an ordered index, with `Range` and `Reverse`, and `CountByIndex` counts the same way.
 - **Batches:** `NewBatch` sends many writes at once, one frame per node that owns some of them. It is not a transaction, and operations on different documents are not ordered. A frame carries at most 255 operations, so a larger batch goes as several frames. `WithRequestID` works on a batch only when one frame carries all of it: at most 255 operations, all owned by one node.
 - **Users:** `CreateUser`, `AlterUser`, `DropUser`, `GrantRole`, `RevokeRole`, `ShowUsers`, `DescribeUser`.
 - **Cluster:** `Topology`, `DescribeNode`, `Join`, `Promote`, `Leave`, `RemoveNode`, `ReplaceNode`, `Finalize`.

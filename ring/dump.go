@@ -16,7 +16,6 @@ package ring
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/hoarddb/hoarddb-bson/bson"
@@ -90,7 +89,7 @@ func (b *Bucket) Through(snapshot [16]byte) *SnapshotBucket {
 // current data.
 func (s *SnapshotBucket) check() error {
 	if s.bucket.snapshot == ([16]byte{}) {
-		return errors.New("ring: this read names an all-zero dump snapshot, which is none. Pass Through the ID that OpenDumpSnapshot returned")
+		return refuse(ringwire.CodeInvalidArgument, "this read names an all-zero dump snapshot, which is none. Pass Through the ID that OpenDumpSnapshot returned")
 	}
 	return nil
 }

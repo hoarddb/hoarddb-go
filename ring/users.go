@@ -17,7 +17,6 @@ package ring
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"time"
 
@@ -82,7 +81,7 @@ type UserDescription struct {
 // byte slice and convert it for this call.
 func deriveCredential(password string) (*ringwire.RingUserCredential, error) {
 	if password == "" {
-		return nil, errors.New("ring: the password is empty. Pass the password the account will log in with")
+		return nil, refuse(ringwire.CodeInvalidArgument, "the password is empty. Pass the password the account will log in with")
 	}
 	salt := make([]byte, ringwire.CredentialSaltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -136,7 +135,7 @@ func (c *Client) userAdmin(ctx context.Context, request ringwire.RingAdminReques
 		return ringwire.RingAdminUsers{}, err
 	}
 	if reply.Users == nil {
-		return ringwire.RingAdminUsers{}, fmt.Errorf("ring: the server answered %s without its user members. Check that the server is a hoarddb server of this version", request.Cmd)
+		return ringwire.RingAdminUsers{}, unreadable("the server answered %s without its user members. Check that the server is a hoarddb server of this version", request.Cmd)
 	}
 	return *reply.Users, nil
 }
@@ -223,7 +222,7 @@ func (c *Client) DescribeUser(ctx context.Context, name string) (UserDescription
 		return UserDescription{}, err
 	}
 	if users.User == nil {
-		return UserDescription{}, errors.New("ring: the server answered describe_user without the user. Check that the server is a hoarddb server of this version")
+		return UserDescription{}, unreadable("the server answered describe_user without the user. Check that the server is a hoarddb server of this version")
 	}
 	return UserDescription{User: userInfoOf(*users.User), DropSeq: users.DropSeq}, nil
 }

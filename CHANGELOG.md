@@ -1,9 +1,49 @@
 # Changelog
 
+## Unreleased
+
+## v0.9.0 (2026-12-30, needs hoarddb-wire v0.10.0)
+
+### Added
+
+- **`Client.JoinToken` makes the token a new node joins with**, lists the cluster's tokens (`List`) or cancels an unused
+  one (`Revoke`). The last line of `Result` is the command that starts the node. It holds the token's secret, so do not
+  log it. The server takes it at cluster version 11.
+- **`Client.CreateGlobalIndex` declares an index over 1 to 8 buckets** and indexes the documents they hold. An index
+  that needs more than the server's 20 seconds is an `UNAVAILABLE` that says how far it is: call it again with the
+  same arguments. Reading by the index, and showing, checking and dropping one, are not in the driver yet.
+- `skills/hoarddb-go/SKILL.md` teaches a coding agent the driver:
+  which store type to pick, the common mistakes, the traps, and what to do about each error code.
+- **List and count by an ordered index.** `PageRequest` gains `By`, the name of the index, `Range` and `Reverse`:
+  `List` then returns the whole bucket in the index's order and reads only the entries the page holds.
+  `Range` bounds the first field of the index the filter leaves open, with `From` and `To` or with `Prefix`.
+  `Bucket.CountByIndex` counts what such a list returns. `EntryPage.FilteredAfterIndex` names the fields of the
+  filter the index does not hold, and `IndexInfo.Built` says how many of the 8,192 slots of a building index are
+  done. The server takes it at cluster version 9.
+
+### Changed
+
+- **`Client.ReplaceNode` takes a node id and `acceptLoss`, and answers a join token** bound to the member that is down or
+  dead. Start the node again under its own id and at its own address, with an empty ring directory and the last line of
+  `Result`. The call no longer takes an address, which a server at cluster version 11 refuses.
+
+### Removed
+
+- **`Client.Join`, `Client.JoinWithKey` and `Client.ReplaceNodeWithKey` are gone.** A server at cluster version 11 refuses
+  every one of them. Use `JoinToken` and `ReplaceNode`.
+
 ## v0.8.0 (2026-12-28, needs hoarddb-wire v0.9.0)
 
 ### Changed
 
+- **Every request the driver refuses by itself is an `*Error` with a code.** A field the bucket does not declare, or
+  declares as another type, is `FIELD_TYPE`; an argument no server takes (an id that is too long, a field named twice
+  in an update or a guard, a count out of range, a wrong `Options` member) is `INVALID_ARGUMENT`. Most were plain
+  errors. `errors.As` with a `*ring.Error` finds the code, which is the one the server gives for the same mistake.
+  `Error` gains `Unwrap`, so `errors.Is` still finds the error behind a refusal. The texts start with the code and no
+  longer with `ring: `.
+- **An answer to a list, a count, a get-many, an aggregate, a nearest or a describe that cannot be read is an unknown
+  outcome** for `IsUnknownOutcome`, as the unreadable answer of every other call was.
 - **`Join`, `JoinWithKey`, `ReplaceNode` and `ReplaceNodeWithKey` are refused by a server at cluster version 11.** A
   node joins with a token there. The refusal is `INVALID_ARGUMENT`, names `join-token`, and nothing is changed. The
   driver has no call for a token yet: run `join-token`, or `replace-node <node>`, in the `hoarddb` CLI and start the
@@ -11,6 +51,9 @@
 
 ### Fixed
 
+- **The driver describes a bucket again before it refuses a call for what the bucket declares.** After another client
+  dropped the bucket and created it again, or added a field, a `Push` on a store of another type and an `Update` that
+  named the new field failed until `DescribeBucket` ran.
 - **A bucket with an index can be used.** `DescribeBucket`, `Get`, every write and every other call that reads
   the declaration first failed with `decoding the describe_bucket reply` on a bucket that has an index, whoever
   declared it. `FieldInfo` gains `Index`, `IndexState`, `IndexBuilt` and `IndexFailure`, and `BucketInfo` gains

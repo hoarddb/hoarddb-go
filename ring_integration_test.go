@@ -25,6 +25,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -141,6 +143,7 @@ func ringSteps() []ringStep {
 		{"Client.CreateBucket", stepCreateBucket},
 		{"Client.CreateBucketExpiring", stepCreateBucketExpiring},
 		{"Client.CreateBucketDeclared", stepCreateBucketDeclared},
+		{"Client.CreateGlobalIndex", level9Or(stepCreateGlobalIndex, skipOnARelease)},
 		{"Client.DescribeBucket", stepDescribeBucket},
 		{"Client.ShowBuckets", stepShowBuckets},
 		{"Client.DescribeDatabase", stepDescribeDatabase},
@@ -169,6 +172,7 @@ func ringSteps() []ringStep {
 		{"WithWriteDeadline", stepWithWriteDeadline},
 		{"Error.Is", stepErrorIs},
 		{"Error.Error", stepErrorError},
+		{"Error.Unwrap", stepErrorUnwrap},
 		{"IsUnknownOutcome", stepIsUnknownOutcome},
 		{"WriteOutcomeOf", stepWriteOutcomeOf},
 		{"Bucket.Push", stepPush},
@@ -207,6 +211,7 @@ func ringSteps() []ringStep {
 		{"Client.GetMany", stepClientGetMany},
 		{"Bucket.List", stepList},
 		{"Bucket.Count", stepCount},
+		{"Bucket.CountByIndex", level9Or(stepCountByIndex, stepCountByIndexBeforeLevel9)},
 		{"Client.NewBatch", stepNewBatch},
 		{"Bucket.In", stepIn},
 		{"Batch.Len", stepBatchLen},
@@ -217,13 +222,11 @@ func ringSteps() []ringStep {
 		{"Client.SeedingStatus", stepSeedingStatus},
 		{"Client.SeedingRetry", stepSeedingRetry},
 		{"Client.SeedingForget", stepSeedingForget},
-		{"Client.Join", stepJoin},
-		{"Client.JoinWithKey", stepJoinWithKey},
+		{"Client.JoinToken", stepJoinToken},
 		{"Client.Promote", stepPromote},
 		{"Client.Leave", stepLeave},
 		{"Client.CancelLeave", stepCancelLeave},
 		{"Client.RemoveNode", stepRemoveNode},
-		{"Client.ReplaceNodeWithKey", nextOr(stepReplaceNodeWithKey, stepReplaceNodeWithKeyOnARelease)},
 		{"Client.ReplaceNode", stepReplaceNode},
 		{"Client.AlterBucket", stepAlterBucket},
 		{"ExpiresIn", stepExpiresIn},
@@ -680,6 +683,46 @@ func stepCreateBucketDeclared(t *testing.T, scene *ringScene) {
 	}
 }
 
+// stepCreateGlobalIndex indexes two buckets, one of which holds a document, and answers the same index when it
+// is asked again. The name with other kinds, and a field no bucket has, are refused.
+func stepCreateGlobalIndex(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.CreateDatabase(scene.ctx, "social", 0); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"Follow": "To", "Like": "Target"} {
+		if _, err := scene.client.CreateBucket(scene.ctx, "social", name, []ring.FieldDecl{{Name: value, Type: "string"}, {Name: "At", Type: "int"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := scene.client.Bucket("social", "Follow").Insert(scene.ctx, "f1", ring.Doc{"To": "ada", "At": int64(1)}); err != nil {
+		t.Fatal(err)
+	}
+	kinds := []ring.GlobalIndexKind{
+		{Bucket: "Follow", Components: []ring.IndexComponent{{Field: "To"}, {Field: "At", Desc: true}}},
+		{Bucket: "Like", Components: []ring.IndexComponent{{Field: "Target"}, {Field: "At", Desc: true}}},
+	}
+	want := ring.GlobalIndexInfo{Database: "social", Name: "FollowersOf", State: "ready", Kinds: kinds}
+	for _, call := range []string{"the first", "the same again"} {
+		if created, err := scene.client.CreateGlobalIndex(scene.ctx, "social", "FollowersOf", kinds); err != nil || !reflect.DeepEqual(created, want) {
+			t.Fatalf("CreateGlobalIndex, %s: %+v, %v; want %+v", call, created, err, want)
+		}
+	}
+	if described, err := scene.client.DescribeBucket(scene.ctx, "social", "Like"); err != nil || !slices.Equal(described.GlobalIndexes, []string{"FollowersOf"}) {
+		t.Errorf("DescribeBucket social.Like: %+v, %v; want it in FollowersOf", described, err)
+	}
+	if _, err := scene.client.CreateGlobalIndex(scene.ctx, "social", "FollowersOf", kinds[:1]); err == nil || !strings.Contains(err.Error(), "INDEX_NAME_TAKEN") {
+		t.Errorf("the name with one kind fewer answers %v; want INDEX_NAME_TAKEN", err)
+	}
+	unknown := []ring.GlobalIndexKind{{Bucket: "Follow", Components: []ring.IndexComponent{{Field: "Nope"}}}}
+	refusal := ringRefusal(t, "CreateGlobalIndex over a field no bucket has", func() error {
+		_, err := scene.client.CreateGlobalIndex(scene.ctx, "social", "ByNope", unknown)
+		return err
+	}())
+	if ring.IsUnknownOutcome(refusal) {
+		t.Errorf("a refused create is an unknown outcome: %v", refusal)
+	}
+}
+
 func stepDescribeBucket(t *testing.T, scene *ringScene) {
 	described, err := scene.client.DescribeBucket(scene.ctx, "app", "User")
 	if err != nil || described.ID != scene.userInfo.ID || described.State != "active" || len(described.Aggregates) != 3 {
@@ -759,7 +802,7 @@ func stepCaughtUp(t *testing.T, scene *ringScene) {
 // stepAlterDatabase raises a database's factor on a one-voter cluster: the server owns the rule and refuses with
 // the number of voters it needs, which the driver passes through untouched. The node's own describe also answers
 // the key members, and the describe_database answers the progress pair: every server is a one-node cluster since
-// cluster-always-on, so the pair is there on every describe, as stepJoin checks too.
+// cluster-always-on, so the pair is there on every describe, as stepJoinToken checks too.
 func stepAlterDatabase(t *testing.T, scene *ringScene) {
 	_, err := scene.client.AlterDatabase(scene.ctx, "app", 2)
 	refusal := ringRefusal(t, "AlterDatabase to a factor of 2 on one voter", err)
@@ -1155,6 +1198,19 @@ func stepErrorError(t *testing.T, scene *ringScene) {
 	refusal := ringRefusal(t, "DescribeBucket of a bucket nobody declared", err)
 	if refusal.Message == "" || refusal.Error() != fmt.Sprintf("%s: %s", refusal.Code, refusal.Message) {
 		t.Fatalf("Error() = %q; want the code, a colon and the server's message %q", refusal.Error(), refusal.Message)
+	}
+}
+
+// Unwrap gives the cause of a refusal the driver made itself, and nothing for one the server sent.
+func stepErrorUnwrap(t *testing.T, scene *ringScene) {
+	_, err := scene.users.Get(scene.ctx, strings.Repeat("i", 2000))
+	refusal := ringRefusal(t, "Get with an id that is too long", err)
+	if refusal.Code != ringwire.CodeInvalidArgument || !errors.Is(refusal.Unwrap(), hoarddbwire.ErrRingRequest) {
+		t.Fatalf("a long id: code %s, Unwrap() = %v; want INVALID_ARGUMENT and ErrRingRequest", refusal.Code, refusal.Unwrap())
+	}
+	_, err = scene.client.DescribeBucket(scene.ctx, "app", "Nobody")
+	if served := ringRefusal(t, "DescribeBucket of a bucket nobody declared", err); served.Unwrap() != nil {
+		t.Fatalf("Unwrap() of the server's refusal %v = %v; want nil", served, served.Unwrap())
 	}
 }
 
@@ -1760,6 +1816,46 @@ func stepCount(t *testing.T, scene *ringScene) {
 	}
 }
 
+// stepCountByIndex counts through an ordered index. The document without the indexed field has no entry, so
+// the index counts one less than Count: a CountByIndex that dropped the index name would answer 4.
+// TestLiveListByAnIndexPagesInOrderBothWays holds it to what a List by the same index returns.
+func stepCountByIndex(t *testing.T, scene *ringScene) {
+	if _, err := scene.client.CreateBucketDeclared(scene.ctx, "app", "Reading", ring.BucketDeclaration{
+		Fields:  []ring.FieldDecl{{Name: "Celsius", Type: "int"}},
+		Indexes: []ring.IndexDecl{{Name: "ByCelsius", Components: []ring.IndexComponent{{Field: "Celsius"}}}},
+	}); err != nil {
+		t.Fatalf("CreateBucketDeclared app.Reading with an ordered index: %v", err)
+	}
+	readings := scene.client.Bucket("app", "Reading")
+	for id, reading := range map[string]ring.Doc{
+		"cold": {"Celsius": int64(1)}, "mild": {"Celsius": int64(15)}, "hot": {"Celsius": int64(30)}, "broken": {},
+	} {
+		ringApplied(t, "insert of the reading "+id)(readings.Insert(scene.ctx, id, reading))
+	}
+	if count, err := readings.CountByIndex(scene.ctx, nil, "ByCelsius", nil); err != nil || count != 3 {
+		t.Fatalf("CountByIndex ByCelsius: %d, %v; want the 3 readings that have a Celsius", count, err)
+	}
+	if count, err := readings.CountByIndex(scene.ctx, nil, "ByCelsius", &ring.Range{Field: "Celsius", From: int64(15)}); err != nil || count != 2 {
+		t.Fatalf("CountByIndex ByCelsius from 15: %d, %v; want 2, the end included", count, err)
+	}
+	if count, err := readings.CountByIndex(scene.ctx, nil, "", nil); err != nil || count != 4 {
+		t.Fatalf("CountByIndex without an index: %d, %v; want what Count answers, 4", count, err)
+	}
+	_, err := readings.CountByIndex(scene.ctx, nil, "ByKelvin", nil)
+	if refusal := ringRefusal(t, "CountByIndex by an index nobody declared", err); !strings.HasPrefix(refusal.Message, "INDEX_NOT_FOUND") {
+		t.Fatalf("CountByIndex by an index nobody declared: %v; want INDEX_NOT_FOUND", refusal)
+	}
+}
+
+// stepCountByIndexBeforeLevel9: a server without ordered indexes refuses a count that names one, and does not
+// answer the plain count in its place.
+func stepCountByIndexBeforeLevel9(t *testing.T, scene *ringScene) {
+	_, err := scene.users.CountByIndex(scene.ctx, nil, "ByAge", nil)
+	if refusal := ringRefusal(t, "CountByIndex on a server before cluster version 9", err); refusal.Code != ringwire.CodeInvalidArgument {
+		t.Fatalf("CountByIndex on a server before cluster version 9: %v; want INVALID_ARGUMENT", refusal)
+	}
+}
+
 // --- batch ---
 
 func stepNewBatch(t *testing.T, scene *ringScene) {
@@ -1918,32 +2014,13 @@ func stepSeedingForget(t *testing.T, scene *ringScene) {
 	}
 }
 
-// The five membership statements need a node in cluster mode: the zero-configuration node of
-// the other steps has no cluster to change and refuses all five alike. They run on the
-// second server, a one-node cluster. Join, JoinWithKey, ReplaceNode and ReplaceNodeWithKey are
-// refused from cluster version 11, where a node joins with a token. Promote names that node
-// itself, which is a voter already, so it answers the committed facts and changes nothing. Leave
-// and RemoveNode name a node that is no member, and the steps assert the code and the text.
+// The membership statements need a node in cluster mode. They run on the second server, a one-node
+// cluster. JoinToken makes, lists and cancels a token nobody uses. Promote names that node itself, which is
+// a voter already, so it answers the committed facts and changes nothing. Leave, RemoveNode and ReplaceNode
+// name a node that is no member, and the steps assert the code and the text.
 const ringGhostNode = "ghost-node"
 
-// joinRefusal asserts err is what a server answers a join, or a replacement by address, that names no key id:
-// from cluster version 11 the refusal names the join token, and before it the flag.
-func joinRefusal(t *testing.T, what string, err error) {
-	t.Helper()
-	fix := "'join-token'"
-	if beforeLevel9() {
-		fix = "--key-id"
-	}
-	if refusal := ringRefusal(t, what, err); refusal.Code != ringwire.CodeInvalidArgument || !strings.Contains(refusal.Message, fix) {
-		t.Fatalf("%s: %v; want INVALID_ARGUMENT that names %s", what, refusal, fix)
-	}
-}
-
-func stepJoin(t *testing.T, scene *ringScene) {
-	_, err := scene.client.Join(scene.ctx, scene.topology.Members[0].ID, scene.topology.Members[0].DataAddr, false)
-	// Every server is a one-node cluster (cluster-always-on), so the default server refuses the join as a
-	// cluster member does.
-	joinRefusal(t, "Join on the default server", err)
+func stepJoinToken(t *testing.T, scene *ringScene) {
 	member, err := ring.Dial(scene.ctx, ring.Options{
 		Addr: scene.clusterServer.Address, User: scene.clusterServer.User, Password: scene.clusterServer.Password,
 		Fingerprint: scene.clusterServer.Fingerprint,
@@ -1970,53 +2047,24 @@ func stepJoin(t *testing.T, scene *ringScene) {
 	} else if err != nil || progress.CopiesTotal < 1 || progress.CopiesReady > progress.CopiesTotal {
 		t.Fatalf("DescribeDatabase on a cluster node: %d of %d, %v; want the pair (a database just created may still be seeding: ready 0 up to the total)", progress.CopiesReady, progress.CopiesTotal, err)
 	}
-	joined, err := member.Join(scene.ctx, scene.only.ID, scene.only.DataAddr, false)
-	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
-		// v1.1.1 takes a join with no key id: the member itself answers its registration again.
-		if err != nil || joined.Result == "" || joined.Epoch < 1 {
-			t.Fatalf("Join of the member itself on a released server: %+v, %v; want the result of its registration again", joined, err)
-		}
+	made, err := member.JoinToken(scene.ctx, ring.JoinTokenStatement{TTL: 2 * time.Minute})
+	if beforeLevel9() {
+		// A server without join tokens does not know the command.
+		releaseRefuses(t, "join_token", err)
 		return
 	}
-	joinRefusal(t, "Join of the member itself without a key id", err)
-}
-
-// stepJoinWithKey joins the member itself holding the join to its own key id, which a v1.2 server
-// answers with the registration again; a v1.1 server reports no key id and takes the join without
-// one. A key id that is not the node's own is refused by the leader. From cluster version 11 every
-// join is refused.
-func stepJoinWithKey(t *testing.T, scene *ringScene) {
-	node, err := scene.member.DescribeNode(scene.ctx)
-	if err != nil {
-		t.Fatalf("DescribeNode of the one-node cluster: %v", err)
+	const before = "Join token "
+	if err != nil || !strings.HasPrefix(made.Result, before) || !strings.Contains(made.Result, "\nhoarddb-server --join ") {
+		t.Fatalf("JoinToken: %d lines, %v; want the token's id and the line that starts a node", strings.Count(made.Result, "\n")+1, err)
 	}
-	if os.Getenv("HOARDDB_SERVER_RELEASE") == "" && !strings.HasPrefix(node.KeyID, "SHA256:") {
-		t.Fatalf("DescribeNode KeyID %q on a next server: want the node's key id, SHA256:<hex>", node.KeyID)
+	id, _, _ := strings.Cut(strings.TrimPrefix(made.Result, before), " ")
+	listed, err := member.JoinToken(scene.ctx, ring.JoinTokenStatement{List: true})
+	if err != nil || !strings.Contains(listed.Result, id) {
+		t.Fatalf("JoinToken with List: %q, %v; want a row for %s", listed.Result, err, id)
 	}
-	joined, err := scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, node.KeyID, false)
-	if !beforeLevel9() {
-		joinRefusal(t, "JoinWithKey of the member itself with its own key id", err)
-		return
-	}
-	if err != nil || joined.Result == "" || joined.Epoch < 1 {
-		t.Fatalf("JoinWithKey of the member itself with key id %q: %+v, %v; want the result of its registration again", node.KeyID, joined, err)
-	}
-	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
-		// v1.1.x: no key id to get wrong, and a join that carries one is refused as an unknown member.
-		if node.KeyID != "" {
-			t.Fatalf("a released server reported key id %q; HOARDDB_SERVER_RELEASE names a server that has none", node.KeyID)
-		}
-		_, err = scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, "SHA256:any-key", false)
-		releaseRefuses(t, "key_id", err)
-		return
-	}
-	// A server that reports a key id also refuses the old Join, which sends none, and names the flag.
-	_, err = scene.member.Join(scene.ctx, scene.only.ID, scene.only.DataAddr, false)
-	joinRefusal(t, "Join without a key id on a keyed node", err)
-	_, err = scene.member.JoinWithKey(scene.ctx, scene.only.ID, scene.only.DataAddr, "SHA256:not-the-key-of-this-node", false)
-	refusal := ringRefusal(t, "JoinWithKey with a key id that is not the node's", err)
-	if !strings.Contains(refusal.Message, "key") {
-		t.Fatalf("JoinWithKey with a wrong key id: %v; want a refusal that names the key id", refusal)
+	cancelled, err := member.JoinToken(scene.ctx, ring.JoinTokenStatement{Revoke: id})
+	if err != nil || !strings.Contains(cancelled.Result, id) {
+		t.Fatalf("JoinToken with Revoke %s: %q, %v; want the token cancelled", id, cancelled.Result, err)
 	}
 }
 
@@ -2065,45 +2113,23 @@ func stepRemoveNode(t *testing.T, scene *ringScene) {
 	}
 }
 
-// stepReplaceNodeWithKey sends the key id and accept_loss of a replacement of a node that is no member:
-// the leader refuses it as NOT_FOUND, naming the node, and from cluster version 11 it names the join token.
-func stepReplaceNodeWithKey(t *testing.T, scene *ringScene) {
-	_, err := scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "SHA256:not-a-member-key", true)
-	if !beforeLevel9() {
-		joinRefusal(t, "ReplaceNodeWithKey of a node that is no member", err)
-		return
-	}
-	refusal := ringRefusal(t, "ReplaceNodeWithKey of a node that is no member", err)
-	if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
-		t.Fatalf("ReplaceNodeWithKey of %s = %v; want NOT_FOUND that names the node", ringGhostNode, refusal)
-	}
-}
-
-// stepReplaceNodeWithKeyOnARelease: a v1.1.x server takes accept_loss and not key_id.
-func stepReplaceNodeWithKeyOnARelease(t *testing.T, scene *ringScene) {
-	_, err := scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "SHA256:any-key", false)
-	releaseRefuses(t, "key_id", err)
-	_, err = scene.member.ReplaceNodeWithKey(scene.ctx, ringGhostNode, "127.0.0.1:1", "", true)
-	refusal := ringRefusal(t, "ReplaceNodeWithKey accepting a loss, of a node that is no member", err)
-	if strings.Contains(refusal.Message, "accept_loss") {
-		t.Fatalf("a released server refused accept_loss as unknown: %v", refusal)
-	}
-}
-
+// stepReplaceNode asks for a token bound to a node that is no member: the leader refuses it by name. A
+// server without join tokens refuses the request for its missing address.
 func stepReplaceNode(t *testing.T, scene *ringScene) {
-	_, err := scene.member.ReplaceNode(scene.ctx, ringGhostNode, "127.0.0.1:1")
-	refusal := ringRefusal(t, "ReplaceNode of a node that is no member", err)
-	if os.Getenv("HOARDDB_SERVER_RELEASE") != "" {
-		// v1.1.x checks the node before anything else: NOT_FOUND, naming it.
-		if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
-			t.Fatalf("ReplaceNode on a released one-node cluster = %v; want NOT_FOUND naming the node", refusal)
+	for _, acceptLoss := range []bool{false, true} {
+		_, err := scene.member.ReplaceNode(scene.ctx, ringGhostNode, acceptLoss)
+		if beforeLevel9() {
+			releaseRefuses(t, "data_addr", err)
+			continue
 		}
-	} else {
-		joinRefusal(t, "ReplaceNode on a one-node cluster", err)
+		refusal := ringRefusal(t, "ReplaceNode of a node that is no member", err)
+		if refusal.Code != ringwire.CodeNotFound || !strings.Contains(refusal.Message, ringGhostNode) {
+			t.Fatalf("ReplaceNode (acceptLoss %v) of %s = %v; want NOT_FOUND that names the node", acceptLoss, ringGhostNode, refusal)
+		}
 	}
 	node, err := scene.member.DescribeNode(scene.ctx)
 	if err != nil || node.Members != 1 || node.Voters != 1 {
-		t.Fatalf("after the five membership statements: %+v, %v; want the same one member, a voter", node, err)
+		t.Fatalf("after the membership statements: %+v, %v; want the same one member, a voter", node, err)
 	}
 	if err := scene.member.Close(); err != nil {
 		t.Fatal(err)
